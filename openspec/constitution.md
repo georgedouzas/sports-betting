@@ -1,6 +1,19 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 13.0.0 -> 14.0.0
+Rationale: Remove the execution layer. Placing a bet needs a long-lived session, a credential and a loop that waits for
+kickoff, and the Library rule keeps all three with the caller. The library also could not supply the part that
+matters, since every user had to write the venue for their own bookmaker, and its tests could prove the rest only
+against fakes. The library now ends at the value bets a fitted bettor finds. MAJOR: a layer, a builder and four named
+exceptions leave the profile, so a caller who used them can no longer import them.
+
+Modified sections:
+  - Project Profile: the layering drops `execution` and the builders drop `build_venue`.
+  - Project Profile: the named exceptions are `BuildError` and `NotExtractedError`, and `ExecutionError`,
+    `CancellationUnsupportedError`, `VenueBlockedError` and `CredentialError` are gone.
+
+---- history ----
 Version change: 12.0.0 -> 13.0.0
 Rationale: Support Python 3.14 and drop Python 3.11. The cap kept 3.14 users from installing the package at all, while
 numpy and scipy had already stopped supporting 3.11, so a 3.11 user ran an older numerical stack than the one the
@@ -1598,14 +1611,12 @@ A contributor reads the repository before they read this file, so what they find
   branches MUST be reconciled before a release.
 - Style: the line length MUST be 120, the docstrings MUST be Google style, and `black` MUST run with
   skip-string-normalization.
-- Package layering: the layers MUST be `core`, then the domain packages `sources`, `dataloaders`, `evaluation`, and
-  `execution`, then the surfaces `cli` and `mcp`, and the builders MUST be `build_dataloader`, `build_bettor`, and
-  `build_venue`.
-- Named exceptions: `core/_errors.py` MUST define `BuildError`, `ExecutionError`, `CancellationUnsupportedError`,
-  `VenueBlockedError`, `CredentialError`, and `NotExtractedError`, and `sportsbet.core` MUST be the one surface that
-  offers them. The dataloaders and the evaluation package MUST raise the `ValueError` and `TypeError` the scikit-learn
-  contract expects for invalid input, since the ecosystem contract wins where the two disagree. A state error is not
-  invalid input, so a dataloader asked for data a previous extraction has to fix first MUST raise
+- Package layering: the layers MUST be `core`, then the domain packages `sources`, `dataloaders` and `evaluation`, then
+  the surfaces `cli` and `mcp`, and the builders MUST be `build_dataloader` and `build_bettor`.
+- Named exceptions: `core/_errors.py` MUST define `BuildError` and `NotExtractedError`, and `sportsbet.core` MUST be the
+  one surface that offers them. The dataloaders and the evaluation package MUST raise the `ValueError` and `TypeError`
+  the scikit-learn contract expects for invalid input, since the ecosystem contract wins where the two disagree. A state
+  error is not invalid input, so a dataloader asked for data a previous extraction has to fix first MUST raise
   `NotExtractedError`, which subclasses the ecosystem's `NotFittedError`.
 
 Example:
@@ -1631,4 +1642,4 @@ Rationale:
 One repo-specific section keeps the body portable. A reader of another repository reads the same rules and a different
 profile.
 
-**Version**: 13.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-11-15
+**Version**: 14.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-21
