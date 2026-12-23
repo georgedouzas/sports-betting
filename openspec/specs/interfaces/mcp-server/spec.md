@@ -3,7 +3,7 @@
 ## Purpose
 
 The `sportsbet-mcp` server lets an agent drive the library through MCP tools. Each tool takes in its arguments what the
-matching `sportsbet` command takes as options and returns JSON records instead of console tables.
+Python API it wraps takes and returns JSON records instead of data frames.
 
 ## Requirements
 
@@ -167,20 +167,6 @@ fail with a tool error that names the invalid argument.
 - **WHEN** a client calls `backtest` with `model='wishful'` on a saved dataloader
 - **THEN** the call fails with a message that says `wishful` is not a model and shows how to write one
 
-### Requirement: Surface parity with the command line
-Each command SHALL have a tool that accepts every option of the command, with `dataloader_path` as `dataloader`,
-`bettor_path` as `bettor`, and `output` exempt. The pairs are `params`, `odds-types`, the three `extract` commands,
-`backtest`, `fit` and `bet`.
-
-#### Scenario: A command gains an option
-- **WHEN** an option is added to `sportsbet evaluation backtest` and not to the `backtest` tool
-- **THEN** the parity test fails and names the missing argument
-
-#### Scenario: The command pairs
-- **WHEN** the tools are listed
-- **THEN** `available_params`, `odds_types`, `extract_train_data`, `extract_exploration_data`, `extract_fixtures_data`,
-  `backtest`, `fit` and `bet` are present
-
 ### Requirement: An agent chooses the moment
 `extract_train_data` and `extract_exploration_data` SHALL take `target_event_status`, `target_event_time`,
 `input_event_status`, `input_event_time` and `drop_na_thres`, so an agent chooses the moment a model bets at.
@@ -190,3 +176,18 @@ Each command SHALL have a tool that accepts every option of the command, with `d
 - **WHEN** a client reads the input schemas
 - **THEN** `extract_train_data` has the five moment arguments and `output`
 - **AND** `fit` has `output`
+
+### Requirement: Surface parity with the Python API
+Each data and model tool SHALL accept every parameter of the Python API it wraps, except `self`, `param_grid`, `key`,
+`classifier`, `X`, `Y`, `O` and `bettor`. `extract_train_data` wraps `extract_train_data`, `DataLoader` and `OddsApi`,
+and `extract_exploration_data` wraps `extract_exploration_data`. `backtest` wraps `backtest`. The `OddsApi` parameters
+`key_env`, `markets`, `regions` and `moments` SHALL be reached as `odds_key_env`, `odds_markets`, `odds_regions` and
+`odds_moments`.
+
+#### Scenario: A new API parameter
+- **WHEN** a parameter is added to `BaseDataLoader.extract_train_data` and not to the `extract_train_data` tool
+- **THEN** the parity test fails and names the missing parameter
+
+#### Scenario: Sources are configurable
+- **WHEN** the input schema of `extract_train_data` is read
+- **THEN** it includes `stats`, `odds`, `odds_key_env`, `odds_markets`, `odds_regions`, `odds_moments` and `aliases`
