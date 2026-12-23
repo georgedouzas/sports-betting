@@ -24,7 +24,8 @@ Every bettor takes three parameters from the base class.
 * `betting_markets`: the markets to bet on, as a list of market base names such as `['home_win', 'draw', 'away_win']` or
   `['over_2.5', 'under_2.5']`. When it is `None`, the default, every market in the targets is used.
 * `init_cash`: the starting bankroll for the backtest cash simulation. Defaults to `10000.0`.
-* `stake`: the amount staked on each bet. Defaults to `50.0`.
+* `stake`: how much to stake on each value bet, as a number staked on every bet or a staking strategy. Defaults to
+  `50.0`. See [Staking](#staking).
 
 ```python
 from sportsbet.evaluation import OddsComparisonBettor
@@ -254,7 +255,10 @@ backtesting_results = backtest(bettor, X_train, Y_train, O_train, cv=TimeSeriesS
 ```
 
 The results are indexed by the training and testing periods. They carry overall metrics and per-market metrics. The
-per-market metrics are labelled by the market base names.
+per-market metrics are labelled by the market base names. `Number of bets`, `Yield percentage per bet` and `Sharpe ratio
+(unit stakes)` stake one unit on every value bet, so they measure the model alone. `Total staked`, `Yield percentage`,
+`ROI percentage`, `Final cash`, `Max drawdown percentage` and `Sharpe ratio` run a bankroll through each test split
+with the bettor's staking strategy, so they measure the model and the way it stakes.
 
 ```python
 assert backtesting_results.index.names == [
@@ -267,8 +271,13 @@ assert backtesting_results.columns.tolist() == [
     'Number of betting days',
     'Number of bets',
     'Yield percentage per bet',
+    'Total staked',
+    'Yield percentage',
     'ROI percentage',
     'Final cash',
+    'Max drawdown percentage',
+    'Sharpe ratio',
+    'Sharpe ratio (unit stakes)',
     'Number of bets (home_win)',
     'Number of bets (draw)',
     'Number of bets (away_win)',
@@ -280,11 +289,71 @@ assert backtesting_results.columns.tolist() == [
 
 ## Scoring
 
-The `score` method returns the annual Sharpe ratio of the value bets predicted for the given data, which is convenient
-as an optimisation objective.
+The `score` method returns the annual Sharpe ratio of the daily profit of the value bets predicted for the given data,
+staked with the bettor's staking strategy. It is convenient as an optimisation objective, and it is what
+`BettorGridSearchCV` ranks candidates by.
 
 ```python
 sharpe_ratio = bettor.score(X_train, Y_train, O_train)
+```
+
+## Staking
+
+A bettor decides which bets have value. Its staking strategy decides how much to stake on each. The backtest runs a
+bankroll through each test split, starting from `init_cash`, one calendar day at a time. On each day the strategy sizes
+that day's value bets from the cash at the start of the day. When the stakes add up to more than that cash, they are
+scaled down to it, and once the cash runs out nothing more is staked.
+
+The library ships three strategies, all in `sportsbet.evaluation`.
+
+* [`FixedStaking`][sportsbet.evaluation.FixedStaking] stakes `amount` on each value bet. A number given as `stake`
+  means this strategy.
+* [`ProportionalStaking`][sportsbet.evaluation.ProportionalStaking] stakes `fraction` of the cash on each value bet, so
+  the stakes grow and shrink with the bankroll.
+* [`KellyStaking`][sportsbet.evaluation.KellyStaking] stakes `fraction` of the Kelly criterion, `(p * o - 1) / (o - 1)`
+  of the cash on a bet at probability `p` and odds `o`, capped at `max_fraction` of the cash.
+
+Kelly staking grows a bankroll fastest when the probabilities are right, and ruins it quickly when they are not, which is
+why the default stakes half of it and caps each bet at a tenth of the cash.
+
+To write your own, subclass [`BaseStaking`][sportsbet.evaluation.BaseStaking] and implement `compute_stakes`. It is
+called once per day with the probabilities, the odds and the value bets of that day's matches, one row per match and one
+column per market, and the cash at the start of the day. It returns the stakes in the same shape, zero wherever there is
+no value bet.
+
+```python exec="1" source="block" result="text"
+import pandas as pd
+from sklearn.model_selection import TimeSeriesSplit
+from sportsbet.dataloaders import DataLoader
+from sportsbet.evaluation import BaseStaking, FixedStaking, KellyStaking, OddsComparisonBettor, backtest
+from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+
+
+class EdgeStaking(BaseStaking):
+    'Stake ten units per percentage point of expected return, so a bigger edge gets a bigger stake.'
+
+    def compute_stakes(self, probabilities, odds, value_bets, cash):
+        return (value_bets * 1000 * (probabilities * odds - 1)).clip(min=0)
+
+
+dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
+X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+columns = ['Number of bets', 'Total staked', 'Yield percentage', 'Final cash', 'Max drawdown percentage', 'Sharpe ratio']
+for stake in (FixedStaking(amount=50.0), KellyStaking(fraction=0.5), EdgeStaking()):
+    bettor = OddsComparisonBettor(alpha=0.03, stake=stake)
+    results = backtest(bettor, X_train, Y_train, O_train, cv=TimeSeriesSplit(2), n_jobs=1)
+    print(stake)
+    print(results[columns].reset_index(drop=True).round(1).to_string(), end='\n\n')
+```
+
+A strategy's parameters are searched like any other, as nested parameters of the bettor's `stake`.
+
+```python
+search = BettorGridSearchCV(
+    estimator=OddsComparisonBettor(stake=KellyStaking()),
+    param_grid={'stake__fraction': [0.25, 0.5]},
+    cv=TimeSeriesSplit(2),
+)
 ```
 
 ## Odds comparison bettor

@@ -11,7 +11,7 @@ import pandas as pd
 from sklearn.utils import check_scalar
 
 from ..core import Data
-from ._base import BaseBettor, _is_odds_column, derive_market_base, find_latest_odds_column
+from ._base import BaseBettor, BaseStaking, _is_odds_column, derive_market_base, find_latest_odds_column
 
 
 class OddsComparisonBettor(BaseBettor):
@@ -40,7 +40,8 @@ class OddsComparisonBettor(BaseBettor):
             The initial cash to use when betting.
 
         stake:
-            The stake of each bet.
+            The stake of each bet, as a number staked on every value bet or a staking strategy such as
+            `KellyStaking()`. It defaults to `50.0`.
 
     Attributes:
         odds_types_ (list[str]):
@@ -74,7 +75,7 @@ class OddsComparisonBettor(BaseBettor):
         alpha: float = 0.05,
         betting_markets: list[str] | None = None,
         init_cash: float | None = None,
-        stake: float | None = None,
+        stake: float | BaseStaking | None = None,
     ) -> None:
         super().__init__(betting_markets, init_cash, stake)
         self.odds_types = odds_types

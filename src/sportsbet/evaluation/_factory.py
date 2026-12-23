@@ -9,7 +9,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.utils import all_estimators
 
 from ..core import BuildError, load_object
-from ._base import BaseBettor
+from ._base import BaseBettor, FixedStaking, KellyStaking, ProportionalStaking
 from ._classifier import ClassifierBettor
 from ._model_selection import BettorGridSearchCV
 from ._rules import OddsComparisonBettor
@@ -23,6 +23,9 @@ def _build_bettor_namespace() -> dict[str, object]:
     namespace['ClassifierBettor'] = ClassifierBettor
     namespace['OddsComparisonBettor'] = OddsComparisonBettor
     namespace['BettorGridSearchCV'] = BettorGridSearchCV
+    namespace['FixedStaking'] = FixedStaking
+    namespace['ProportionalStaking'] = ProportionalStaking
+    namespace['KellyStaking'] = KellyStaking
     return namespace
 
 
@@ -31,8 +34,9 @@ def build_bettor(model: str) -> BaseBettor:
 
     Args:
         model:
-            A scikit-learn estimator written as a Python expression, with the library's bettors and every
-            scikit-learn estimator already in scope, as in `ClassifierBettor(LogisticRegression(C=1.0))`. Or a
+            A scikit-learn estimator written as a Python expression, with the library's bettors, its staking
+            strategies and every scikit-learn estimator already in scope, as in
+            `ClassifierBettor(LogisticRegression(C=1.0), stake=KellyStaking())`. Or a
             bettor you built in a file, named by where it lives, as in `models.py:BETTOR`.
 
     Returns:

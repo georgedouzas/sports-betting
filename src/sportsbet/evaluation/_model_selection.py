@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 from numpy.typing import NDArray
+from pandera.pandas import Check, Column, DataFrameSchema, Index, MultiIndex
 from sklearn import get_config, set_config
 from sklearn.exceptions import NotFittedError
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
@@ -19,9 +20,33 @@ from sklearn.utils import check_consistent_length
 from sklearn.utils.validation import check_is_fitted
 
 from ..core import BoolData, Data, Indices
-from ._base import BaseBettor, _check_is_dataframe
+from ._base import BaseBettor, _check_is_dataframe, _run_bankroll, _sharpe_ratio
 
 TSCV = TimeSeriesSplit(n_splits=3)
+_COUNT = Column(int, Check.ge(0), coerce=True)
+_NUMBER = Column(float, coerce=True)
+BACKTEST_RESULTS_SCHEMA = DataFrameSchema(
+    {
+        'Number of betting days': _COUNT,
+        'Number of bets': _COUNT,
+        'Yield percentage per bet': _NUMBER,
+        'Total staked': Column(float, Check.ge(0.0), coerce=True),
+        'Yield percentage': _NUMBER,
+        'ROI percentage': Column(float, Check.ge(-100.0), coerce=True),
+        'Final cash': Column(float, Check.ge(0.0), coerce=True),
+        'Max drawdown percentage': Column(float, Check.in_range(0.0, 100.0), coerce=True),
+        'Sharpe ratio': _NUMBER,
+        'Sharpe ratio (unit stakes)': _NUMBER,
+        # A search can bet different markets in different splits, so a split leaves the markets it did not bet empty.
+        r'^Number of bets \(.+\)$': Column(None, Check.ge(0), nullable=True, regex=True),
+        r'^Yield percentage per bet \(.+\)$': Column(None, nullable=True, regex=True),
+    },
+    index=MultiIndex(
+        [Index(object, name=name) for name in ('Training start', 'Training end', 'Testing start', 'Testing end')],
+    ),
+    strict=True,
+    name='BacktestResults',
+)
 
 
 def _check_time_series_cv(cv: TimeSeriesSplit) -> None:
@@ -42,16 +67,28 @@ def _fit_bet(
     """Fit the bettor on the training split and bet on the test split."""
     bettor.fit(X.iloc[train_ind], Y.iloc[train_ind], O.iloc[train_ind])
 
-    value_bets = bettor.bet(X.iloc[test_ind], O.iloc[test_ind])
+    X_test, O_test = X.iloc[test_ind], O.iloc[test_ind]
+    probabilities, odds, value_bets = bettor._predict_value_bets(X_test, O_test)
 
     Y_test = Y.iloc[test_ind]
-    O_test = O.iloc[test_ind]
-    returns = np.nan_to_num(
-        (Y_test[bettor.feature_names_out_].to_numpy() * O_test[bettor.feature_names_odds_].to_numpy() - 1) * value_bets,
-    )
+    returns = np.nan_to_num((Y_test[bettor.feature_names_out_].to_numpy() * odds - 1) * value_bets)
     betting_returns = returns[returns != 0]
     n_bets = (returns != 0).sum(axis=0)
     n_bets[n_bets == 0] = 1
+    stakes, cash = _run_bankroll(
+        bettor.staking_,
+        X_test.index,
+        probabilities,
+        odds,
+        value_bets,
+        returns,
+        bettor.init_cash_,
+    )
+    profits = (stakes * returns).sum(axis=1)
+    total_staked = float(stakes.sum())
+    final_cash = float(cash.iloc[-1]) if cash.size > 0 else bettor.init_cash_
+    peaks = np.maximum.accumulate(np.concatenate([[bettor.init_cash_], cash.to_numpy()]))
+    drawdowns = 100 * (peaks[1:] - cash.to_numpy()) / peaks[1:]
     results = {
         'Training start': X.index[train_ind[0]].date(),
         'Training end': X.index[train_ind[-1]].date(),
@@ -60,8 +97,13 @@ def _fit_bet(
         'Number of betting days': X.index[test_ind].unique().size,
         'Number of bets': (returns != 0).sum(),
         'Yield percentage per bet': round(100 * betting_returns.mean() if betting_returns.size > 0 else 0, 1),
-        'ROI percentage': round(100 * bettor.stake_ * betting_returns.sum() / bettor.init_cash_, 1),
-        'Final cash': bettor.init_cash_ + bettor.stake_ * betting_returns.sum(),
+        'Total staked': total_staked,
+        'Yield percentage': round(100 * profits.sum() / total_staked if total_staked > 0 else 0.0, 1),
+        'ROI percentage': round(100 * (final_cash - bettor.init_cash_) / bettor.init_cash_, 1),
+        'Final cash': final_cash,
+        'Max drawdown percentage': round(float(drawdowns.max()) if drawdowns.size > 0 else 0.0, 1),
+        'Sharpe ratio': round(_sharpe_ratio(profits, X_test.index), 2),
+        'Sharpe ratio (unit stakes)': round(_sharpe_ratio(returns.sum(axis=1), X_test.index), 2),
     }
     results = {
         **results,
@@ -126,12 +168,18 @@ def backtest(
 
     Returns:
         results:
-            The backtesting results.
+            The backtesting results, one row per split, validated against `BACKTEST_RESULTS_SCHEMA`. The unit columns,
+            `Number of bets` and `Yield percentage per bet`, measure the model alone. The staked columns, from
+            `Total staked` to `Sharpe ratio`, measure it with its staking strategy, which sizes each day's bets from
+            the cash at the start of that day.
 
     Raises:
         TypeError:
             If `X`, `Y` or `O` are not pandas dataframes, `X` has no date index, or
             `cv` is not a `TimeSeriesSplit` cross-validator object.
+
+        ValueError:
+            If the bettor's staking strategy returns stakes that break the staking contract.
 
     Examples:
         >>> from sklearn.model_selection import TimeSeriesSplit
@@ -167,7 +215,7 @@ def backtest(
     )
     results = pd.DataFrame(results).set_index(['Training start', 'Training end', 'Testing start', 'Testing end'])
 
-    return results
+    return BACKTEST_RESULTS_SCHEMA.validate(results)
 
 
 class BettorGridSearchCV(GridSearchCV, BaseBettor):
@@ -458,6 +506,15 @@ class BettorGridSearchCV(GridSearchCV, BaseBettor):
         """Return the probabilities the best estimator predicts."""
         return self.best_estimator_._predict_proba(X)
 
+    def _predict_value_bets(
+        self: Self,
+        X: pd.DataFrame,
+        O: pd.DataFrame,
+    ) -> tuple[Data, NDArray[np.float64], BoolData]:
+        """Return the probabilities, the latest odds and the value bets of the best estimator."""
+        self._check_attr('bet', False, True)
+        return self.best_estimator_._predict_value_bets(X, O)
+
     def fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame | None = None) -> Self:
         """Fit the bettor to the input data and multi-output targets.
 
@@ -478,7 +535,7 @@ class BettorGridSearchCV(GridSearchCV, BaseBettor):
         self._fit(X, Y, O)
         if hasattr(self, 'best_estimator_'):
             self.init_cash_ = self.best_estimator_.init_cash_
-            self.stake_ = self.best_estimator_.stake_
+            self.staking_ = self.best_estimator_.staking_
             self.betting_markets_ = self.best_estimator_.betting_markets_
             self.feature_names_out_ = self.best_estimator_.feature_names_out_
         if O is not None and hasattr(self, 'best_estimator_'):

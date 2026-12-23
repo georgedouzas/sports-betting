@@ -1,4 +1,4 @@
-"""Define the base bettor and the odds grammar it bets on."""
+"""Define the base bettor, the odds grammar it bets on, and the staking strategies that size its bets."""
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
@@ -14,7 +14,7 @@ import cloudpickle
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
-from sklearn.base import BaseEstimator, ClassifierMixin, MultiOutputMixin
+from sklearn.base import BaseEstimator, ClassifierMixin, MultiOutputMixin, clone
 from sklearn.exceptions import NotFittedError
 from sklearn.utils import check_consistent_length, check_scalar
 from sklearn.utils.validation import _check_feature_names, check_is_fitted
@@ -44,6 +44,77 @@ def _check_markets_compatible(Y_betting_markets: list[str], O_betting_markets: l
     if set(Y_betting_markets) != set(O_betting_markets):
         error_msg = 'Output and odds data column names are not compatible.'
         raise ValueError(error_msg)
+
+
+def _sharpe_ratio(profits: NDArray[np.float64], dates: pd.DatetimeIndex) -> float:
+    """Return the annual Sharpe ratio of the profit per bet row, summed per calendar day over every day in range."""
+    daily = pd.Series(profits, index=dates.normalize()).groupby(level=0).sum()
+    calendar = pd.date_range(daily.index.min(), daily.index.max())
+    daily = daily.reindex(daily.index.union(calendar), fill_value=0.0)
+    mean, std = daily.mean(), daily.std()
+    if std == 0 or np.isnan(std):
+        max_sharpe_ratio = 100.0
+        return max_sharpe_ratio if mean > 0 else -max_sharpe_ratio
+    return float(np.sqrt(365) * mean / std)
+
+
+def _check_stakes(staking: BaseStaking, stakes: object, value_bets: NDArray[np.bool_]) -> NDArray[np.float64]:
+    """Return the stakes a strategy sized as floats, raising where they break the staking contract."""
+    checked = np.asarray(stakes)
+    if checked.shape != value_bets.shape or not np.issubdtype(checked.dtype, np.number):
+        error_msg = (
+            f'Staking strategy {staking!r} returned stakes of shape {checked.shape}, '
+            f'but they must be numbers of the shape of the value bets, {value_bets.shape}.'
+        )
+        raise ValueError(error_msg)
+    checked = checked.astype(float)
+    if not np.isfinite(checked).all():
+        error_msg = f'Staking strategy {staking!r} returned a stake that is not finite. Stakes must be finite.'
+        raise ValueError(error_msg)
+    if (checked < 0).any():
+        error_msg = f'Staking strategy {staking!r} returned a negative stake. Stakes must not be negative.'
+        raise ValueError(error_msg)
+    if (checked[~value_bets] != 0).any():
+        error_msg = (
+            f'Staking strategy {staking!r} placed a stake on a bet that is not a value bet. '
+            'Stakes must be zero wherever the value bets are false.'
+        )
+        raise ValueError(error_msg)
+    return checked
+
+
+def _run_bankroll(
+    staking: BaseStaking,
+    dates: pd.DatetimeIndex,
+    probabilities: NDArray[np.float64],
+    odds: NDArray[np.float64],
+    value_bets: NDArray[np.bool_],
+    unit_returns: NDArray[np.float64],
+    init_cash: float,
+) -> tuple[NDArray[np.float64], pd.Series]:
+    """Walk the calendar days in order, staking each day's value bets from the cash at its start.
+
+    Returns the stake of every bet, in the order of the rows, and the cash at the end of every day.
+    """
+    stakes = np.zeros(value_bets.shape, dtype=float)
+    unique_dates, positions = np.unique(dates.normalize().to_numpy(), return_inverse=True)
+    cash = init_cash
+    end_of_day_cash = np.empty(unique_dates.size, dtype=float)
+    for position in range(unique_dates.size):
+        rows = positions == position
+        if cash > 0 and value_bets[rows].any():
+            day_stakes = _check_stakes(
+                staking,
+                staking.compute_stakes(probabilities[rows], odds[rows], value_bets[rows], cash),
+                value_bets[rows],
+            )
+            total = day_stakes.sum()
+            if total > cash:
+                day_stakes *= cash / total
+            stakes[rows] = day_stakes
+            cash = max(cash + float((day_stakes * unit_returns[rows]).sum()), 0.0)
+        end_of_day_cash[position] = cash
+    return stakes, pd.Series(end_of_day_cash, index=pd.DatetimeIndex(unique_dates))
 
 
 def derive_market_base(market: str) -> str:
@@ -195,6 +266,236 @@ def load_bettor(path: str) -> BaseBettor:
     return bettor
 
 
+class BaseStaking(BaseEstimator, metaclass=ABCMeta):
+    """The base class for staking strategies.
+
+    A staking strategy decides how much a bettor stakes on each value bet. The backtest calls it once per date, with
+    every value bet of that date and the cash at its start, so a strategy sees all the bets that compete for the same
+    cash. To write your own, implement `compute_stakes`, and pass the strategy as the bettor's `stake`.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sklearn.model_selection import TimeSeriesSplit
+        >>> from sportsbet.dataloaders import DataLoader
+        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.evaluation import BaseStaking, OddsComparisonBettor, backtest
+        >>>
+        >>> class OneUnit(BaseStaking):
+        ...     'Stake one unit on every value bet.'
+        ...
+        ...     def compute_stakes(self, probabilities, odds, value_bets, cash):
+        ...         return value_bets.astype(float)
+        >>>
+        >>> dataloader = DataLoader(
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ... )
+        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> results = backtest(OddsComparisonBettor(stake=OneUnit()), X, Y, O, cv=TimeSeriesSplit(2))
+        >>> (results['Total staked'] == results['Number of bets']).all()
+        np.True_
+    """
+
+    def _check_params(self: Self) -> None:
+        """Raise where a parameter is invalid, which a subclass with parameters implements."""
+
+    @abstractmethod
+    def compute_stakes(
+        self: Self,
+        probabilities: NDArray[np.float64],
+        odds: NDArray[np.float64],
+        value_bets: NDArray[np.bool_],
+        cash: float,
+    ) -> NDArray[np.float64]:
+        """Return the stake of each bet of one date.
+
+        Args:
+            probabilities:
+                The probability the bettor gives each bet, one row per match and one column per betting market.
+
+            odds:
+                The decimal odds of each bet, in the same shape.
+
+            value_bets:
+                Whether each bet is a value bet, in the same shape.
+
+            cash:
+                The cash at the start of the date.
+
+        Returns:
+            stakes:
+                The stake of each bet, in the same shape, zero wherever `value_bets` is false.
+        """
+        return np.zeros(value_bets.shape, dtype=float)
+
+
+class FixedStaking(BaseStaking):
+    """Stake the same amount on each value bet.
+
+    Args:
+        amount:
+            The stake of each value bet.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sportsbet.evaluation import FixedStaking
+        >>> value_bets = np.array([[True, False], [False, True]])
+        >>> FixedStaking(amount=20.0).compute_stakes(np.full((2, 2), 0.5), np.full((2, 2), 2.5), value_bets, 1000.0)
+        array([[20.,  0.],
+               [ 0., 20.]])
+    """
+
+    def __init__(self: Self, amount: float = 50.0) -> None:
+        self.amount = amount
+
+    def _check_params(self: Self) -> None:
+        """Raise where the amount is not a positive number."""
+        check_scalar(self.amount, 'amount', (float, int), min_val=0.0, include_boundaries='neither')
+
+    def compute_stakes(
+        self: Self,
+        probabilities: NDArray[np.float64],
+        odds: NDArray[np.float64],
+        value_bets: NDArray[np.bool_],
+        cash: float,
+    ) -> NDArray[np.float64]:
+        """Return `amount` on each value bet.
+
+        Args:
+            probabilities:
+                The probability the bettor gives each bet, one row per match and one column per betting market.
+
+            odds:
+                The decimal odds of each bet, in the same shape.
+
+            value_bets:
+                Whether each bet is a value bet, in the same shape.
+
+            cash:
+                The cash at the start of the date.
+
+        Returns:
+            stakes:
+                The stake of each bet.
+        """
+        return np.where(value_bets, float(self.amount), 0.0)
+
+
+class ProportionalStaking(BaseStaking):
+    """Stake a share of the cash on each value bet.
+
+    Args:
+        fraction:
+            The share of the cash staked on each value bet, greater than zero and at most one.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sportsbet.evaluation import ProportionalStaking
+        >>> probabilities, odds, value_bets = np.full((1, 2), 0.5), np.full((1, 2), 2.5), np.array([[True, False]])
+        >>> ProportionalStaking(fraction=0.02).compute_stakes(probabilities, odds, value_bets, 500.0)
+        array([[10.,  0.]])
+    """
+
+    def __init__(self: Self, fraction: float = 0.01) -> None:
+        self.fraction = fraction
+
+    def _check_params(self: Self) -> None:
+        """Raise where the fraction is not a number in the interval from zero to one."""
+        check_scalar(self.fraction, 'fraction', (float, int), min_val=0.0, max_val=1.0, include_boundaries='right')
+
+    def compute_stakes(
+        self: Self,
+        probabilities: NDArray[np.float64],
+        odds: NDArray[np.float64],
+        value_bets: NDArray[np.bool_],
+        cash: float,
+    ) -> NDArray[np.float64]:
+        """Return `fraction` times the cash on each value bet.
+
+        Args:
+            probabilities:
+                The probability the bettor gives each bet, one row per match and one column per betting market.
+
+            odds:
+                The decimal odds of each bet, in the same shape.
+
+            value_bets:
+                Whether each bet is a value bet, in the same shape.
+
+            cash:
+                The cash at the start of the date.
+
+        Returns:
+            stakes:
+                The stake of each bet.
+        """
+        return np.where(value_bets, self.fraction * cash, 0.0)
+
+
+class KellyStaking(BaseStaking):
+    """Stake a fraction of the Kelly criterion on each value bet.
+
+    The Kelly criterion stakes the share `(p * o - 1) / (o - 1)` of the cash on a bet at probability `p` and decimal
+    odds `o`. It grows the cash fastest when the probabilities are right, and ruins it quickly when they are not, which
+    is why the default stakes half of it and caps each bet at a tenth of the cash.
+
+    Args:
+        fraction:
+            The share of the Kelly stake to bet, greater than zero and at most one.
+
+        max_fraction:
+            The largest share of the cash staked on one bet, greater than zero and at most one.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sportsbet.evaluation import KellyStaking
+        >>> probabilities, odds, value_bets = np.array([[0.5]]), np.array([[3.0]]), np.array([[True]])
+        >>> KellyStaking(fraction=0.5, max_fraction=1.0).compute_stakes(probabilities, odds, value_bets, 1000.0)
+        array([[125.]])
+        >>> KellyStaking(fraction=1.0, max_fraction=0.1).compute_stakes(probabilities, odds, value_bets, 1000.0)
+        array([[100.]])
+    """
+
+    def __init__(self: Self, fraction: float = 0.5, max_fraction: float = 0.1) -> None:
+        self.fraction = fraction
+        self.max_fraction = max_fraction
+
+    def _check_params(self: Self) -> None:
+        """Raise where a fraction is not a number in the interval from zero to one."""
+        for name in ('fraction', 'max_fraction'):
+            check_scalar(getattr(self, name), name, (float, int), min_val=0.0, max_val=1.0, include_boundaries='right')
+
+    def compute_stakes(
+        self: Self,
+        probabilities: NDArray[np.float64],
+        odds: NDArray[np.float64],
+        value_bets: NDArray[np.bool_],
+        cash: float,
+    ) -> NDArray[np.float64]:
+        """Return the capped fraction of the Kelly stake on each value bet.
+
+        Args:
+            probabilities:
+                The probability the bettor gives each bet, one row per match and one column per betting market.
+
+            odds:
+                The decimal odds of each bet, in the same shape.
+
+            value_bets:
+                Whether each bet is a value bet, in the same shape.
+
+            cash:
+                The cash at the start of the date.
+
+        Returns:
+            stakes:
+                The stake of each bet, zero where the Kelly stake is not positive.
+        """
+        with np.errstate(divide='ignore', invalid='ignore'):
+            kelly = self.fraction * (probabilities * odds - 1) / (odds - 1)
+        shares = np.minimum(self.max_fraction, np.nan_to_num(kelly, nan=0.0, posinf=0.0, neginf=0.0))
+        return np.where(value_bets & (shares > 0), cash * shares, 0.0)
+
+
 class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABCMeta):
     """The base class for bettors.
 
@@ -209,7 +510,8 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
             The initial cash to use when betting.
 
         stake:
-            The stake of each bet.
+            The stake of each bet, as a number staked on every value bet or a staking strategy such as
+            `KellyStaking()`. It defaults to `50.0`.
 
     Examples:
         >>> import numpy as np
@@ -250,7 +552,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         self: Self,
         betting_markets: list[str] | None = None,
         init_cash: float | None = None,
-        stake: float | None = None,
+        stake: float | BaseStaking | None = None,
     ) -> None:
         self.betting_markets = betting_markets
         self.init_cash = init_cash
@@ -313,17 +615,16 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         )
         self.init_cash_ = float(init_cash)
 
-        stake = self.stake
-        if stake is None:
-            stake = 50.0
-        check_scalar(
-            stake,
-            'stake',
-            (float, int),
-            min_val=0.0,
-            include_boundaries='neither',
-        )
-        self.stake_ = float(stake)
+        stake = 50.0 if self.stake is None else self.stake
+        if isinstance(stake, BaseStaking):
+            self.staking_: BaseStaking = clone(stake)
+        elif isinstance(stake, (float, int)):
+            check_scalar(stake, 'stake', (float, int), min_val=0.0, include_boundaries='neither')
+            self.staking_ = FixedStaking(amount=float(stake))
+        else:
+            error_msg = f'stake must be a number or a `BaseStaking` strategy, not {type(stake).__name__}.'
+            raise TypeError(error_msg)
+        self.staking_._check_params()
 
         _check_feature_names(self, X, reset=True)
         base_to_target = {derive_market_base(col): col for col in Y.columns}
@@ -485,6 +786,34 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         Y_pred = self.predict_proba(X) > decision_threshold
         return Y_pred
 
+    def _predict_value_bets(
+        self: Self,
+        X: pd.DataFrame,
+        O: pd.DataFrame,
+    ) -> tuple[Data, NDArray[np.float64], BoolData]:
+        """Return the probabilities, the latest odds and the value bets of every match and betting market."""
+        Y_proba_pred = self.predict_proba(self._append_odds_data(X, O))
+        X, O, O_betting_markets = self._validate_X_O(X, O)
+        if not set(O_betting_markets).issuperset(self.betting_markets_):
+            error_msg = 'Odds data do not include selected betting markets.'
+            raise ValueError(error_msg)
+        O = O[self._list_odds_columns(O)]
+        B_pred = Y_proba_pred * O > 1
+        B_pred_selected = []
+        for events in self.complementary_events_:
+            events_indices = np.where(np.isin(self.betting_markets_, events))[0]
+            if events_indices.size > 0:
+                estimated_returns = np.nan_to_num(
+                    (O.iloc[:, events_indices] * Y_proba_pred[:, events_indices] - 1).to_numpy(),
+                )
+                estimated_returns += [eps * self.TOL for eps in range(estimated_returns.shape[1])]
+                mask = estimated_returns != np.max(estimated_returns, axis=1).reshape(-1, 1)
+                B_pred_events = B_pred.iloc[:, events_indices].copy()
+                B_pred_events[mask] = False
+                B_pred_selected.append(B_pred_events)
+        value_bets = pd.concat(B_pred_selected, axis=1)[O.columns].to_numpy()
+        return Y_proba_pred, O.to_numpy().astype(float), value_bets
+
     def bet(self: Self, X: pd.DataFrame, O: pd.DataFrame) -> BoolData:
         """Predict the value bets for the provided input data and odds.
 
@@ -507,29 +836,14 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
                 If the `O` column names are malformed, or do not include the selected
                 betting markets.
         """
-        Y_proba_pred = self.predict_proba(self._append_odds_data(X, O))
-        X, O, O_betting_markets = self._validate_X_O(X, O)
-        if not set(O_betting_markets).issuperset(self.betting_markets_):
-            error_msg = 'Odds data do not include selected betting markets.'
-            raise ValueError(error_msg)
-        O = O[self._list_odds_columns(O)]
-        B_pred = Y_proba_pred * O > 1
-        B_pred_selected = []
-        for events in self.complementary_events_:
-            events_indices = np.where(np.isin(self.betting_markets_, events))[0]
-            if events_indices.size > 0:
-                estimated_returns = np.nan_to_num(
-                    (O.iloc[:, events_indices] * Y_proba_pred[:, events_indices] - 1).to_numpy(),
-                )
-                estimated_returns += [eps * self.TOL for eps in range(estimated_returns.shape[1])]
-                mask = estimated_returns != np.max(estimated_returns, axis=1).reshape(-1, 1)
-                B_pred_events = B_pred.iloc[:, events_indices].copy()
-                B_pred_events[mask] = False
-                B_pred_selected.append(B_pred_events)
-        return pd.concat(B_pred_selected, axis=1)[O.columns].to_numpy()
+        _, _, value_bets = self._predict_value_bets(X, O)
+        return value_bets
 
     def score(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame) -> float:
-        """Return the annual sharpe ratio on the given data.
+        """Return the annual Sharpe ratio of the staked daily profit on the given data.
+
+        The cash starts at `init_cash_` and runs through the dates of `X` in order, with `staking_` sizing each date's
+        value bets. Every calendar day without bets counts as a day of zero profit.
 
         Args:
             X:
@@ -543,34 +857,30 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
 
         Returns:
             score:
-                Annual sharpe ratio of predicted value bets.
+                The annual Sharpe ratio of the staked daily profit.
 
         Raises:
             TypeError:
                 If `X`, `Y` or `O` are not pandas dataframes, or `X` has no date index.
 
             ValueError:
-                If the `Y` or `O` column names are malformed, or the output and odds
-                markets are not compatible.
+                If the `Y` or `O` column names are malformed, the output and odds
+                markets are not compatible, or the staking strategy returns stakes
+                that break the staking contract.
         """
         check_is_fitted(self)
         X, Y, Y_betting_markets = self._validate_X_Y(X, Y)
         X, O, O_betting_markets = self._validate_X_O(X, O)
         _check_markets_compatible(Y_betting_markets, O_betting_markets)
-        value_bets = self.bet(X, O)
-        Y = Y[self.feature_names_out_]
-        O = O[self._list_odds_columns(O)]
-        returns = np.sum(
-            np.nan_to_num(
-                (Y.to_numpy().astype(int) * O.to_numpy().astype(float) - 1) * value_bets.astype(int),
-            ),
-            axis=1,
+        probabilities, odds, value_bets = self._predict_value_bets(X, O)
+        unit_returns = np.nan_to_num((Y[self.feature_names_out_].to_numpy().astype(int) * odds - 1) * value_bets)
+        stakes, _ = _run_bankroll(
+            self.staking_,
+            X.index,
+            probabilities,
+            odds,
+            value_bets,
+            unit_returns,
+            self.init_cash_,
         )
-        returns = pd.DataFrame(returns).set_index(X.index).groupby('date').sum()
-        dates = pd.DataFrame(pd.date_range(returns.index.min(), returns.index.max()), columns=['date'])
-        returns = dates.merge(returns.reset_index(), how='left')
-        returns_mean, returns_std = returns[0].fillna(0).mean(), returns[0].fillna(0).std()
-        if returns_std == 0 or np.isnan(returns_std):
-            max_sharpe_ratio = 100.0
-            return max_sharpe_ratio if returns_mean > 0 else -max_sharpe_ratio
-        return np.sqrt(365) * returns_mean / returns_std
+        return _sharpe_ratio((stakes * unit_returns).sum(axis=1), X.index)

@@ -11,7 +11,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, MetaEstimatorMixin, clone, is_classifier
 
 from ..core import Data
-from ._base import BaseBettor
+from ._base import BaseBettor, BaseStaking
 
 
 class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
@@ -31,7 +31,8 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
             The initial cash to use when betting.
 
         stake:
-            The stake of each bet.
+            The stake of each bet, as a number staked on every value bet or a staking strategy such as
+            `KellyStaking()`. It defaults to `50.0`.
 
     Attributes:
         classifier_ (BaseEstimator):
@@ -75,7 +76,7 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
         classifier: BaseEstimator,
         betting_markets: list[str] | None = None,
         init_cash: float | None = None,
-        stake: float | None = None,
+        stake: float | BaseStaking | None = None,
     ) -> None:
         super().__init__(betting_markets, init_cash, stake)
         self.classifier = classifier

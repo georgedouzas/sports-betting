@@ -161,3 +161,11 @@ def test_the_model_expression_reaches_the_model(offline_dataloader, tmp_path):
     one = _call('backtest', dataloader=saved, model='OddsComparisonBettor(betting_markets=["home_win"])', cv=2)
     every = _call('backtest', dataloader=saved, model='OddsComparisonBettor()', cv=2)
     assert one[0]['Number of bets'] < every[0]['Number of bets']
+
+
+def test_backtest_staking_strategy_reaches_model(offline_dataloader, tmp_path):
+    """Backtest a bettor whose model expression names a staking strategy and return the staked columns."""
+    saved = str(tmp_path / 'dataloader.pkl')
+    _call('extract_train_data', **SELECTION, odds_type='market_average', output=saved)
+    results = _call('backtest', dataloader=saved, model='OddsComparisonBettor(stake=KellyStaking())', cv=2)
+    assert {'Total staked', 'Yield percentage', 'Max drawdown percentage', 'Sharpe ratio'} <= set(results[0])

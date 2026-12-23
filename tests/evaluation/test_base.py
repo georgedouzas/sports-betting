@@ -11,7 +11,11 @@ from sklearn.exceptions import NotFittedError
 
 from sportsbet.evaluation import (
     BaseBettor,
+    BaseStaking,
     ClassifierBettor,
+    FixedStaking,
+    KellyStaking,
+    ProportionalStaking,
     derive_complementary_events,
     derive_market_base,
     find_latest_odds_column,
@@ -151,30 +155,125 @@ def test_fit_init_cash_raise_value_error(init_cash):
 
 @pytest.mark.parametrize('stake', [[20.0], 'stake'])
 def test_fit_stake_raise_type_error(stake):
-    """Test raising a type error on the fit method."""
+    """Raise a type error for a stake that is neither a number nor a strategy."""
     bettor = TestBettor(stake=stake)
-    msg = f'stake must be an instance of {{float, int}}, not {type(stake).__name__}.'
+    msg = re.escape(f'stake must be a number or a `BaseStaking` strategy, not {type(stake).__name__}.')
     with pytest.raises(TypeError, match=msg):
         bettor.fit(X_train, Y_train)
 
 
 @pytest.mark.parametrize('stake', [0.0, -30.0])
 def test_fit_stake_raise_value_error(stake):
-    """Test raising a value error on the fit method."""
+    """Raise a value error for a stake that is not positive."""
     bettor = TestBettor(stake=stake)
     with pytest.raises(ValueError, match=f'stake == {stake}, must be > 0.0.'):
         bettor.fit(X_train, Y_train)
 
 
 def test_fit_default():
-    """Test the fit method with default parameters uses the Y market bases."""
-    default_init_cash, default_stake = 1e4, 50.0
+    """Use the market bases, the default cash and a fixed stake of fifty when nothing is given."""
+    default_init_cash, default_staking = 1e4, FixedStaking(amount=50.0)
     bettor = TestBettor()
     bettor.fit(X_train, Y_train)
     expected = np.array([derive_market_base(col) for col in Y_train.columns])
     assert np.array_equal(bettor.betting_markets_, expected)
     assert bettor.init_cash_ == default_init_cash
-    assert bettor.stake_ == default_stake
+    assert isinstance(bettor.staking_, FixedStaking)
+    assert bettor.staking_.get_params() == default_staking.get_params()
+
+
+def test_fit_number_stake_becomes_fixed_staking():
+    """Turn a number given as the stake into a fixed staking strategy of that amount."""
+    bettor = TestBettor(stake=20).fit(X_train, Y_train)
+    assert isinstance(bettor.staking_, FixedStaking)
+    assert bettor.staking_.get_params() == FixedStaking(amount=20.0).get_params()
+
+
+def test_fit_strategy_stake_is_cloned():
+    """Keep the strategy the user passed as the stake and fit a clone of it."""
+    staking = KellyStaking(fraction=0.25)
+    bettor = TestBettor(stake=staking).fit(X_train, Y_train)
+    assert bettor.stake is staking
+    assert isinstance(bettor.staking_, KellyStaking)
+    assert bettor.staking_ is not staking
+    assert bettor.staking_.get_params() == staking.get_params()
+
+
+@pytest.mark.parametrize(
+    ('staking', 'name'),
+    [
+        (KellyStaking(fraction=2.0), 'fraction'),
+        (KellyStaking(max_fraction=0.0), 'max_fraction'),
+        (ProportionalStaking(fraction=1.5), 'fraction'),
+        (FixedStaking(amount=-1.0), 'amount'),
+    ],
+)
+def test_fit_strategy_invalid_parameter_raise_value_error(staking, name):
+    """Raise a value error naming the invalid parameter of a staking strategy."""
+    with pytest.raises(ValueError, match=f'{name} == '):
+        TestBettor(stake=staking).fit(X_train, Y_train)
+
+
+def test_fit_strategy_parameter_wrong_type_raise_type_error():
+    """Raise a type error for a staking parameter that is not a number."""
+    with pytest.raises(TypeError, match='fraction must be an instance of'):
+        TestBettor(stake=KellyStaking(fraction='half')).fit(X_train, Y_train)
+
+
+def test_fixed_staking_compute_stakes_amount_on_each_value_bet():
+    """Stake the amount on each value bet and nothing elsewhere."""
+    value_bets = np.array([[True, False], [False, True]])
+    stakes = FixedStaking(amount=20.0).compute_stakes(np.full((2, 2), 0.5), np.full((2, 2), 2.5), value_bets, 1000.0)
+    assert stakes.tolist() == [[20.0, 0.0], [0.0, 20.0]]
+
+
+def test_proportional_staking_compute_stakes_share_of_cash():
+    """Stake the fraction of the cash on each value bet."""
+    value_bets = np.array([[True, False]])
+    stakes = ProportionalStaking(fraction=0.02).compute_stakes(
+        np.full((1, 2), 0.5),
+        np.full((1, 2), 2.5),
+        value_bets,
+        500.0,
+    )
+    assert stakes.tolist() == [[10.0, 0.0]]
+
+
+@pytest.mark.parametrize(('fraction', 'max_fraction', 'expected'), [(0.5, 1.0, 125.0), (1.0, 0.1, 100.0)])
+def test_kelly_staking_compute_stakes_fraction_and_cap(fraction, max_fraction, expected):
+    """Stake the fraction of the Kelly stake, capped at the largest share of the cash."""
+    staking = KellyStaking(fraction=fraction, max_fraction=max_fraction)
+    stakes = staking.compute_stakes(np.array([[0.5]]), np.array([[3.0]]), np.array([[True]]), 1000.0)
+    assert stakes.tolist() == [[expected]]
+
+
+def test_kelly_staking_compute_stakes_no_edge_stakes_nothing():
+    """Stake nothing on a value bet whose Kelly stake is not positive, or whose odds are missing."""
+    stakes = KellyStaking().compute_stakes(
+        np.array([[0.2, 0.5]]),
+        np.array([[3.0, np.nan]]),
+        np.array([[True, True]]),
+        1000.0,
+    )
+    assert stakes.tolist() == [[0.0, 0.0]]
+
+
+def test_base_staking_incomplete_strategy_raise_type_error():
+    """Raise a type error when a strategy does not implement the stakes."""
+
+    class Incomplete(BaseStaking):
+        pass
+
+    with pytest.raises(TypeError, match="Can't instantiate abstract class"):
+        Incomplete()
+
+
+def test_base_staking_params_are_searchable():
+    """Expose the parameters of a strategy as nested parameters of the bettor."""
+    staking = KellyStaking(fraction=0.25)
+    params = TestBettor(stake=staking).get_params()
+    assert params['stake__fraction'] == staking.fraction
+    assert params['stake__max_fraction'] == staking.max_fraction
 
 
 @pytest.mark.parametrize('betting_markets', [['draw', 'away_win'], ['home_win']])
