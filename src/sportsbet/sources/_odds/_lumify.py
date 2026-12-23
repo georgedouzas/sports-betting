@@ -17,7 +17,7 @@ import pandas as pd
 
 from .._base import CONNECTIONS_LIMIT, BaseOddsSource, RawItem, RawPayload
 
-URL = 'https://lumify.ai'
+URL = 'https://settlesports.com'
 EVENTS_URL = f'{URL}/v1/events'
 # Lumify sport/league slug → library (league, division). sport is None carries every mapped competition.
 LEAGUES_MAPPING: dict[tuple[str, str | None], tuple[str, int]] = {
@@ -113,7 +113,7 @@ def _outcomes(bookmaker: dict, home_team: str, away_team: str, markets: list[str
 
 
 class LumifyOdds(BaseOddsSource):
-    """The live and upcoming odds of [Lumify](https://lumify.ai), an agent-ready sports intelligence API.
+    """The live and upcoming odds of [SettleSports (formerly Lumify)](https://settlesports.com), an agent-ready sports intelligence API.
 
     Lumify prices the current slate (scheduled and in-progress events). It does not sell historical closing lines the
     way The Odds API does, so it pairs best with fixture extraction and the season in progress.
@@ -121,7 +121,7 @@ class LumifyOdds(BaseOddsSource):
     The key is read from the environment variable named by `key_env` and sent as an `Authorization: Bearer` header. It
     never enters a `RawItem`.
 
-    Free instant trial keys (no signup): https://lumify.ai/docs/ai
+    Free instant trial keys (no signup): https://settlesports.com/docs/ai
 
     Args:
         key_env:
@@ -143,7 +143,7 @@ class LumifyOdds(BaseOddsSource):
         ('lumify', 'odds')
         >>> source.sport is None
         True
-        >>> item = RawItem(source='lumify', key='nba__-__2026__live', url='https://lumify.ai/v1/events?sport=nba')
+        >>> item = RawItem(source='lumify', key='nba__-__2026__live', url='https://settlesports.com/v1/events?sport=nba')
         >>> 'secret' in item.url
         False
         >>> source.request_headers(item)['Authorization']

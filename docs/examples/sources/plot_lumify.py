@@ -3,7 +3,7 @@ Lumify
 ======
 
 This example shows LumifyOdds, a keyed odds source for live and upcoming prices from
-`Lumify <https://lumify.ai>`_.
+`SettleSports (formerly Lumify) <https://settlesports.com>`_.
 
 Nothing here is bought and nothing is downloaded. The example shows how you configure the source and how it handles
 your key.
@@ -27,7 +27,7 @@ os.environ['LUMIFY_API_KEY'] = 'your-key'
 # --------------
 #
 # Lumify prices the current slate. It does not sell historical closing lines the way The Odds API does. Use it for
-# fixtures and the season in progress. Instant trial keys (no signup): https://lumify.ai/docs/ai
+# fixtures and the season in progress. Instant trial keys (no signup): https://settlesports.com/docs/ai
 
 odds = LumifyOdds(key_env='LUMIFY_API_KEY', markets=['h2h'], bookmakers=['pinnacle'])
 odds.name, odds.kind
@@ -44,7 +44,7 @@ odds.name, odds.kind
 # The source adds the key to a request header at the moment it makes the request. The key is never part of a `RawItem`,
 # so it is never written to disk.
 
-item = RawItem(source='lumify', key='nba__-__2026__live', url='https://lumify.ai/v1/events?sport=nba')
+item = RawItem(source='lumify', key='nba__-__2026__live', url='https://settlesports.com/v1/events?sport=nba')
 {'key in the item': 'your-key' in item.url}
 
 # %%

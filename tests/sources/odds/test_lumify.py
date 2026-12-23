@@ -87,7 +87,7 @@ def test_required_items_are_one_slate_per_league(source):
 
 def test_to_snapshots_converts_american_prices(source):
     """Test American moneylines become decimal market columns."""
-    item = RawItem(source='lumify', key='nba__-__2026__live', url='https://lumify.ai/v1/events?sport=nba')
+    item = RawItem(source='lumify', key='nba__-__2026__live', url='https://settlesports.com/v1/events?sport=nba')
     payload = RawPayload(item=item, content=json.dumps([_event('Boston Celtics', 'LA Lakers')]).encode())
     snapshots = source.to_snapshots([payload])
     assert len(snapshots) == 1
