@@ -161,8 +161,7 @@ def tests(session: nox.Session) -> None:
     Arguments:
         session: The nox session.
     """
-    session.run('pdm', 'install', '-dG', 'tests', '-G', 'mcp', '-G', 'execution', external=True)
-    session.run('python', '-m', 'playwright', 'install', '--only-shell', 'chromium')
+    session.run('pdm', 'install', '-dG', 'tests', '-G', 'mcp', external=True)
     env = {'COVERAGE_FILE': f'.coverage.{session.python}'}
     if session.posargs:
         session.run('pytest', '-k', *session.posargs, env=env)

@@ -25,7 +25,6 @@ nav:
       - Data sources: overview/user_guide/sources.md
       - Dataloader: overview/user_guide/dataloader.md
       - Bettor: overview/user_guide/bettor.md
-      - Execution: overview/user_guide/execution.md
     - Changelog: overview/changelog.md
     - License: overview/license.md
   - Betting in practice:

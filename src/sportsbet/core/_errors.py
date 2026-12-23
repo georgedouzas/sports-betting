@@ -10,22 +10,6 @@ class BuildError(ValueError):
     """Raised when a builder cannot turn its arguments into the object asked for."""
 
 
-class ExecutionError(Exception):
-    """Raised when placing cannot go ahead."""
-
-
-class CancellationUnsupportedError(ExecutionError):
-    """Raised when a venue is asked to cancel and cannot."""
-
-
-class VenueBlockedError(ExecutionError):
-    """Raised when a venue blocks automated access."""
-
-
-class CredentialError(ExecutionError):
-    """Raised when a named variable holds nothing."""
-
-
 class NotExtractedError(NotFittedError):
     """Raised where a dataloader is asked for data that a previous extraction has to fix first.
 

@@ -95,10 +95,7 @@ jobs:
       uses: astral-sh/setup-uv@v10.3.3
 
     - name: Install dependencies
-      run: pdm install -dG maintenance -dG tests -G mcp -G execution
-
-    - name: Install the browser the site-driven tests use
-      run: pdm run python -m playwright install --with-deps --only-shell chromium
+      run: pdm install -dG maintenance -dG tests -G mcp
 
     - name: Run the test suite
       env:

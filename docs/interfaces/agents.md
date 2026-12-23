@@ -59,24 +59,6 @@ The first four take `stats` and, optionally, `odds`, because a dataloader does n
 you do. `extract_train_data` writes the dataloader it built to `output`, and the last four name that file as
 `dataloader`, so the selection is described once.
 
-The server also carries the execution tools, which place bets at a venue. The [execution guide][execution] explains
-venues and what driving a bookmaker risks.
-
-| Tool | Does |
-| --- | --- |
-| `execution_venue_info` | What a venue is, whether it cancels, and its owner's notes. |
-| `execution_authenticate` | Logs in at a venue, reading each secret from the variable the venue names. |
-| `execution_read_balance` | The balance and what is at stake. |
-| `execution_list_markets` | The markets a venue offers on the given matches, with their prices. |
-| `execution_read_status` | What the venue holds for one bet. |
-| `execution_cancel` | Cancels a bet, where the venue cancels. |
-| `execution_run` | Runs one preplay event and returns its outcome, steps and receipt. Stakes nothing without `live`. |
-| `browser_navigate` | Opens a page of a bookmaker's website and returns it as an accessibility snapshot. |
-| `browser_snapshot` | Returns the page, or a part of it. |
-| `browser_click` | Clicks an element and returns the page it produced. |
-| `browser_type` | Fills an element and returns the page it produced. |
-| `browser_select` | Chooses an option and returns the page it produced. |
-
 A model is named as a Python expression, such as `OddsComparisonBettor(alpha=0.05)` or
 `ClassifierBettor(LogisticRegression())`, or one of your own as `models.py:BETTOR`, since no set of arguments can
 describe a scikit-learn estimator. That is the thing an agent can do which no flag can. It writes the estimator, runs
@@ -84,5 +66,3 @@ it, and tells you whether it was any good.
 
 Everything the command line can do, an agent can do, because they are told the same things in the same way. Since the
 command line reaches every sport and every source, that means all of it.
-
-[execution]: ../overview/user_guide/execution.md

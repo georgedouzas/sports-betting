@@ -24,6 +24,17 @@ def _options(command):
     return {param.name for param in found.params}
 
 
+def _list_commands(group, path=()):
+    """Return the path of every command under a group."""
+    commands = []
+    for name, command in group.commands.items():
+        if hasattr(command, 'commands'):
+            commands.extend(_list_commands(command, (*path, name)))
+        else:
+            commands.append([*path, name])
+    return commands
+
+
 def _parameters(callable_):
     """Return the parameters of an API callable that a command should be able to reach."""
     return {name for name in inspect.signature(callable_).parameters if name not in UNREACHABLE}
@@ -50,38 +61,12 @@ def test_a_command_reaches_what_the_api_reaches(command, api, renamed):
     assert not wanted - options, f'`{" ".join(command)}` cannot reach {sorted(wanted - options)}'
 
 
-def test_execution_reaches_what_the_api_reaches():
-    """Test every execution capability is reachable from the command line."""
-    for command in (['venue'], ['markets'], ['balance'], ['status'], ['cancel']):
-        assert 'venue_ref' in _options(['execution', *command])
-
-
-def test_the_site_path_reaches_what_the_api_reaches():
-    """Test the browser primitives are on the command line as well as in the tools."""
-    for command in (['read'], ['act']):
-        assert 'venue_ref' in _options(['execution', 'page', *command])
-    assert {'click_ref', 'type_ref', 'select_ref'} <= _options(['execution', 'page', 'act'])
-    assert 'fix' not in main.commands['execution'].commands['page'].commands
-
-
-def test_execution_run_reaches_what_the_api_run_reaches():
-    """Test the run command takes every parameter the Python run takes, apart from the injected clock and wait."""
-    wanted = {'event', 'bettor_path', 'dataloader_path', 'venue_ref', 'stake', 'ledger_path', 'lead', 'poll', 'live'}
-    assert wanted <= _options(['execution', 'run'])
-    assert 'urls' not in _options(['execution', 'run'])
-
-
-def test_cancelling_names_the_bet_by_what_makes_it_that_bet():
-    """Test a bet is cancelled by its identity, which is the venue, the match, the market and the selection."""
-    assert {'match', 'market', 'selection'} <= _options(['execution', 'cancel'])
-
-
 def test_no_command_takes_a_secret():
     """Test a secret is never a command line option, since an option is a shell history entry."""
     forbidden = {'key', 'password', 'secret', 'token', 'app_key', 'username', 'credential'}
-    for group in ('venue', 'markets', 'balance', 'status', 'cancel'):
-        options = _options(['execution', group])
-        assert not options & forbidden, f'`execution {group}` can be handed {sorted(options & forbidden)}'
+    for command in _list_commands(main):
+        options = _options(command)
+        assert not options & forbidden, f'`{" ".join(command)}` can be handed {sorted(options & forbidden)}'
 
 
 def test_the_sources_can_be_configured():

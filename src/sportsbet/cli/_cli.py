@@ -8,18 +8,17 @@ import click
 
 from ._betting import evaluation
 from ._data import dataloader
-from ._execution import execution
 
 
 @click.group()
 def main() -> None:
     """Create, test and use sports betting models.
 
-    The commands mirror the Python API. `dataloader` selects, downloads and extracts the data, `evaluation` backtests,
-    fits and bets with a model on it, and `execution` places those bets at a venue.
+    The commands mirror the Python API. `dataloader` selects, downloads and extracts the data, and `evaluation`
+    backtests, fits and bets with a model on it.
     """
     return
 
 
-for group in (dataloader, evaluation, execution):
+for group in (dataloader, evaluation):
     main.add_command(group)

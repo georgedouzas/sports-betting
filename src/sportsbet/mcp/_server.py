@@ -6,31 +6,19 @@
 
 import asyncio
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from mcp.server.mcpserver import MCPServer
 from sklearn.model_selection import TimeSeriesSplit
 
-from ..core import ExecutionError
 from ..dataloaders import DEFAULT_KEY_ENV, build_dataloader, build_extraction_settings, load_dataloader
 from ..evaluation import backtest as run_backtest
 from ..evaluation import build_bettor, load_bettor, save_bettor
-from ..execution import (
-    BaseBrowserVenue,
-    BaseVenue,
-    BetIdentity,
-    BrowserSession,
-    build_venue,
-    execute_event,
-)
-from ..execution._event import DEFAULT_LEDGER
 
 server: MCPServer = MCPServer('sportsbet')
 
 Selection = dict[str, Any]
-SESSIONS: dict[str, BrowserSession] = {}
 
 
 async def _offload[Answer](work: Callable[..., Answer], *args: object) -> Answer:
@@ -154,70 +142,6 @@ def _bet(dataloader: str, bettor: str) -> list[dict[str, Any]]:
     value_bets = pd.DataFrame(fitted.bet(X_fix, O_fix), columns=list(fitted.betting_markets_))
     games = X_fix[['home_team', 'away_team']].reset_index()
     return _to_records(pd.concat([games, value_bets], axis=1))
-
-
-def _load_venue(reference: str) -> BaseVenue:
-    """Return the venue a reference names."""
-    built = build_venue(reference)
-    if not isinstance(built, BaseVenue):
-        msg = (
-            f'`{reference}` is a browser session, which has no bets of its own to place. Write a `BaseBrowserVenue` '
-            'for the bookmaker, or use the browser tools to explore the site.'
-        )
-        raise ExecutionError(msg)
-    return built
-
-
-def _run_event(
-    venue: str,
-    dataloader: str,
-    bettor: str,
-    event: str,
-    stake: float,
-    settings: dict[str, Any],
-) -> dict[str, Any]:
-    """Watch one preplay event and place the model's bet at its moment, returning the run record."""
-    built = _load_venue(venue)
-    loader = load_dataloader(dataloader)
-    fitted = load_bettor(bettor)
-    record = asyncio.run(
-        execute_event(
-            event,
-            fitted,
-            loader,
-            built,
-            stake=stake,
-            ledger_path=settings['ledger'],
-            lead=pd.Timedelta(settings['lead']),
-            poll=pd.Timedelta(settings['poll']),
-            live=settings['live'],
-        ),
-    )
-    if settings['output'] is not None:
-        written = Path(settings['output']) / 'sports-betting-data'
-        written.mkdir(parents=True, exist_ok=True)
-        record.steps.to_csv(written / 'run_steps.csv', index=False)
-        record.receipts.to_csv(written / 'receipts.csv', index=False)
-    return {
-        'outcome': record.outcome.value,
-        'moment': None if record.moment is None else record.moment.isoformat(),
-        'steps': _to_records(record.steps.assign(time=record.steps['time'].astype(str))),
-        'receipts': _to_records(record.receipts),
-    }
-
-
-async def _open_session(venue: str) -> BrowserSession:
-    """Return the browser session a reference names, opening it once and keeping it open."""
-    if venue not in SESSIONS:
-        built = build_venue(venue)
-        if isinstance(built, BaseBrowserVenue):
-            built = built.session
-        elif isinstance(built, BaseVenue):
-            msg = f'`{venue}` is a venue with an API rather than a browser session, so the browser tools do not apply.'
-            raise ExecutionError(msg)
-        await built.start()
-        SESSIONS[venue] = built
-    return SESSIONS[venue]
 
 
 @server.tool()
@@ -418,131 +342,6 @@ async def bet(dataloader: str, bettor: str) -> list[dict[str, Any]]:
     """
     result: list[dict[str, Any]] = await _offload(_bet, dataloader, bettor)
     return result
-
-
-@server.tool()
-async def execution_venue_info(venue: str) -> dict[str, Any]:
-    """Return what a venue is and what its owner wrote down about the site."""
-    built = build_venue(venue)
-    return {
-        'key': built.key,
-        'can_cancel': getattr(built, 'can_cancel', False),
-        'url': getattr(built, 'url', None),
-        'notes': getattr(built, 'notes', None),
-    }
-
-
-@server.tool()
-async def execution_authenticate(venue: str) -> dict[str, Any]:
-    """Authenticate at a venue, reading each secret from the variable the venue names."""
-    built = _load_venue(venue)
-    await built.authenticate()
-    return {'venue': built.key, 'authenticated': True}
-
-
-@server.tool()
-async def execution_read_balance(venue: str) -> dict[str, Any]:
-    """Return the balance and what is currently at stake."""
-    built = _load_venue(venue)
-    await built.authenticate()
-    balance, exposure = await built.read_balance()
-    return {'balance': balance, 'exposure': exposure}
-
-
-@server.tool()
-async def execution_list_markets(venue: str, matches: list[str]) -> list[dict[str, Any]]:
-    """Return the markets a venue offers on the given matches, with their prices."""
-    built = _load_venue(venue)
-    await built.authenticate()
-    return _to_records(await built.list_markets(matches))
-
-
-@server.tool()
-async def execution_read_status(venue: str, match: str, market: str, selection: str) -> list[dict[str, Any]]:
-    """Return what the venue holds for one bet."""
-    built = _load_venue(venue)
-    await built.authenticate()
-    identity = BetIdentity(built.key, match, market, selection)
-    return _to_records(await built.read_status([identity]))
-
-
-@server.tool()
-async def execution_cancel(venue: str, match: str, market: str, selection: str) -> dict[str, Any]:
-    """Cancel a bet, where the venue cancels."""
-    built = _load_venue(venue)
-    await built.authenticate()
-    receipt = await built.cancel(BetIdentity(built.key, match, market, selection))
-    return {'status': receipt.status.value, 'detail': receipt.detail}
-
-
-@server.tool()
-async def execution_run(
-    venue: str,
-    dataloader: str,
-    bettor: str,
-    event: str,
-    stake: float,
-    lead: str = '5min',
-    poll: str = '5min',
-    ledger: str = DEFAULT_LEDGER,
-    live: bool = False,
-    output: str | None = None,
-) -> dict[str, Any]:
-    """Watch one preplay event and place the model's bet at its moment.
-
-    It reads the dataloader `extract_train_data` saved and the model `fit` saved, checks the venue, reads the event on
-    each poll, and at kickoff minus `lead` applies the model to fresh data and reads the venue's price. The ledger file
-    records each bet so a rerun never places it twice. Without `live` it stakes nothing. It returns the outcome, the
-    betting moment, the steps and the receipt.
-    """
-    settings = {'lead': lead, 'poll': poll, 'ledger': ledger, 'live': live, 'output': output}
-    result: dict[str, Any] = await _offload(_run_event, venue, dataloader, bettor, event, stake, settings)
-    return result
-
-
-@server.tool()
-async def browser_navigate(venue: str, url: str) -> dict[str, Any]:
-    """Go to a page of a bookmaker's website and return it.
-
-    The page comes back as an accessibility snapshot: a ref for everything that can be acted on, which `browser_click`,
-    `browser_type` and `browser_select` take. Driving a bookmaker's website breaches essentially every bookmaker's
-    terms of service and risks the account being closed and the balance lost.
-    """
-    session = await _open_session(venue)
-    shot = await session.navigate(url)
-    return {'yaml': shot.yaml, 'url': shot.url}
-
-
-@server.tool()
-async def browser_snapshot(venue: str, selector: str | None = None, depth: int | None = None) -> dict[str, Any]:
-    """Return the page, or a part of it."""
-    session = await _open_session(venue)
-    shot = await session.read_snapshot(selector, depth)
-    return {'yaml': shot.yaml, 'url': shot.url}
-
-
-@server.tool()
-async def browser_click(venue: str, ref: str) -> dict[str, Any]:
-    """Click an element and return the page it produced."""
-    session = await _open_session(venue)
-    shot = await session.click(ref)
-    return {'yaml': shot.yaml, 'url': shot.url}
-
-
-@server.tool()
-async def browser_type(venue: str, ref: str, text: str) -> dict[str, Any]:
-    """Fill an element and return the page it produced."""
-    session = await _open_session(venue)
-    shot = await session.type(ref, text)
-    return {'yaml': shot.yaml, 'url': shot.url}
-
-
-@server.tool()
-async def browser_select(venue: str, ref: str, value: str) -> dict[str, Any]:
-    """Choose an option and return the page it produced."""
-    session = await _open_session(venue)
-    shot = await session.select(ref, value)
-    return {'yaml': shot.yaml, 'url': shot.url}
 
 
 def run() -> None:

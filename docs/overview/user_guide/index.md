@@ -15,6 +15,4 @@ Bettor objects are [scikit-learn] estimators. They backtest a betting strategy o
 value bets in the upcoming matches. You can use predefined bettors built from any scikit-learn classifier, or one that
 finds value bets from the odds, and you can even define your own. See [Bettor](bettor.md).
 
-Execution is how you place those bets for real. It takes one value bet a bettor found and places it at a bookmaker where
-you hold an account, watching a single match and placing a single bet. This spends real money. See
-[Execution](execution.md).
+The library stops at the value bets. Placing them at a bookmaker is up to you.

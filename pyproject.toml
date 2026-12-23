@@ -57,9 +57,6 @@ sportsbet-mcp = "sportsbet.mcp:run"
 mcp = [
     "mcp>=2.3",
 ]
-execution = [
-    "playwright>=1.57",
-]
 [tool.pdm.version]
 source = "scm"
 
