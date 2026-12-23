@@ -188,8 +188,9 @@ skips = ["B101"]
 
 [tool.pip-audit]
 # Advisory IDs to ignore, read by the checks nox session. PYSEC-2022-42969 is a
-# won't-fix ReDoS in py, pulled in transitively by interrogate.
-ignore-vulns = ["PYSEC-2022-42969"]
+# won't-fix ReDoS in py, pulled in transitively by interrogate. CVE-2026-137940 is in
+# pillow 13.0.0, pulled in by the docs group, and has no fixed release yet. Drop it once one exists.
+ignore-vulns = ["PYSEC-2022-42969", "CVE-2026-137940"]
 
 [tool.pytest.ini_options]
 addopts = ["--cov", "--doctest-modules", "--dist=loadgroup", "-m", "not network"]
