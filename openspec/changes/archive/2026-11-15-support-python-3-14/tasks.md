@@ -45,7 +45,7 @@ no secret set.
 
 ## 5. Ship
 
-- [ ] 5.1 Run the full gate in order, commit, push and open a PR against `development` that closes #162. Verify that
+- [x] 5.1 Run the full gate in order, commit, push and open a PR against `development` that closes #162. Verify that
   every CI job passes.
 
 ## Workflow follow-up
