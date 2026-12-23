@@ -1,6 +1,18 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 14.0.0 -> 15.0.0
+Rationale: Remove the command line surface. The `sportsbet` command added no capability the Python API and the MCP
+server lack, yet every API parameter had to reach it, it carried presentation logic of its own, and it put `click` and
+`rich` in every install. The MCP server is now held to the Python API directly. MAJOR: a delivery surface, a layer and
+two core dependencies leave the profile, so a caller who ran `sportsbet` from a shell can no longer do so.
+
+Modified sections:
+  - Project Profile: the delivery surfaces are the Python API and the MCP server, and the CLI is gone.
+  - Project Profile: the core dependencies drop `click` and `rich`.
+  - Project Profile: the layering ends at the surface `mcp`.
+
+---- history ----
 Version change: 13.0.0 -> 14.0.0
 Rationale: Remove the execution layer. Placing a bet needs a long-lived session, a credential and a loop that waits for
 kickoff, and the Library rule keeps all three with the caller. The library also could not supply the part that
@@ -1592,12 +1604,12 @@ A contributor reads the repository before they read this file, so what they find
   Sources MUST implement the source-plugin contract of `list_index_items`, `read_catalogue`, `list_required_items`,
   `list_fixtures_items`, `to_snapshots`, and `request_url`.
 - Application concerns: a model, a model key, a model choice, or an agent loop MUST NOT enter the package.
-- Delivery surfaces: the surfaces MUST be the Python API, the CLI (`sportsbet`), and the MCP server (`sportsbet-mcp`).
+- Delivery surfaces: the surfaces MUST be the Python API and the MCP server (`sportsbet-mcp`).
 - Schema validation: the boundary frames, the training data, the fixtures, and the odds, MUST be validated against a
   `pandera` schema.
 - Language: the package MUST support Python `>=3.12, <3.15`, targeting `py312`.
-- Core dependencies: the package MUST depend on `scikit-learn`, `pandas`, `pandera`, `click`, `rich`, and `aiohttp`, and
-  the optional `mcp` extra MUST ship the `sportsbet-mcp` server.
+- Core dependencies: the package MUST depend on `scikit-learn`, `pandas`, `pandera`, and `aiohttp`, and the optional
+  `mcp` extra MUST ship the `sportsbet-mcp` server.
 - Build and tooling: the build MUST use PDM with SCM-derived versioning and a `src` layout. The `nox` sessions MUST be
   `tests`, `checks`, `formatting`, `docs`, `changelog`, and `release`, with `pdm run` shortcuts. The gate MUST run in
   order, `pdm run formatting`, `pdm run checks`, `pdm run docs build`, then `pdm run tests`, covering `black`,
@@ -1612,7 +1624,7 @@ A contributor reads the repository before they read this file, so what they find
 - Style: the line length MUST be 120, the docstrings MUST be Google style, and `black` MUST run with
   skip-string-normalization.
 - Package layering: the layers MUST be `core`, then the domain packages `sources`, `dataloaders` and `evaluation`, then
-  the surfaces `cli` and `mcp`, and the builders MUST be `build_dataloader` and `build_bettor`.
+  the surface `mcp`, and the builders MUST be `build_dataloader` and `build_bettor`.
 - Named exceptions: `core/_errors.py` MUST define `BuildError` and `NotExtractedError`, and `sportsbet.core` MUST be the
   one surface that offers them. The dataloaders and the evaluation package MUST raise the `ValueError` and `TypeError`
   the scikit-learn contract expects for invalid input, since the ecosystem contract wins where the two disagree. A state
@@ -1642,4 +1654,4 @@ Rationale:
 One repo-specific section keeps the body portable. A reader of another repository reads the same rules and a different
 profile.
 
-**Version**: 14.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-21
+**Version**: 15.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-23

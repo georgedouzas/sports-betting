@@ -5,9 +5,8 @@ context: |
   modelling data, and build and evaluate betting models. It ends at the value bets a fitted model finds, and placing
   them is the caller's job.
 
-  Layers, each importing only downward: core, then sources, dataloaders and evaluation, then the cli and mcp
-  surfaces. Delivery is the Python API, the `sportsbet` command line, and the `sportsbet-mcp` server, and a
-  parity test asserts they stay in step.
+  Layers, each importing only downward: core, then sources, dataloaders and evaluation, then the mcp surface.
+  Delivery is the Python API and the `sportsbet-mcp` server, and a parity test asserts they stay in step.
 
   Python >=3.12,<3.15. PDM with SCM-derived versioning and a src layout. The gate runs in order, `pdm run formatting`,
   `pdm run checks`, `pdm run docs build`, then `pdm run tests`, covering black, docformatter, ruff at line length 120,
@@ -20,7 +19,7 @@ context: |
   context: work that contradicts it is wrong even where this field is silent.
 
   It states every rule with MUST or MUST NOT, and gives each an example and a counter-example, so a rule shows what it
-  means as well as saying it. It is at version 14.0.0. Amending it is a change in its own right, with a version bump
+  means as well as saying it. It is at version 15.0.0. Amending it is a change in its own right, with a version bump
   and a Sync Impact Report entry at the top of the file, and a rule that turns out to be wrong is amended in the open
   rather than worked around.
 
