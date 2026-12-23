@@ -5,7 +5,7 @@
 groups = ["default", "changelog", "checks", "docs", "formatting", "maintenance", "mcp", "tests"]
 strategy = []
 lock_version = "4.6.0"
-content_hash = "sha256:fa9d36e3329f7ee0cd2e51bd0256b286a48a4f4b48bab5551f60150d5e03a551"
+content_hash = "sha256:1a9604ae2c9574493f4654b2ca7086ac26dcf22203321fd957369b3c9446e7c0"
 
 [[metadata.targets]]
 requires_python = ">=3.12,<3.15"
@@ -1526,19 +1526,6 @@ dependencies = [
 files = [
     {file = "mkdocs_autorefs-1.4.4-py3-none-any.whl", hash = "sha256:834ef5408d827071ad1bc69e0f39704fa34c7fc05bc8e1c72b227dfdc5c76089"},
     {file = "mkdocs_autorefs-1.4.4.tar.gz", hash = "sha256:d54a284f27a7346b9c38f1f852177940c222da508e66edc816a0fa55fc6da197"},
-]
-
-[[package]]
-name = "mkdocs-click"
-version = "0.9.0"
-summary = ""
-dependencies = [
-    "click",
-    "markdown",
-]
-files = [
-    {file = "mkdocs_click-0.9.0-py3-none-any.whl", hash = "sha256:5208e828f4f68f63c847c1ef7be48edee9964090390afc8f5b3d4cbe5ea9bbed"},
-    {file = "mkdocs_click-0.9.0.tar.gz", hash = "sha256:6050917628d4740517541422b607404d044117bc31b770c4f9e9e1939a50c908"},
 ]
 
 [[package]]

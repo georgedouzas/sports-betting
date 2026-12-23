@@ -19,9 +19,9 @@ time they are cross validated. Putting one inside would make the core untestable
 The library is built for an agent to use, not to contain one. You bring your own. Every model concern, the key, the
 choice, the cost, the nondeterminism, stays on your side of the line.
 
-## Every tool takes what the commands take
+## Every tool takes what the Python API takes
 
-A tool is told what to do in its arguments, exactly as a command is. What to select, and where its data comes from.
+A tool is told what to do in its arguments, exactly as the function it wraps is. What to select, and where its data comes from.
 There is no configuration file, and nothing has to be written down before anything runs.
 
 * The two surfaces cannot drift. One vocabulary, one builder. A second, differently shaped way to describe a dataloader
@@ -64,5 +64,5 @@ A model is named as a Python expression, such as `OddsComparisonBettor(alpha=0.0
 describe a scikit-learn estimator. That is the thing an agent can do which no flag can. It writes the estimator, runs
 it, and tells you whether it was any good.
 
-Everything the command line can do, an agent can do, because they are told the same things in the same way. Since the
-command line reaches every sport and every source, that means all of it.
+Everything the Python API can do, an agent can do, because each tool is told what the function it wraps is told. Since
+the Python API reaches every sport and every source, that means all of it.

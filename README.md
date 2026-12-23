@@ -49,8 +49,8 @@
 
 ## Introduction
 
-`sports-betting` is a toolbox for building, testing, and running sports betting models. You can use it from Python, from
-the command line, or from an AI agent.
+`sports-betting` is a toolbox for building, testing, and running sports betting models. You can use it from Python or
+from an AI agent.
 
 The library supports two main functionalities.
 
@@ -98,7 +98,7 @@ pdm install
 
 ### AI agent
 
-An AI agent can use the library, reaching everything the Python API and the command line reach. Working autonomously, it
+An AI agent can use the library, reaching everything the Python API reaches. Working autonomously, it
 explores the data, builds tables, plots results, and writes a model. A model is a scikit-learn estimator, so the agent
 can write one, backtest it, and report its performance.
 
@@ -173,53 +173,6 @@ upcoming matches.
 
 The method `extract_fixtures_data` downloads the fixtures separately and returns the upcoming betting events. The
 training data and the fixtures data share their columns, so the trained model can bet on the fixtures.
-
-### CLI
-
-The command line mirrors the API. The `dataloader` command extracts and saves the data. The `evaluation` command
-backtests a model, fits it, and bets with it.
-
-```bash
-# Download the seasons once and save the dataloader
-sportsbet dataloader train extract --stats football-data --odds football-data \
-  --league Germany --league Italy --league France --division 1 --division 2 \
-  --year 2021 --year 2022 --year 2023 --year 2024 \
-  --odds-type market_maximum -o dataloader.pkl
-
-# Backtest a model on the saved data
-sportsbet evaluation backtest --dataloader dataloader.pkl --model "OddsComparisonBettor(alpha=0.05)" --cv 5
-
-# Fit the model once and save it
-sportsbet evaluation fit --dataloader dataloader.pkl --model "OddsComparisonBettor(alpha=0.05)" -o model.pkl
-
-# Value bets for the upcoming matches, through the fitted model
-sportsbet evaluation bet --dataloader dataloader.pkl --bettor model.pkl
-```
-
-The last command prints the value bets of the upcoming matches. `--stats` and `--odds` say where the data comes from,
-and `dataloader train extract` downloads it. `--model` takes any scikit-learn estimator as a Python expression, with the
-library's bettors and every scikit-learn estimator already in scope. You can also write your own model in a Python file
-and name it, as in `--model models.py:bettor`, where `bettor` is the object below.
-
-```python
-# models.py
-from sklearn.compose import make_column_transformer
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression
-from sklearn.multioutput import MultiOutputClassifier
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import OneHotEncoder
-from sportsbet.evaluation import ClassifierBettor
-
-classifier = make_pipeline(
-    make_column_transformer(
-        (OneHotEncoder(handle_unknown='ignore'), ['league', 'home_team', 'away_team']), remainder='passthrough'
-    ),
-    SimpleImputer(),
-    MultiOutputClassifier(LogisticRegression(solver='liblinear', random_state=7, class_weight='balanced')),
-)
-bettor = ClassifierBettor(classifier, betting_markets=['draw'], init_cash=10000.0, stake=50.0)
-```
 
 ## Spec-driven development
 

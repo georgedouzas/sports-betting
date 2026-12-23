@@ -34,7 +34,6 @@ nav:
   - Interfaces:
     - interfaces/index.md
     - Python API: api/
-    - CLI: interfaces/cli.md
     - Agents: interfaces/agents.md
   - Examples: generated/examples/
   - Development:
@@ -51,7 +50,6 @@ extra_css:
 
 markdown_extensions:
   - admonition
-  - mkdocs-click
   - pymdownx.arithmatex:
       generic: true
   - callouts

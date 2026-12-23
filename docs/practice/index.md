@@ -1,7 +1,7 @@
 # Betting in practice
 
 The rest of the documentation is about the library: how a dataloader is built, how a bettor is written, how the two are
-driven from Python, the command line or an agent. This section is about the thing underneath it, which is betting
+driven from Python or an agent. This section is about the thing underneath it, which is betting
 itself.
 
 The guides here are read in order, but each stands on its own:

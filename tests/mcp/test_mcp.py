@@ -30,7 +30,7 @@ def _call(name, **arguments):
 
 
 def test_the_library_is_reachable_through_the_tools():
-    """Test an assistant can find every capability the command line has."""
+    """Test an assistant can find every capability the Python API has."""
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == TOOLS
 
@@ -46,10 +46,10 @@ READS = {'extract_fixtures_data', 'backtest', 'fit', 'bet'}
 
 
 def test_a_tool_is_told_what_to_do_in_its_arguments():
-    """Test a tool takes what it needs in its arguments, as a command does.
+    """Test a tool takes what it needs in its arguments, as the function it wraps does.
 
-    A tool that selects is told the selection. A tool that reads what an extract wrote is told where that file is, the
-    way a command is, so the seasons are downloaded once instead of once per call.
+    A tool that selects is told the selection. A tool that reads what an extract wrote is told where that file is, so
+    the seasons are downloaded once instead of once per call.
     """
     tools = asyncio.run(server.list_tools())
     for tool in tools:
@@ -146,8 +146,8 @@ def test_the_seasons_are_downloaded_once(offline_dataloader, tmp_path):
     assert built == []
 
 
-def test_the_tools_reach_what_the_commands_reach():
-    """Test an assistant can say everything a command can say."""
+def test_the_tools_can_be_told_the_model():
+    """Test an assistant can name the model and the cross-validation a backtest runs."""
     tools = {tool.name: set(tool.input_schema['properties']) for tool in asyncio.run(server.list_tools())}
     assert 'model' in tools['backtest']
     assert 'model' in tools['fit']

@@ -3,14 +3,11 @@
 import socket
 from collections.abc import Callable
 from importlib.resources import files
-from pathlib import Path
 from typing import Annotated
 
 import pandas as pd
 import pytest
-from click.testing import CliRunner
 
-from sportsbet.cli import main
 from sportsbet.dataloaders import BaseDataLoader, DataLoader
 from sportsbet.sources import (
     BaseOddsSchema,
@@ -81,17 +78,11 @@ def no_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.fixture
-def cli_runner() -> CliRunner:
-    """Create a Click CLI runner."""
-    return CliRunner()
-
-
-@pytest.fixture
 def offline_dataloader(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hand the surfaces the sample data, so the commands are exercised without a network.
+    """Hand the server the sample data, so the tools are exercised without a network.
 
-    The sample sources are not offered by the commands themselves, since a user asking for data should be choosing a
-    real feed rather than the one the library brought with it.
+    The sample sources are not offered by the tools themselves, since a user asking for data should be choosing a real
+    feed rather than the one the library brought with it.
     """
 
     def build(stats: str, leagues: list[str] | None = None, **rest: object) -> DataLoader:
@@ -103,77 +94,7 @@ def offline_dataloader(monkeypatch: pytest.MonkeyPatch) -> None:
         dataloader.extract_train_data(odds_type='market_average')
         return dataloader
 
-    monkeypatch.setattr('sportsbet.cli._building.build_dataloader', build)
     monkeypatch.setattr('sportsbet.mcp._server.build_dataloader', build)
-
-
-@pytest.fixture
-def offline_fixtures_dataloader(long_snapshots: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hand the surfaces a dataloader that has a match still to be played.
-
-    The sample season is finished, so it has no fixtures, and a command that predicts value bets needs one to predict.
-    """
-    stats, odds = long_snapshots
-
-    def build(**rest: object) -> BaseDataLoader:
-        return SnapshotsDataLoader(stats, odds)
-
-    monkeypatch.setattr('sportsbet.cli._building.build_dataloader', build)
-    monkeypatch.setattr('sportsbet.mcp._server.build_dataloader', build)
-
-
-@pytest.fixture
-def saved_dataloader(cli_runner: CliRunner, offline_dataloader: None, tmp_path: Path) -> Path:
-    """Extract the sample training data to a saved dataloader and return its path."""
-    path = tmp_path / 'dataloader.pkl'
-    result = cli_runner.invoke(
-        main,
-        [
-            'dataloader',
-            'train',
-            'extract',
-            '--stats',
-            'football-data',
-            '--odds',
-            'football-data',
-            '--league',
-            'England',
-            '--league',
-            'Spain',
-            '--odds-type',
-            'market_average',
-            '--target-event-status',
-            'postplay',
-            '-o',
-            str(path),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    return path
-
-
-@pytest.fixture
-def saved_fixtures_dataloader(cli_runner: CliRunner, offline_fixtures_dataloader: None, tmp_path: Path) -> Path:
-    """Extract a dataloader that still has a match to play and return its path."""
-    path = tmp_path / 'dataloader.pkl'
-    result = cli_runner.invoke(
-        main,
-        [
-            'dataloader',
-            'train',
-            'extract',
-            '--stats',
-            'football-data',
-            '--odds',
-            'football-data',
-            '--odds-type',
-            'market_average',
-            '-o',
-            str(path),
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    return path
 
 
 @pytest.fixture

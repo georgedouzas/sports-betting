@@ -6,5 +6,5 @@ The library has three submodules:
 - [`dataloaders`][sportsbet.dataloaders]: Shape the source data into modelling data.
 - [`evaluation`][sportsbet.evaluation]: Build and evaluate betting models.
 
-The same capabilities are reached from the `sportsbet` command line and from the `sportsbet-mcp` server.
+The same capabilities are reached from the `sportsbet-mcp` server.
 """

@@ -1,34 +1,24 @@
-"""Test the tools reach what the commands reach.
+"""Test the tools reach what the Python API reaches.
 
-The command line and the tools drifted apart once and nothing noticed, because nothing was watching. The command line
-gained saved artifacts and the event arguments that decide the moment a model bets at, and the tools kept neither, so an
-agent could not choose the moment and re-downloaded the seasons on every call. With a metered odds feed that is money.
+The surfaces drifted apart once and nothing noticed, because nothing was watching. A surface gained saved artifacts and
+the event arguments that decide the moment a model bets at, and the tools kept neither, so an agent could not choose the
+moment and re-downloaded the seasons on every call. With a metered odds feed that is money.
 
-This watches. A command that gains an option and a tool that does not gain it fails here.
+This watches. A parameter added to the Python API and not to the tool that wraps it fails here.
 """
 
 import asyncio
+import inspect
 
-from sportsbet.cli import main
+import pytest
+
+from sportsbet.dataloaders import BaseDataLoader, DataLoader
+from sportsbet.evaluation import backtest
 from sportsbet.mcp import server
+from sportsbet.sources import OddsApi
 
-RENAMED = {
-    'dataloader_path': 'dataloader',
-    'bettor_path': 'bettor',
-    'data_path': 'output',
-}
-UNREACHABLE = {'output'}
-SPELLED: dict[str, set[str]] = {}
-PAIRS = [
-    (['dataloader', 'params'], 'available_params'),
-    (['dataloader', 'odds-types'], 'odds_types'),
-    (['dataloader', 'train', 'extract'], 'extract_train_data'),
-    (['dataloader', 'exploration', 'extract'], 'extract_exploration_data'),
-    (['dataloader', 'fixtures', 'extract'], 'extract_fixtures_data'),
-    (['evaluation', 'backtest'], 'backtest'),
-    (['evaluation', 'fit'], 'fit'),
-    (['evaluation', 'bet'], 'bet'),
-]
+UNREACHABLE = {'self', 'param_grid', 'key', 'classifier', 'X', 'Y', 'O', 'bettor'}
+ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'regions', 'moments')}
 
 
 def _tools():
@@ -36,27 +26,36 @@ def _tools():
     return {tool.name: set(tool.input_schema['properties']) for tool in asyncio.run(server.list_tools())}
 
 
-def _command(path):
-    """Return what a command can be told."""
-    found = main
-    for name in path:
-        found = found.commands[name]
-    return {RENAMED.get(param.name, param.name) for param in found.params}
+def _parameters(callable_):
+    """Return the parameters of an API callable that a tool should be able to reach."""
+    return {name for name in inspect.signature(callable_).parameters if name not in UNREACHABLE}
 
 
-def test_every_command_has_a_tool():
-    """Test an agent can find every capability the command line has."""
-    tools = _tools()
-    for path, tool in PAIRS:
-        assert tool in tools, f'`{" ".join(path)}` has no tool'
+@pytest.mark.parametrize(
+    ('tool', 'api', 'renamed'),
+    [
+        ('extract_train_data', BaseDataLoader.extract_train_data, {}),
+        ('extract_train_data', DataLoader.__init__, {}),
+        ('extract_train_data', OddsApi.__init__, ODDS_RENAMED),
+        ('extract_exploration_data', BaseDataLoader.extract_exploration_data, {}),
+        ('backtest', backtest, {}),
+    ],
+)
+def test_a_tool_reaches_what_the_api_reaches(tool, api, renamed):
+    """Test every parameter of the Python API can be given to the tool that wraps it."""
+    properties = _tools()[tool]
+    wanted = {renamed.get(name, name) for name in _parameters(api)}
+    assert not wanted - properties, f'`{tool}` cannot reach {sorted(wanted - properties)}'
 
 
-def test_the_data_and_model_tools_reach_what_the_commands_reach():
-    """Test a tool can be told everything the command it mirrors can be told."""
-    tools = _tools()
-    for path, tool in PAIRS:
-        wanted = _command(path) - UNREACHABLE - SPELLED.get(tool, set())
-        assert not wanted - tools[tool], f'`{tool}` cannot be told {sorted(wanted - tools[tool])}'
+def test_the_sources_can_be_configured():
+    """Test a data source is chosen and configured from a tool, as it is from Python.
+
+    A source is where the data comes from and how it is bought, so a tool set that cannot configure one cannot reach
+    most of the library.
+    """
+    properties = _tools()['extract_train_data']
+    assert {'stats', 'odds', 'odds_key_env', 'odds_markets', 'odds_regions', 'odds_moments', 'aliases'} <= properties
 
 
 def test_an_agent_can_choose_the_moment_it_bets_at():
