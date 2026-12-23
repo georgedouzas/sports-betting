@@ -36,8 +36,9 @@ rows. It SHALL run the splits in parallel on `n_jobs` workers, where `-1` means 
 
 ### Requirement: Backtest results
 The results SHALL be indexed by `Training start`, `Training end`, `Testing start` and `Testing end`, as dates. The
-columns SHALL be `Number of betting days`, `Number of bets`, `Yield percentage per bet`, `ROI percentage` and
-`Final cash`, then `Number of bets ({market})` and `Yield percentage per bet ({market})` for each selected market.
+columns SHALL be `Number of betting days`, `Number of bets`, `Yield percentage per bet`, `Total staked`, `Yield
+percentage`, `ROI percentage`, `Final cash`, `Max drawdown percentage`, `Sharpe ratio` and `Sharpe ratio (unit
+stakes)`, then `Number of bets ({market})` and `Yield percentage per bet ({market})` for each selected market.
 
 #### Scenario: Result columns for three markets
 - **GIVEN** a bettor with `betting_markets=['home_win', 'draw', 'away_win']`
@@ -46,26 +47,37 @@ columns SHALL be `Number of betting days`, `Number of bets`, `Yield percentage p
 - **AND** the columns end with `Number of bets (home_win)`, `Number of bets (draw)`, `Number of bets (away_win)`,
   `Yield percentage per bet (home_win)`, `Yield percentage per bet (draw)` and `Yield percentage per bet (away_win)`
 
+#### Scenario: Staked and unit columns side by side
+- **WHEN** the user backtests a bettor with `stake=KellyStaking()`
+- **THEN** the columns include `Yield percentage per bet`, `Yield percentage`, `Sharpe ratio` and `Sharpe ratio (unit
+  stakes)`
+
 ### Requirement: Backtest metrics
-A bet's return SHALL be its outcome times its odds minus one. `Number of betting days` SHALL count distinct test dates.
-`Yield percentage per bet` SHALL be 100 times the mean bet return, rounded to one decimal, and zero with no bets.
-`ROI percentage` SHALL be 100 times `stake_` times the summed returns over `init_cash_`, rounded to one decimal.
-`Final cash` SHALL be `init_cash_` plus `stake_` times the summed returns.
+A bet's unit return SHALL be its outcome times its odds minus one. `Number of betting days` SHALL count distinct test
+dates, and `Number of bets` the value bets. `Yield percentage per bet` SHALL be 100 times the mean unit return, rounded
+to one decimal, and zero with no bets. `ROI percentage` and `Final cash` SHALL be the staked metrics of "Staked
+metrics".
 
 #### Scenario: Metrics are present
 - **WHEN** the user backtests an `OddsComparisonBettor(alpha=0.03)` on the England sample
 - **THEN** the results contain `Number of bets` and `Yield percentage per bet`
 
 ### Requirement: Sharpe ratio score
-`score(X, Y, O)` SHALL raise `NotFittedError` before fit and validate `X`, `Y` and `O` as `fit` does. It SHALL sum the
-returns of the value bets per date, fill every calendar day without bets with zero, and return the square root of 365
-times the mean daily return over its standard deviation. A zero or undefined deviation SHALL give `100.0` when the mean
-is positive and `-100.0` otherwise.
+`score(X, Y, O)` SHALL raise `NotFittedError` before fit and validate `X`, `Y` and `O` as `fit` does. It SHALL run the
+bankroll from `init_cash_` through the dates of `X` with `staking_`, sum the profit per date, fill every calendar day
+without bets with zero, and return the square root of 365 times the mean daily profit over its standard deviation. A
+zero or undefined deviation SHALL give `100.0` when the mean is positive and `-100.0` otherwise.
 
 #### Scenario: A finite score for an odds-appending bettor
 - **GIVEN** `OddsComparisonBettor(alpha=0.03)` fitted on `X`, `Y` and `O`
 - **WHEN** the user calls `score(X, Y, O)`
 - **THEN** it returns a finite number
+
+#### Scenario: A fixed stake scores as before
+- **GIVEN** `OddsComparisonBettor(alpha=0.03)` with the default stake, fitted on `X`, `Y` and `O`, where the cash never
+  runs out
+- **WHEN** the user calls `score(X, Y, O)`
+- **THEN** it returns the same value as the score with a stake of one on every value bet
 
 ### Requirement: BettorGridSearchCV wraps a bettor
 `BettorGridSearchCV(estimator, param_grid, *, scoring=None, n_jobs=None, refit=True, cv=TimeSeriesSplit(n_splits=3),
@@ -96,7 +108,7 @@ candidate on the `Y` columns of its selected markets, and SHALL NOT require `O`.
 - **THEN** `best_score_` is finite
 
 ### Requirement: Grid search exposes the best bettor
-After fit with refit, the search SHALL copy `init_cash_`, `stake_`, `betting_markets_` and `feature_names_out_` from
+After fit with refit, the search SHALL copy `init_cash_`, `staking_`, `betting_markets_` and `feature_names_out_` from
 `best_estimator_`, and SHALL set `feature_names_odds_` when `O` is given. `predict_proba`, `predict` and `bet` SHALL
 delegate to `best_estimator_` and SHALL raise `NotFittedError` before fit. `classes_` SHALL raise `AttributeError`
 before fit.
@@ -108,6 +120,11 @@ before fit.
 - **AND** `betting_markets_` and `feature_names_out_` equal those of `best_estimator_`
 - **AND** `cv_results_['params']` has three entries
 
+#### Scenario: Strategy of the best bettor
+- **GIVEN** a search over `stake` in `[FixedStaking(), KellyStaking()]`
+- **WHEN** the user fits it on `X`, `Y` and `O`
+- **THEN** `staking_` equals the `staking_` of `best_estimator_`
+
 ### Requirement: A grid search can be backtested
 A `BettorGridSearchCV` SHALL be accepted by `backtest`, which then runs the search inside every training split.
 
@@ -116,3 +133,44 @@ A `BettorGridSearchCV` SHALL be accepted by `backtest`, which then runs the sear
   cv=TimeSeriesSplit(2))`
 - **WHEN** the user calls `backtest(search, X, Y, O, cv=TimeSeriesSplit(2))`
 - **THEN** the results contain `Number of bets`
+
+### Requirement: A bankroll runs through each split
+For each split, the backtest SHALL start the cash at `init_cash_` and walk the test dates in order. On each date it
+SHALL size the value bets with the bettor's `staking_`, as "A day's stakes never exceed the cash" of
+`evaluation/staking` states, and add each bet's profit, its stake times its outcome times its odds minus one, to the
+cash.
+
+#### Scenario: A fixed stake reproduces the unit backtest
+- **GIVEN** `OddsComparisonBettor(alpha=0.03)` with the default stake, on the England sample, where the cash never runs
+  out
+- **WHEN** the user backtests it with `cv=TimeSeriesSplit(2)`
+- **THEN** `Final cash` equals `init_cash_` plus `50.0` times the summed unit returns of each split
+- **AND** `Sharpe ratio` equals `Sharpe ratio (unit stakes)`
+
+#### Scenario: The cash runs out
+- **GIVEN** a bettor with `init_cash=100.0` and `stake=ProportionalStaking(fraction=1.0)`
+- **WHEN** the user backtests it and the first staked bet of a split loses
+- **THEN** that split's `Final cash` is `0.0`
+- **AND** no later bet of that split adds to `Total staked`
+
+### Requirement: Staked metrics
+A bet's profit SHALL be its stake times its unit return. `Total staked` SHALL sum the stakes. `Yield percentage` SHALL
+be 100 times the summed profit over `Total staked`. `Final cash` SHALL be the cash after the last date, and `ROI
+percentage` 100 times its gain over `init_cash_`. `Max drawdown percentage` SHALL be the largest fall of the end-of-day
+cash from its earlier peak, as a percentage of that peak. Each percentage SHALL be rounded to one decimal.
+
+#### Scenario: Staked metrics are present
+- **WHEN** the user backtests an `OddsComparisonBettor(alpha=0.03)` on the England sample
+- **THEN** the results contain `Total staked`, `Yield percentage` and `Max drawdown percentage`
+
+#### Scenario: Nothing staked
+- **WHEN** a split has no value bets
+- **THEN** its `Total staked`, `Yield percentage`, `ROI percentage` and `Max drawdown percentage` are `0.0`
+
+### Requirement: Sharpe ratio columns
+The backtest's `Sharpe ratio` SHALL be the score of "Sharpe ratio score" on the test split, and `Sharpe ratio (unit
+stakes)` the same score with a stake of one on every value bet. Both SHALL be rounded to two decimals.
+
+#### Scenario: A strategy that differs from unit stakes
+- **WHEN** the user backtests a bettor with `stake=KellyStaking()` on the England sample
+- **THEN** the results contain `Sharpe ratio` and `Sharpe ratio (unit stakes)` as finite numbers
