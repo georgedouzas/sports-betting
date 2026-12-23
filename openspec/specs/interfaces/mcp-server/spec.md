@@ -19,25 +19,24 @@ Python module `sportsbet.mcp` SHALL expose the server as `server` and the comman
 
 ### Requirement: Tool set
 The server SHALL offer, in this order, `available_params`, `odds_types`, `extract_train_data`,
-`extract_exploration_data`, `extract_fixtures_data`, `backtest`, `fit`, `bet`, `execution_venue_info`,
-`execution_authenticate`, `execution_read_balance`, `execution_list_markets`, `execution_read_status`,
-`execution_cancel`, `execution_run`, `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`,
-`browser_select` and `browser_fix`.
+`extract_exploration_data`, `extract_fixtures_data`, `backtest`, `fit` and `bet`, and no other tool.
 
 #### Scenario: Every tool is listed
 - **WHEN** a client lists the tools
-- **THEN** the names are exactly these twenty-one, in this order
+- **THEN** the names are exactly these eight, in this order
+
+#### Scenario: No execution or browser tool
+- **WHEN** a client lists the tools
+- **THEN** no tool name starts with `execution_` or `browser_`
 
 ### Requirement: Tools are configured by their arguments
 Every tool SHALL take everything it needs as arguments. No tool SHALL take a `config_path` or read a configuration file.
-A tool that selects data SHALL take `stats`. A tool that reads saved data SHALL take `dataloader`. Every other tool
-SHALL take `venue`.
+A tool that selects data SHALL take `stats`. Every other tool SHALL read saved data and take `dataloader`.
 
 #### Scenario: The argument that locates the work
 - **WHEN** a client reads the input schema of each tool
 - **THEN** `available_params`, `odds_types`, `extract_train_data` and `extract_exploration_data` take `stats`
 - **AND** `extract_fixtures_data`, `backtest`, `fit` and `bet` take `dataloader`
-- **AND** every `execution_*` and `browser_*` tool takes `venue`
 
 ### Requirement: Data selection arguments
 `available_params`, `odds_types`, `extract_train_data` and `extract_exploration_data` SHALL take `stats` (required),
@@ -51,8 +50,7 @@ two names separated by `=`, the odds source's name first and the statistics sour
 
 ### Requirement: Secrets are never arguments
 No tool SHALL take a key, password, secret, token, app key, username or credential as an argument. A data tool SHALL
-name the environment variable that holds the odds key through `odds_key_env`. An execution tool SHALL name a venue,
-and the venue SHALL name the variables that hold its own secrets.
+name the environment variable that holds the odds key through `odds_key_env`.
 
 #### Scenario: No tool takes a secret
 - **WHEN** a client reads the input schema of every tool
@@ -169,71 +167,10 @@ fail with a tool error that names the invalid argument.
 - **WHEN** a client calls `backtest` with `model='wishful'` on a saved dataloader
 - **THEN** the call fails with a message that says `wishful` is not a model and shows how to write one
 
-### Requirement: Execution tools
-`execution_venue_info(venue)` SHALL return `key`, `can_cancel`, `url` and `notes`. `execution_authenticate(venue)`
-returns `venue` and `authenticated`. `execution_read_balance(venue)` returns `balance` and `exposure`.
-`execution_list_markets(venue, matches)` and `execution_read_status(venue, match, market, selection)` return records.
-`execution_cancel` takes the same arguments as `execution_read_status` and returns `status` and `detail`.
-
-#### Scenario: The notes of a browser session
-- **GIVEN** `venue.py` defines a `BrowserSession` with a key, a url and notes
-- **WHEN** a client calls `execution_venue_info` with `venue='venue.py:VENUE'`
-- **THEN** the result holds that key, url and notes
-
-#### Scenario: Status of one bet
-- **WHEN** a client calls `execution_read_status` for a bet the venue holds
-- **THEN** the result is one record with the bet stake
-
-### Requirement: execution_run
-`execution_run` SHALL take `venue`, `dataloader`, `bettor`, `event`, `stake`, `urls` (default none), `live` (default
-false), `poll` (default `30s`) and an optional `output` directory. It SHALL return the receipts as records and, with
-`output`, write them to `<output>/sports-betting-data/receipts.csv`. The run itself is specified in execution/event-run.
-
-#### Scenario: A dry run returns the bet it would make
-- **WHEN** a client calls `execution_run` with `live=False`
-- **THEN** the result holds the receipt with `status` `dry_run`, staking nothing
-
-### Requirement: Browser tools
-`browser_navigate(venue, url)`, `browser_snapshot(venue, selector, depth)`, `browser_click(venue, ref)`,
-`browser_type(venue, ref, text)` and `browser_select(venue, ref, value)` SHALL return an object with the page snapshot
-`yaml` and the page `url`. `browser_fix(venue, match, locators)` SHALL return `match`, `url` and `locators`. The browser
-session is specified in execution/venue-contract.
-
-#### Scenario: A ref from a snapshot
-- **WHEN** a client calls `browser_navigate` and then `browser_click` with a ref from the returned snapshot
-- **THEN** `browser_click` returns the snapshot of the page the click produced
-
-### Requirement: Browser session lifetime
-The browser tools SHALL open the browser session a venue reference names on the first call and keep it open for the
-life of the server, so that later browser calls with the same reference act on the same page.
-
-#### Scenario: Two calls share a page
-- **WHEN** a client calls `browser_navigate` and then `browser_snapshot` with the same `venue`
-- **THEN** the snapshot is of the page `browser_navigate` opened
-
-### Requirement: Venue kind matches the tool
-`execution_authenticate`, `execution_read_balance`, `execution_list_markets`, `execution_read_status` and
-`execution_cancel` MUST be given a venue with an API, and authenticate it before they act. `execution_run` and the
-browser tools MUST be given a browser session. A reference of the other kind SHALL fail with an `ExecutionError`
-message.
-
-#### Scenario: A browser session given to a venue tool
-- **WHEN** a client calls `execution_read_balance` with a reference to a `BrowserSession`
-- **THEN** the call fails with a message that says it is a browser session and points to the browser tools
-
-### Requirement: Execution extra
-`execution_run` and the `browser_*` tools SHALL require the `execution` extra, installed with
-`pip install 'sports-betting[execution]'`. The data and model tools SHALL need only the `mcp` extra.
-
-#### Scenario: Data tools without the execution extra
-- **GIVEN** only the `mcp` extra is installed
-- **WHEN** a client calls `extract_train_data`
-- **THEN** the tool runs
-
 ### Requirement: Surface parity with the command line
 Each command SHALL have a tool that accepts every option of the command, with `dataloader_path` as `dataloader`,
-`bettor_path` as `bettor`, `venue_ref` as `venue`, and `output` exempt. The pairs are `params`, `odds-types`,
-the three `extract` commands, `backtest`, `fit`, `bet` and `execution run`, `balance`, `status`, `cancel` and `venue`.
+`bettor_path` as `bettor`, and `output` exempt. The pairs are `params`, `odds-types`, the three `extract` commands,
+`backtest`, `fit` and `bet`.
 
 #### Scenario: A command gains an option
 - **WHEN** an option is added to `sportsbet evaluation backtest` and not to the `backtest` tool
@@ -242,8 +179,7 @@ the three `extract` commands, `backtest`, `fit`, `bet` and `execution run`, `bal
 #### Scenario: The command pairs
 - **WHEN** the tools are listed
 - **THEN** `available_params`, `odds_types`, `extract_train_data`, `extract_exploration_data`, `extract_fixtures_data`,
-  `backtest`, `fit`, `bet`, `execution_run`, `execution_read_balance`, `execution_read_status`, `execution_cancel`
-  and `execution_venue_info` are present
+  `backtest`, `fit` and `bet` are present
 
 ### Requirement: An agent chooses the moment
 `extract_train_data` and `extract_exploration_data` SHALL take `target_event_status`, `target_event_time`,

@@ -3,14 +3,14 @@
 ## Purpose
 
 The `sportsbet` command line drives the library from a shell. Its command groups mirror the Python API: `dataloader`
-selects, downloads and extracts data, `evaluation` backtests, fits and bets with a model, and `execution` places bets.
+selects, downloads and extracts data, and `evaluation` backtests, fits and bets with a model.
 
 ## Requirements
 
 ### Requirement: Entry points
 The library SHALL install a `sportsbet` console command, and `python -m sportsbet` SHALL run the same command. The top
-group SHALL hold the command groups `dataloader`, `evaluation` and `execution`. Called with no command, it SHALL print
-its help and exit with status 2. Called with `--help`, it SHALL print its help and exit with status 0.
+group SHALL hold the command groups `dataloader` and `evaluation`, and no other group. Called with no command, it SHALL
+print its help and exit with status 2. Called with `--help`, it SHALL print its help and exit with status 0.
 
 #### Scenario: No command prints the help
 - **WHEN** the user runs `sportsbet` with no arguments
@@ -24,8 +24,8 @@ its help and exit with status 2. Called with `--help`, it SHALL print its help a
 
 ### Requirement: Commands are configured by their own options
 Every command SHALL take everything it needs as command line options. No command SHALL read a configuration file. A
-model, a dataloader or a venue that the user built in Python SHALL be passed as a file path or as a reference of the
-form `file.py:NAME`.
+model or a dataloader that the user built in Python SHALL be passed as a file path or as a reference of the form
+`file.py:NAME`.
 
 #### Scenario: Discovery needs no file
 - **WHEN** the user runs `sportsbet dataloader params --stats football-data --odds football-data --league England`
@@ -231,9 +231,9 @@ market of the bettor. With `-o` it SHALL write `value_bets.csv` with its index u
 
 ### Requirement: Download once and reuse
 Only `dataloader params`, `dataloader odds-types`, `dataloader train extract` and `dataloader exploration extract` SHALL
-take the data selection. `dataloader fixtures extract` and the `evaluation` and `execution` commands SHALL read a
-dataloader saved by `dataloader train extract` through `--dataloader`, and `evaluation bet` and `execution run` SHALL
-read a model saved by `evaluation fit` through `--bettor`.
+take the data selection. `dataloader fixtures extract` and the `evaluation` commands SHALL read a dataloader saved by
+`dataloader train extract` through `--dataloader`, and `evaluation bet` SHALL read a model saved by `evaluation fit`
+through `--bettor`.
 
 #### Scenario: The evaluation commands read the saved file
 - **WHEN** the user runs `evaluation backtest`, `evaluation fit` and `evaluation bet` after `dataloader train extract`
@@ -271,69 +271,6 @@ exit with status 1, whether the error comes from building the selection, the mod
 - **THEN** the exit status is 1
 - **AND** the output contains no `Traceback`
 
-### Requirement: execution commands
-The `execution` group SHALL hold `venue`, `run`, `markets`, `balance`, `status` and `cancel`, each taking `--venue` as a
-`venue.py:VENUE` reference. `venue` prints the key, `cancels` and notes. `run` takes `-d`, `-b`, `--event`, `--stake`,
-repeatable `--url`, `--live`, `--poll` (default `30s`) and `-o`. `status` and `cancel` take `--match`, `--market` and
-`--selection`. `markets` takes `-d`. Their behavior is specified in execution/venue-contract and execution/event-run.
-
-#### Scenario: A dry run prints the receipt
-- **WHEN** the user runs `sportsbet execution run --venue venue.py:VENUE -d loader.pkl -b model.pkl --event "Arsenal
-  vs Chelsea" --stake 10 --url https://book.invalid/ac` with no `--live`
-- **THEN** the run is unarmed, the exit status is 0, and the receipts are printed under `Receipts`
-
-#### Scenario: Status of one bet
-- **WHEN** the user runs `sportsbet execution status --venue venue.py:VENUE --match "Arsenal vs Chelsea" --market
-  home_win --selection Arsenal`
-- **THEN** the exit status is 0
-- **AND** the output contains `What the venue holds`
-
-### Requirement: execution outputs
-`execution run` SHALL print the receipts under `Receipts` when there are any, and with `-o` SHALL write them to
-`<directory>/sports-betting-data/receipts.csv` with no index column. `markets` SHALL print `Markets`, `balance` SHALL
-print the balance and the exposure in a panel, `status` SHALL print `What the venue holds`, and `cancel` SHALL print the
-receipt detail in a panel. `run` SHALL log the run to the terminal while it runs.
-
-#### Scenario: Receipts are written
-- **WHEN** `execution run` returns receipts and `-o out` was given
-- **THEN** `out/sports-betting-data/receipts.csv` holds them
-
-### Requirement: execution page commands
-The `execution page` group SHALL hold `read`, `act` and `fix`, each taking `--venue`. `read` takes optional `--url`,
-`--selector` and `--depth` and prints the page snapshot. `act` takes a required `--url` and one of `--click`, `--type`
-with `--text`, or `--select` with `--value`, and prints the resulting snapshot. `fix` takes `--url`, `--match` and
-repeatable `--locator` as `name=locator` and prints the pinned match, URL and locators.
-
-#### Scenario: act needs an action
-- **WHEN** the user runs `sportsbet execution page act --venue venue.py:VENUE --url https://book.invalid` with no
-  `--click`, `--type` or `--select`
-- **THEN** the command fails with a usage error that names `--click`, `--type` with `--text`, and `--select` with
-  `--value`
-
-#### Scenario: A malformed locator
-- **WHEN** the user passes `--locator stake` to `execution page fix`
-- **THEN** the command fails with a usage error that shows the form `stake=textbox[name="Stake"]`
-
-### Requirement: Venue kind matches the command
-`execution run` and the `execution page` commands MUST be given a browser session, and `markets`, `balance`, `status`
-and `cancel` MUST be given a venue with an API. A reference of the other kind SHALL fail with a usage error that says
-which kind it is. A `--venue` reference without `:` or naming no venue SHALL be reported as a red panel with exit 1.
-
-#### Scenario: A malformed venue reference
-- **WHEN** the user runs `sportsbet execution venue --venue nofile`
-- **THEN** the output says the reference must name a venue in a Python file, as in `venue.py:VENUE`
-- **AND** the exit status is 1
-
-### Requirement: Execution extra
-The commands that drive a browser session, `execution run` and the `execution page` commands, SHALL require the
-`execution` extra, installed with `pip install 'sports-betting[execution]'`. The `dataloader` and `evaluation` commands
-SHALL need no extra.
-
-#### Scenario: Data commands without extras
-- **GIVEN** the library is installed without extras
-- **WHEN** the user runs a `dataloader` or `evaluation` command
-- **THEN** the command runs
-
 ### Requirement: Surface parity with the Python API
 Every parameter of `BaseDataLoader.extract_train_data`, `BaseDataLoader.extract_exploration_data`, `DataLoader`,
 `backtest` and `OddsApi` SHALL be reachable as an option of the matching command, except `self`, `param_grid`, `key`,
@@ -347,13 +284,3 @@ be reached as `odds_key_env`, `odds_markets`, `odds_regions` and `odds_moments`.
 #### Scenario: Sources are configurable
 - **WHEN** the options of `dataloader train extract` are read
 - **THEN** they include `stats`, `odds`, `odds_key_env`, `odds_markets`, `odds_regions`, `odds_moments` and `aliases`
-
-### Requirement: Execution parity
-Every execution capability SHALL be reachable from the command line. `execution venue`, `markets`, `balance`, `status`
-and `cancel` SHALL take a venue reference, the `execution page` commands SHALL mirror the browser tools of the MCP
-server, and `cancel` SHALL name a bet by its match, market and selection.
-
-#### Scenario: The browser primitives are commands
-- **WHEN** the options of `execution page act` and `execution page fix` are read
-- **THEN** `act` takes `--click`, `--type` and `--select`
-- **AND** `fix` takes `--match` and `--locator`
