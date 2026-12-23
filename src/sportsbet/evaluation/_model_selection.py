@@ -94,7 +94,7 @@ def _fit_bet(
         'Training end': X.index[train_ind[-1]].date(),
         'Testing start': X.index[test_ind[0]].date(),
         'Testing end': X.index[test_ind[-1]].date(),
-        'Number of betting days': X.index[test_ind].unique().size,
+        'Number of betting days': X.index[test_ind].normalize().unique().size,
         'Number of bets': (returns != 0).sum(),
         'Yield percentage per bet': round(100 * betting_returns.mean() if betting_returns.size > 0 else 0, 1),
         'Total staked': total_staked,

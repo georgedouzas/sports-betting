@@ -117,7 +117,6 @@ _ENGLAND = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStat
 X_ENGLAND, Y_ENGLAND, O_ENGLAND = _ENGLAND.extract_train_data(odds_type='market_average')
 # Recorded from the backtest as it was before the staking strategies, which staked a fixed 50.0 on every value bet.
 _RECORDED_BACKTEST = {
-    'Number of betting days': [82, 77],
     'Number of bets': [43, 43],
     'Yield percentage per bet': [-0.3, 10.1],
     'ROI percentage': [-0.1, 2.2],
@@ -130,6 +129,9 @@ _RECORDED_BACKTEST = {
 # The score of the same bettor fitted on the England sample. The score before the staking strategies was 2.17, since it
 # built its calendar from the first kickoff time and so dropped every match that kicked off at another time.
 _DAILY_SCORE = 1.146740496606021
+# The calendar days of the two England test splits. The backtest before this count was fixed recorded 82 and 77, the
+# distinct kickoff times, which count a day twice when its matches kick off at different times.
+_BETTING_DAYS = [44, 40]
 
 
 def test_backtest_fixed_stake_reproduces_recorded_results():
@@ -146,6 +148,20 @@ def test_backtest_fixed_stake_reproduces_recorded_results():
     for column, values in _RECORDED_BACKTEST.items():
         assert results[column].tolist() == pytest.approx(values), column
     assert results['Sharpe ratio'].tolist() == results['Sharpe ratio (unit stakes)'].tolist()
+
+
+def test_backtest_counts_calendar_betting_days():
+    """Count each calendar day of a test split once, whatever the kickoff times of its matches."""
+    assert Y_ENGLAND is not None
+    results = backtest(
+        OddsComparisonBettor(alpha=0.03),
+        X_ENGLAND,
+        Y_ENGLAND,
+        O_ENGLAND,
+        cv=TimeSeriesSplit(2),
+        n_jobs=1,
+    )
+    assert results['Number of betting days'].tolist() == _BETTING_DAYS
 
 
 def test_score_counts_every_kickoff_time():
