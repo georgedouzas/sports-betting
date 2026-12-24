@@ -1,0 +1,109 @@
+"""Test the builders of dataloaders, extraction settings and betting models."""
+
+import pandas as pd
+import pytest
+
+from sportsbet.core import BuildError
+from sportsbet.evaluation import KellyStaking, OddsComparisonBettor
+from sportsbet.mcp import build_bettor, build_dataloader, build_extraction_settings
+from sportsbet.sources import FootballDataOdds, NBAStats, OddsApi
+
+
+def test_build_dataloader_sources_by_name():
+    """Build the named sources and select the given seasons."""
+    dataloader = build_dataloader(stats='nba', leagues=['NBA'], years=[2025])
+    assert isinstance(dataloader.stats, NBAStats)
+    assert dataloader.odds is None
+    assert dataloader.param_grid == {'league': ['NBA'], 'year': [2025]}
+
+
+def test_build_dataloader_no_selection_selects_everything():
+    """Select every season when no league, division or year is given."""
+    assert build_dataloader(stats='football-data', odds='football-data').param_grid is None
+
+
+def test_build_dataloader_unknown_stats_raise_build_error():
+    """Raise a build error for a statistics source nobody ships."""
+    with pytest.raises(BuildError, match='is not a statistics source'):
+        build_dataloader(stats='unknown')
+
+
+def test_build_dataloader_unknown_odds_raise_build_error():
+    """Raise a build error for an odds source nobody ships."""
+    with pytest.raises(BuildError, match='is not an odds source'):
+        build_dataloader(stats='football-data', odds='unknown')
+
+
+def test_build_dataloader_keyed_odds_without_key_raise_build_error(monkeypatch: pytest.MonkeyPatch):
+    """Raise a build error naming the argument and variable when the odds key is unset."""
+    monkeypatch.delenv('ODDS_API_KEY', raising=False)
+    with pytest.raises(BuildError, match='Set `ODDS_API_KEY`, or name another variable with `odds_key_env`'):
+        build_dataloader(stats='football-data', odds='odds-api')
+
+
+def test_build_dataloader_keyed_odds_reads_settings(monkeypatch: pytest.MonkeyPatch):
+    """Pass the markets, regions and parsed moments to the keyed odds source."""
+    monkeypatch.setenv('SECRET_ODDS', 'key')
+    dataloader = build_dataloader(
+        stats='nba',
+        odds='odds-api',
+        odds_key_env='SECRET_ODDS',
+        odds_markets=['h2h'],
+        odds_regions=['us'],
+        odds_moments=['preplay:0', 'inplay:45'],
+    )
+    odds = dataloader.odds
+    assert isinstance(odds, OddsApi)
+    assert (odds.key_env, odds.markets, odds.regions) == ('SECRET_ODDS', ['h2h'], ['us'])
+    assert odds.moments == [('preplay', 0), ('inplay', 45)]
+
+
+@pytest.mark.parametrize('moment', ['halftime:45', 'inplay:late', 'inplay'])
+def test_build_dataloader_malformed_moment_raise_build_error(monkeypatch: pytest.MonkeyPatch, moment: str):
+    """Raise a build error for a moment that is not a known status and a minute."""
+    monkeypatch.setenv('ODDS_API_KEY', 'key')
+    with pytest.raises(BuildError, match='should be a status and a minute'):
+        build_dataloader(stats='nba', odds='odds-api', odds_moments=[moment])
+
+
+def test_build_dataloader_aliases_pair_names():
+    """Pair each odds name with the statistics name it stands for."""
+    dataloader = build_dataloader(stats='football-data', odds='football-data', aliases=['Man Utd=Manchester United'])
+    assert isinstance(dataloader.odds, FootballDataOdds)
+    assert dataloader.aliases == {'Man Utd': 'Manchester United'}
+
+
+@pytest.mark.parametrize('alias', ['Man Utd', '=Manchester United', 'Man Utd='])
+def test_build_dataloader_malformed_alias_raise_build_error(alias: str):
+    """Raise a build error for an alias that is not two names joined by an equals sign."""
+    with pytest.raises(BuildError, match='should be two names'):
+        build_dataloader(stats='football-data', aliases=[alias])
+
+
+def test_build_extraction_settings_text_times_become_timedeltas():
+    """Turn text times into timedeltas and drop arguments left unset."""
+    assert build_extraction_settings(drop_na_thres=0.5, target_event_status='inplay', input_event_time='30min') == {
+        'drop_na_thres': 0.5,
+        'target_event_status': 'inplay',
+        'input_event_time': pd.Timedelta('30min'),
+    }
+
+
+def test_build_bettor_staking_strategy_in_scope():
+    """Build a bettor whose expression names a staking strategy."""
+    bettor = build_bettor('OddsComparisonBettor(stake=KellyStaking(fraction=0.5))')
+    assert isinstance(bettor, OddsComparisonBettor)
+    assert isinstance(bettor.stake, KellyStaking)
+    assert bettor.stake.get_params() == KellyStaking(fraction=0.5).get_params()
+
+
+def test_build_bettor_not_an_expression_raise_build_error():
+    """Raise a build error for an expression that does not evaluate."""
+    with pytest.raises(BuildError, match='is not a model'):
+        build_bettor('wishful')
+
+
+def test_build_bettor_not_a_bettor_raise_build_error():
+    """Raise a build error for an expression that is not a bettor."""
+    with pytest.raises(BuildError, match='is not a bettor'):
+        build_bettor('LogisticRegression()')

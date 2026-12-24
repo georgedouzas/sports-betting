@@ -13,7 +13,6 @@ from ._base import (
     save_bettor,
 )
 from ._classifier import ClassifierBettor
-from ._factory import build_bettor
 from ._model_selection import BACKTEST_RESULTS_SCHEMA, BettorGridSearchCV, backtest
 from ._rules import OddsComparisonBettor
 
@@ -28,7 +27,6 @@ __all__: list[str] = [
     'OddsComparisonBettor',
     'ProportionalStaking',
     'backtest',
-    'build_bettor',
     'derive_complementary_events',
     'derive_market_base',
     'find_latest_odds_column',

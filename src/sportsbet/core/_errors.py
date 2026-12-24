@@ -15,7 +15,7 @@ class NotExtractedError(NotFittedError):
 
     Examples:
         >>> from sportsbet.core import NotExtractedError
-        >>> from sportsbet.dataloaders import build_dataloader
+        >>> from sportsbet.mcp import build_dataloader
         >>> dataloader = build_dataloader(stats='football-data', leagues=['Italy'], years=[2024])
         >>> try:
         ...     dataloader.extract_fixtures_data()
