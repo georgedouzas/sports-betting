@@ -23,21 +23,21 @@ from ..core import BoolData, Data, Indices
 from ._base import BaseBettor, _check_is_dataframe, _run_bankroll, _sharpe_ratio
 
 TSCV = TimeSeriesSplit(n_splits=3)
-_COUNT = Column(int, Check.ge(0), coerce=True)
-_NUMBER = Column(float, coerce=True)
+COUNT_COLUMN = Column(int, Check.ge(0), coerce=True)
+NUMBER_COLUMN = Column(float, coerce=True)
+NON_NEGATIVE_NUMBER_COLUMN = Column(float, Check.ge(0.0), coerce=True)
 BACKTEST_RESULTS_SCHEMA = DataFrameSchema(
     {
-        'Number of betting days': _COUNT,
-        'Number of bets': _COUNT,
-        'Yield percentage per bet': _NUMBER,
-        'Total staked': Column(float, Check.ge(0.0), coerce=True),
-        'Yield percentage': _NUMBER,
+        'Number of betting days': COUNT_COLUMN,
+        'Number of bets': COUNT_COLUMN,
+        'Yield percentage per bet': NUMBER_COLUMN,
+        'Total staked': NON_NEGATIVE_NUMBER_COLUMN,
+        'Yield percentage': NUMBER_COLUMN,
         'ROI percentage': Column(float, Check.ge(-100.0), coerce=True),
-        'Final cash': Column(float, Check.ge(0.0), coerce=True),
+        'Final cash': NON_NEGATIVE_NUMBER_COLUMN,
         'Max drawdown percentage': Column(float, Check.in_range(0.0, 100.0), coerce=True),
-        'Sharpe ratio': _NUMBER,
-        'Sharpe ratio (unit stakes)': _NUMBER,
-        # A search can bet different markets in different splits, so a split leaves the markets it did not bet empty.
+        'Sharpe ratio': NUMBER_COLUMN,
+        'Sharpe ratio (unit stakes)': NUMBER_COLUMN,
         r'^Number of bets \(.+\)$': Column(None, Check.ge(0), nullable=True, regex=True),
         r'^Yield percentage per bet \(.+\)$': Column(None, nullable=True, regex=True),
     },

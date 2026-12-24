@@ -161,10 +161,10 @@ def odds_schema() -> type[BaseOddsSchema]:
 MARKETS = ['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5']
 PROVIDERS = ['market_average', 'market_maximum']
 FEATURES = ['home_points_avg', 'away_points_avg']
-_IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
-_BASE_ODDS = {'home_win': 1.80, 'draw': 3.40, 'away_win': 4.20, 'over_2.5': 1.90, 'under_2.5': 1.95}
-_PROVIDER_FACTOR = {'market_average': 0.98, 'market_maximum': 1.06}
-_MATCHES: list[dict] = [
+IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
+BASE_ODDS = {'home_win': 1.80, 'draw': 3.40, 'away_win': 4.20, 'over_2.5': 1.90, 'under_2.5': 1.95}
+PROVIDER_FACTOR = {'market_average': 0.98, 'market_maximum': 1.06}
+MATCHES: list[dict] = [
     {
         'date': '2024-08-16',
         'league': 'England',
@@ -283,7 +283,7 @@ def long_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     stats_records: list[dict] = []
     odds_records: list[dict] = []
-    for match in _MATCHES:
+    for match in MATCHES:
         identity = {
             'date': _kick_off(match),
             'league': match['league'],
@@ -313,20 +313,20 @@ def long_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
             if status == 'postplay':
                 continue
             for provider in PROVIDERS:
-                factor = _PROVIDER_FACTOR[provider] * (1 + 0.004 * minutes)
+                factor = PROVIDER_FACTOR[provider] * (1 + 0.004 * minutes)
                 odds_records.append(
                     {
                         **identity,
                         'event_status': status,
                         'event_time': pd.Timedelta(minutes=minutes),
                         'provider': provider,
-                        **{market: round(base * factor, 2) for market, base in _BASE_ODDS.items()},
+                        **{market: round(base * factor, 2) for market, base in BASE_ODDS.items()},
                     },
                 )
     stats = pd.DataFrame(stats_records)[
-        ['event_status', 'event_time', *_IDENTITY, 'home_goals', 'away_goals', *MARKETS, *FEATURES]
+        ['event_status', 'event_time', *IDENTITY, 'home_goals', 'away_goals', *MARKETS, *FEATURES]
     ]
-    odds = pd.DataFrame(odds_records)[['event_status', 'event_time', *_IDENTITY, 'provider', *MARKETS]]
+    odds = pd.DataFrame(odds_records)[['event_status', 'event_time', *IDENTITY, 'provider', *MARKETS]]
     return stats, odds
 
 

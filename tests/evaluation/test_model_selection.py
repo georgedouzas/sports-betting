@@ -25,14 +25,14 @@ from sportsbet.evaluation import (
 from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 from tests.evaluation import O_train, TestBettor, X_train, Y_train
 
-_CV_MSG = re.escape('Parameter `cv` should be a TimeSeriesSplit cross-validator object.')
+CV_MSG = re.escape('Parameter `cv` should be a TimeSeriesSplit cross-validator object.')
 
 
 @pytest.mark.parametrize('cv', [3, 'cv'])
 def test_backtest_params_cv_raise_error(cv):
     """Test raising an error on the wrong backtest cv param."""
     bettor = TestBettor()
-    with pytest.raises(TypeError, match=_CV_MSG):
+    with pytest.raises(TypeError, match=CV_MSG):
         backtest(bettor, X_train, Y_train, O_train, cv=cv)
 
 
@@ -83,7 +83,7 @@ def test_bgscv_fit_raise_type_error_wrong_estimator(bettor):
 def test_bgscv_fit_raise_type_error_wrong_cross_validator(cv):
     """Test raising an error on the wrong cross validator type."""
     bgscv = BettorGridSearchCV(OddsComparisonBettor(), {}, cv=cv)
-    with pytest.raises(TypeError, match=_CV_MSG):
+    with pytest.raises(TypeError, match=CV_MSG):
         bgscv.fit(X_train, Y_train, O_train)
 
 
@@ -113,10 +113,9 @@ def test_bgscv_scores_odds_bettor():
     assert np.isfinite(bgscv.best_score_)
 
 
-_ENGLAND = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
-X_ENGLAND, Y_ENGLAND, O_ENGLAND = _ENGLAND.extract_train_data(odds_type='market_average')
-# Recorded from the backtest as it was before the staking strategies, which staked a fixed 50.0 on every value bet.
-_RECORDED_BACKTEST = {
+ENGLAND = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
+X_ENGLAND, Y_ENGLAND, O_ENGLAND = ENGLAND.extract_train_data(odds_type='market_average')
+RECORDED_BACKTEST = {
     'Number of bets': [43, 43],
     'Yield percentage per bet': [-0.3, 10.1],
     'ROI percentage': [-0.1, 2.2],
@@ -126,12 +125,8 @@ _RECORDED_BACKTEST = {
     'Yield percentage per bet (home_win)': [-13.3, 11.1],
     'Yield percentage per bet (away_win)': [29.8, 8.0],
 }
-# The score of the same bettor fitted on the England sample. The score before the staking strategies was 2.17, since it
-# built its calendar from the first kickoff time and so dropped every match that kicked off at another time.
-_DAILY_SCORE = 1.146740496606021
-# The calendar days of the two England test splits. The backtest before this count was fixed recorded 82 and 77, the
-# distinct kickoff times, which count a day twice when its matches kick off at different times.
-_BETTING_DAYS = [44, 40]
+DAILY_SCORE = 1.146740496606021
+BETTING_DAYS = [44, 40]
 
 
 def test_backtest_fixed_stake_reproduces_recorded_results():
@@ -145,7 +140,7 @@ def test_backtest_fixed_stake_reproduces_recorded_results():
         cv=TimeSeriesSplit(2),
         n_jobs=1,
     )
-    for column, values in _RECORDED_BACKTEST.items():
+    for column, values in RECORDED_BACKTEST.items():
         assert results[column].tolist() == pytest.approx(values), column
     assert results['Sharpe ratio'].tolist() == results['Sharpe ratio (unit stakes)'].tolist()
 
@@ -161,14 +156,14 @@ def test_backtest_counts_calendar_betting_days():
         cv=TimeSeriesSplit(2),
         n_jobs=1,
     )
-    assert results['Number of betting days'].tolist() == _BETTING_DAYS
+    assert results['Number of betting days'].tolist() == BETTING_DAYS
 
 
 def test_score_counts_every_kickoff_time():
     """Sum the profit of every match per calendar day, whatever its kickoff time."""
     assert Y_ENGLAND is not None
     bettor = OddsComparisonBettor(alpha=0.03).fit(X_ENGLAND, Y_ENGLAND, O_ENGLAND)
-    assert bettor.score(X_ENGLAND, Y_ENGLAND, O_ENGLAND) == pytest.approx(_DAILY_SCORE)
+    assert bettor.score(X_ENGLAND, Y_ENGLAND, O_ENGLAND) == pytest.approx(DAILY_SCORE)
 
 
 def test_score_fixed_stake_equals_unit_stake():
