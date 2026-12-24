@@ -328,3 +328,37 @@ def long_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
     ]
     odds = pd.DataFrame(odds_records)[['event_status', 'event_time', *_IDENTITY, 'provider', *MARKETS]]
     return stats, odds
+
+
+BASKETBALL_GAMES = [('Alba Berlin', 'Zalgiris', 77, 87), ('Zalgiris', 'Alba Berlin', 90, 80)]
+
+
+@pytest.fixture
+def basketball_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the long `(stats, odds)` snapshots of a basketball season, which cannot be drawn."""
+    identity = {'league': 'Euroleague', 'division': 1, 'year': 2025}
+    stats, odds = [], []
+    for index, (home, away, home_points, away_points) in enumerate(BASKETBALL_GAMES):
+        date = pd.Timestamp('2024-10-03 16:45', tz='UTC') + pd.Timedelta(days=index)
+        common = {'date': date, **identity, 'home_team': home, 'away_team': away}
+        stats.append({'event_status': 'preplay', 'event_time': 0, **common, 'home_points_for_avg': 80.0 + index})
+        stats.append(
+            {
+                'event_status': 'postplay',
+                'event_time': 0,
+                **common,
+                'home_win': int(home_points > away_points),
+                'away_win': int(away_points > home_points),
+            },
+        )
+        odds.append(
+            {
+                'event_status': 'preplay',
+                'event_time': 0,
+                **common,
+                'provider': 'pinnacle',
+                'home_win': 1.8,
+                'away_win': 2.1,
+            },
+        )
+    return pd.DataFrame(stats), pd.DataFrame(odds)

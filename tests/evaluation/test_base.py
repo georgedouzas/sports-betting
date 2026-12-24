@@ -396,3 +396,9 @@ def test_fit_market_outside_every_group_value_error():
     bettor = PartialGroupsBettor(betting_markets=['home_win', 'over_2.5'])
     with pytest.raises(ValueError, match=re.escape('over_2.5')):
         bettor.fit(X_train, Y_train)
+
+
+def test_soccer_keeps_its_draw():
+    """Test a second sport does not move the first one: soccer can be drawn and still is."""
+    assert ['home_win', 'draw', 'away_win'] in derive_complementary_events(['home_win', 'draw', 'away_win'])
+    assert ['home_win', 'away_win'] not in derive_complementary_events(['home_win', 'draw', 'away_win'])

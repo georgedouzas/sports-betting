@@ -6,7 +6,8 @@ from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.exceptions import NotFittedError
 from sklearn.utils.validation import check_is_fitted
 
-from sportsbet.evaluation import ClassifierBettor
+from sportsbet.evaluation import ClassifierBettor, derive_complementary_events
+from tests.conftest import SnapshotsDataLoader
 from tests.evaluation import O_fix, O_train, X_fix, X_train, Y_train
 
 
@@ -49,3 +50,16 @@ def test_classes():
     bettor.fit(X_train, Y_train)
     assert len(bettor.classes_) == bettor.betting_markets_.size
     assert all(np.array_equal(classes, [0, 1]) for classes in bettor.classes_)
+
+
+def test_a_two_way_outcome_sums_to_one(basketball_snapshots):
+    """Test a home win and an away win are complementary in a sport that cannot be drawn.
+
+    They are not in a sport that can, and only the data knows which sport it is.
+    """
+    stats, odds = basketball_snapshots
+    X, Y, O = SnapshotsDataLoader(stats, odds).extract_train_data(odds_type='pinnacle')
+    numeric = X.select_dtypes(float).columns
+    bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X[numeric], Y, O)
+    assert bettor.predict_proba(X[numeric]).sum(axis=1) == pytest.approx(1.0)
+    assert ['home_win', 'away_win'] in derive_complementary_events(['home_win', 'away_win'])
