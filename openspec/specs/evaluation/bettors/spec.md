@@ -3,7 +3,7 @@
 ## Purpose
 
 A bettor turns predicted probabilities into value bets on the markets of the moment-aware data a dataloader extracts.
-The library ships a base contract, a classifier bettor, an odds comparison bettor, a builder and save and load helpers.
+The library ships a base contract, a classifier bettor, an odds comparison bettor and save and load helpers.
 
 ## Requirements
 
@@ -262,25 +262,6 @@ of strings SHALL raise `TypeError`, and an absent provider SHALL raise `ValueErr
 - **WHEN** the user fits `OddsComparisonBettor(alpha=1.4)` with `O`
 - **THEN** a `ValueError` is raised whose message contains `alpha == 1.4, must be`
 
-### Requirement: Build a bettor from text
-`build_bettor(model)` SHALL return a bettor from a Python expression, evaluated with every scikit-learn estimator,
-`make_pipeline`, `make_column_transformer`, `ClassifierBettor`, `OddsComparisonBettor` and `BettorGridSearchCV` in
-scope. A `model` with a colon and no parenthesis SHALL be read as `path.py:name`, the object `name` in that file. It
-SHALL raise `BuildError` when the text is not a model, the reference is not loadable, or the result is not a bettor.
-
-#### Scenario: A bettor from a file
-- **GIVEN** a file `bettors.py` that defines `bettor = OddsComparisonBettor()`
-- **WHEN** the user calls `build_bettor(f'{path}:bettor')`
-- **THEN** it returns `OddsComparisonBettor()`
-
-#### Scenario: An expression that is not a model
-- **WHEN** the user calls `build_bettor('NotAModel(')`
-- **THEN** a `BuildError` is raised whose message contains `is not a model`
-
-#### Scenario: An estimator that is not a bettor
-- **WHEN** the user calls `build_bettor('LogisticRegression()')`
-- **THEN** a `BuildError` is raised whose message contains `is not a bettor`
-
 ### Requirement: Save and load a bettor
 `save_bettor(bettor, path)` SHALL write the bettor to `path` with cloudpickle and return `None`. `load_bettor(path)`
 SHALL read it back. A fitted bettor SHALL come back fitted, ready to call `bet` without fitting again.
@@ -299,11 +280,3 @@ SHALL read it back. A fitted bettor SHALL come back fitted, ready to call `bet` 
 - **GIVEN** a bettor whose `COMPLEMENTARY_EVENTS` is `[['home_win', 'draw', 'away_win']]`
 - **WHEN** the user fits it with `betting_markets=['home_win', 'over_2.5']`
 - **THEN** a `ValueError` is raised whose message names `over_2.5`
-
-### Requirement: Staking strategies are in a model's scope
-`build_bettor` SHALL evaluate a model expression with `FixedStaking`, `ProportionalStaking` and `KellyStaking` in scope,
-beside the estimators and bettors it already offers, so a model written as text can carry a staking strategy.
-
-#### Scenario: A bettor with a staking strategy
-- **WHEN** the user calls `build_bettor('OddsComparisonBettor(stake=KellyStaking(fraction=0.5))')`
-- **THEN** it returns an `OddsComparisonBettor` whose `stake` is `KellyStaking(fraction=0.5)`

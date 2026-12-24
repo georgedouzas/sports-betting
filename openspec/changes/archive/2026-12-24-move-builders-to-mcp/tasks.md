@@ -11,4 +11,4 @@
 
 ## 3. Gate
 
-- [ ] 3.1 Run formatting, checks, the strict docs build and the tests on every supported Python
+- [x] 3.1 Run formatting, checks, the strict docs build and the tests on every supported Python
