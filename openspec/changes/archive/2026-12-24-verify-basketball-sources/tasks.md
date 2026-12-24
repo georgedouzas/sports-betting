@@ -44,3 +44,7 @@ One credit was spent, on the live request. 3.1 and 3.2 stay open until a paid ke
 
 The `401` also showed that a failed `OddsApi` request raises an error whose message holds the full URL, key included,
 so a traceback or a log line leaks the key. That defect gets its own change.
+
+Archived on 2026-12-24 with 3.1 and 3.2 open. They need the paid historical odds endpoint, and no paid key was
+available. They are deferred until one is, and the key leak the attempt found was fixed by
+`2026-11-15-fix-fetch-error-key-leak`.
