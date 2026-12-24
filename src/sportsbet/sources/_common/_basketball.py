@@ -8,11 +8,11 @@ import pandas as pd
 
 from ...core import IDENTITY_COLS
 from .._base import ROLLING_GAMES
-from .._utils import derive_market_outcomes
 
 DIVISION = 1
 SEASONS_KEY = 'seasons'
-MARKETS = ['home_win', 'away_win']
+PERIODS = ['1q', '2q', '3q', '4q', 'ot']
+PERIOD_SCORES = [f'{side}_score_{period}' for side in ('home', 'away') for period in PERIODS]
 FEATURES = ['points_for', 'points_against', 'wins']
 
 
@@ -62,15 +62,16 @@ def _build_snapshots(games: pd.DataFrame) -> pd.DataFrame:
 
     played = games['home_points'].ge(0) & games['away_points'].ge(0)
     postplay = games.loc[played, IDENTITY_COLS].assign(
-        home_points=games.loc[played, 'home_points'].astype(int),
-        away_points=games.loc[played, 'away_points'].astype(int),
+        home_score=games.loc[played, 'home_points'].astype(int),
+        away_score=games.loc[played, 'away_points'].astype(int),
         event_status='postplay',
         event_time=0,
     )
-    outcomes = derive_market_outcomes(postplay['home_points'], postplay['away_points'], MARKETS)
-    postplay = pd.concat([postplay, outcomes], axis=1)
+    for col in PERIOD_SCORES:
+        if col in games.columns:
+            postplay[col] = games.loc[played, col]
 
     snapshots = pd.concat([preplay, postplay], ignore_index=True)
     sided = [f'{side}_{col}' for side in ('home', 'away') for col in feature_cols]
-    order = ['event_status', 'event_time', *IDENTITY_COLS, 'home_points', 'away_points', *MARKETS, *sided]
+    order = ['event_status', 'event_time', *IDENTITY_COLS, 'home_score', 'away_score', *PERIOD_SCORES, *sided]
     return snapshots.reindex(columns=[col for col in order if col in snapshots.columns])

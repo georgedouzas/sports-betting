@@ -154,7 +154,7 @@ classifier = make_pipeline(
     SimpleImputer(),
     MultiOutputClassifier(LogisticRegression(solver='liblinear', random_state=7, class_weight='balanced')),
 )
-bettor = ClassifierBettor(classifier, betting_markets=['draw'], init_cash=10000.0, stake=50.0)
+bettor = ClassifierBettor(classifier, betting_markets=['moneyline_draw_regulation'], init_cash=10000.0, stake=50.0)
 backtest(bettor, X_train, Y_train, O_train, cv=TimeSeriesSplit(5))
 ```
 

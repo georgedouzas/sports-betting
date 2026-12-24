@@ -17,13 +17,19 @@ prices none of the requested markets yields no row.
 
 ### Requirement: Odds API period markets
 
-A vendor key with the suffix `_q1` to `_q4`, `_h1` or `_h2` SHALL map like the key without it, to the period `1q` to
-`4q`, `1h` or `2h`.
+A vendor key with the suffix `_q1` to `_q3` or `_h1` SHALL map like the key without it, to the period `1q` to `3q` or
+`1h`, and a soccer key with the suffix `_h2` to `2h`. A basketball key with the suffix `_q4` or `_h2` SHALL be left out,
+since the vendor does not say whether its prices count overtime.
 
 #### Scenario: A first-quarter market
 
 - **WHEN** a bookmaker prices `h2h_q1` for a `basketball_nba` event
 - **THEN** the prices are in `moneyline_home_1q` and `moneyline_away_1q`
+
+#### Scenario: A fourth quarter whose overtime is unknown
+
+- **WHEN** a bookmaker prices `totals_q4` for a `basketball_nba` event
+- **THEN** the row carries no market of the period `4q`
 
 ## MODIFIED Requirements
 

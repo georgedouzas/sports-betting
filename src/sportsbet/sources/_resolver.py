@@ -253,12 +253,12 @@ def resolve_odds(
         >>> odds = pd.DataFrame([
         ...     {'date': pd.Timestamp('2025-08-16', tz='UTC'), **identity, **moment,
         ...      'home_team': 'Manchester United', 'away_team': 'Arsenal',
-        ...      'provider': 'acme', 'home_win': 1.8},
+        ...      'provider': 'acme', 'moneyline_home_regulation': 1.8},
         ... ])
         >>> paired = resolve_odds(stats, odds)
         >>> # The odds carry the identity of the statistics, so `Manchester United` becomes `Man United`.
-        >>> paired[['home_team', 'away_team', 'home_win']].to_dict('records')
-        [{'home_team': 'Man United', 'away_team': 'Arsenal', 'home_win': 1.8}]
+        >>> paired[['home_team', 'away_team', 'moneyline_home_regulation']].to_dict('records')
+        [{'home_team': 'Man United', 'away_team': 'Arsenal', 'moneyline_home_regulation': 1.8}]
         >>> # A club the pairing cannot place is named, and can be given as an alias.
         >>> paired = resolve_odds(stats, odds.assign(home_team='Utd of Manchester'),
         ...                  aliases={'Utd of Manchester': 'Man United'})
@@ -267,9 +267,9 @@ def resolve_odds(
         >>> # A pairing that meets twice keeps each game's odds on that game, the nearest kick-off within 36 hours.
         >>> rematch = pd.Timestamp('2026-03-05', tz='UTC')
         >>> stats = pd.concat([stats, stats.assign(date=rematch)], ignore_index=True)
-        >>> odds = pd.concat([odds, odds.assign(date=rematch, home_win=2.1)], ignore_index=True)
+        >>> odds = pd.concat([odds, odds.assign(date=rematch, moneyline_home_regulation=2.1)], ignore_index=True)
         >>> resolved = resolve_odds(stats, odds)
-        >>> resolved['date'].dt.strftime('%Y-%m-%d').tolist(), resolved['home_win'].tolist()
+        >>> resolved['date'].dt.strftime('%Y-%m-%d').tolist(), resolved['moneyline_home_regulation'].tolist()
         (['2025-08-16', '2026-03-05'], [1.8, 2.1])
     """
     mapping = _map_odds_names(stats, odds, {**ALIASES, **(aliases or {})})

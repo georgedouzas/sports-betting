@@ -53,9 +53,9 @@ combination without a bundled file MUST be skipped.
 ### Requirement: Sample statistics snapshots
 
 `SampleSoccerStats.to_snapshots` SHALL return, for each of the 380 matches of a league, a `preplay` row at time zero
-with `home_points_avg` and `away_points_avg`, an `inplay` row at 45 minutes with the half-time goals, and a `postplay`
-row at time zero with the full-time goals. The in-play and post-play rows MUST carry the outcomes of `home_win`,
-`draw`, `away_win`, `over_2.5` and `under_2.5` at that moment.
+with `home_points_avg` and `away_points_avg`, an `inplay` row at 45 minutes with the half-time score, and a `postplay`
+row at time zero with the full-time score. The in-play and post-play rows MUST carry `home_score` and `away_score`, and
+the post-play row `home_score_regulation`, `away_score_regulation`, `home_score_1h` and `away_score_1h`.
 
 #### Scenario: Three moments
 
@@ -65,7 +65,8 @@ row at time zero with the full-time goals. The in-play and post-play rows MUST c
 ### Requirement: Sample odds snapshots
 
 `SampleSoccerOdds.to_snapshots` SHALL return one `preplay` row at time zero per match and provider, for the providers
-`market_average` and `market_maximum`, with the prices of `home_win`, `draw`, `away_win`, `over_2.5` and `under_2.5`.
+`market_average` and `market_maximum`, with the prices of `moneyline_home_regulation`, `moneyline_draw_regulation`,
+`moneyline_away_regulation`, `total_over_regulation` and `total_under_regulation`, and `total_line_regulation` 2.5.
 
 #### Scenario: Two providers
 

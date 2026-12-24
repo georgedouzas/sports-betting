@@ -58,7 +58,12 @@ bettor = BettorGridSearchCV(
     estimator=ClassifierBettor(classifier, init_cash=10000.0, stake=50.0),
     param_grid={
         'classifier__multioutputclassifier__estimator__C': [0.1, 1.0],
-        'betting_markets': [['home_win'], ['draw'], ['away_win'], ['home_win', 'draw', 'away_win']],
+        'betting_markets': [
+            ['moneyline_home_regulation'],
+            ['moneyline_draw_regulation'],
+            ['moneyline_away_regulation'],
+            ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+        ],
     },
     cv=TimeSeriesSplit(2),
 )

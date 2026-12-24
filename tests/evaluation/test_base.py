@@ -16,29 +16,31 @@ from sportsbet.evaluation import (
     FixedStaking,
     KellyStaking,
     ProportionalStaking,
-    derive_complementary_events,
     derive_market_base,
     find_latest_odds_column,
 )
-from tests.evaluation import O_train, TestBettor, X_train, Y_train
+from tests.evaluation import O_train, PushBettor, TestBettor, X_train, Y_train, build_totals_data
 
 
 def test_derive_market_base():
     """Test the market base helper drops the status/time suffix."""
-    assert derive_market_base('home_win__postplay__0min') == 'home_win'
-    assert derive_market_base('over_2.5__inplay__60min') == 'over_2.5'
+    assert derive_market_base('moneyline_home_regulation__postplay__0min') == 'moneyline_home_regulation'
+    assert derive_market_base('total_over_1h__inplay__60min') == 'total_over_1h'
 
 
 def test_find_latest_odds_column():
     """Test the latest odds column helper picks the most recent snapshot."""
     columns = [
-        'bet365__home_win__preplay__0min',
-        'bet365__home_win__inplay__90min',
-        'bet365__home_win__inplay__30min',
-        'market_average__home_win__inplay__60min',
+        'bet365__moneyline_home_regulation__preplay__0min',
+        'bet365__moneyline_home_regulation__inplay__90min',
+        'bet365__moneyline_home_regulation__inplay__30min',
+        'market_average__moneyline_home_regulation__inplay__60min',
     ]
-    assert find_latest_odds_column(columns, 'home_win', provider='bet365') == 'bet365__home_win__inplay__90min'
-    assert find_latest_odds_column(columns, 'draw') is None
+    assert (
+        find_latest_odds_column(columns, 'moneyline_home_regulation', provider='bet365')
+        == 'bet365__moneyline_home_regulation__inplay__90min'
+    )
+    assert find_latest_odds_column(columns, 'moneyline_draw_regulation') is None
 
 
 def test_base_bettor_abstract_raises():
@@ -84,7 +86,7 @@ def test_fit_output_data_type_error(Y):
 
 def test_fit_output_data_cols_names_value_error():
     """Test raising an error on output columns that break the naming grammar."""
-    Y = Y_train.rename(columns={'home_win__postplay__0min': 'home_win'})
+    Y = Y_train.rename(columns={'moneyline_home_regulation__postplay__0min': 'moneyline_home_regulation'})
     bettor = TestBettor()
     with pytest.raises(ValueError, match='Output data column names should follow a naming'):
         bettor.fit(X_train, Y)
@@ -101,7 +103,7 @@ def test_fit_odds_data_type_error(O):
 
 def test_fit_odds_data_cols_names_value_error():
     """Test raising an error on odds columns that break the naming grammar."""
-    O = O_train.rename(columns={O_train.columns[0]: 'home_win__postplay__0min'})
+    O = O_train.rename(columns={O_train.columns[0]: 'moneyline_home_regulation__postplay__0min'})
     bettor = TestBettor()
     bettor.fit(X_train, Y_train)
     with pytest.raises(ValueError, match='Odds data column names should follow a naming'):
@@ -118,7 +120,10 @@ def test_fit_odds_data_providers_value_error():
         bettor.bet(X_train, O)
 
 
-@pytest.mark.parametrize('betting_markets', ['home_win', ('home_win', 'draw')])
+@pytest.mark.parametrize(
+    'betting_markets',
+    ['moneyline_home_regulation', ('moneyline_home_regulation', 'moneyline_draw_regulation')],
+)
 def test_fit_betting_markets_raise_type_error(betting_markets):
     """Test raising an error on the wrong betting markets type."""
     bettor = TestBettor(betting_markets=betting_markets)
@@ -127,7 +132,7 @@ def test_fit_betting_markets_raise_type_error(betting_markets):
         bettor.fit(X_train, Y_train)
 
 
-@pytest.mark.parametrize('betting_markets', [['not_a_market'], ['home_win', 'unknown']])
+@pytest.mark.parametrize('betting_markets', [['not_a_market'], ['moneyline_home_regulation', 'unknown']])
 def test_fit_betting_markets_raise_value_error(betting_markets):
     """Test raising an error on the wrong betting markets value."""
     bettor = TestBettor(betting_markets=betting_markets)
@@ -276,7 +281,10 @@ def test_base_staking_params_are_searchable():
     assert params['stake__max_fraction'] == staking.max_fraction
 
 
-@pytest.mark.parametrize('betting_markets', [['draw', 'away_win'], ['home_win']])
+@pytest.mark.parametrize(
+    'betting_markets',
+    [['moneyline_draw_regulation', 'moneyline_away_regulation'], ['moneyline_home_regulation']],
+)
 def test_fit_betting_markets(betting_markets):
     """Test the fit method and betting markets subset."""
     bettor = TestBettor(betting_markets=betting_markets)
@@ -301,46 +309,54 @@ def test_bet_shape_and_dtype():
     assert B.dtype == bool
 
 
-SOCCER = ['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5']
-BASKETBALL = ['home_win', 'away_win', 'over_220.5', 'under_220.5']
-BOTH_GROUPS = 2
+SOCCER = [
+    'moneyline_home_regulation',
+    'moneyline_draw_regulation',
+    'moneyline_away_regulation',
+    'total_over_regulation',
+    'total_under_regulation',
+]
+BASKETBALL = ['moneyline_home_game', 'moneyline_away_game', 'total_over_game', 'total_under_game']
 
 
-def test_derive_complementary_events_group_the_outcome_of_a_match():
-    """Test the outcome group is whichever of a home win, a draw and an away win the data carries."""
-    assert ['home_win', 'draw', 'away_win'] in derive_complementary_events(SOCCER)
+def test_fit_complementary_events_soccer_markets(bettor_data):
+    """Test the soccer markets group as the three moneyline markets and the two totals."""
+    bettor = TestBettor().fit(*bettor_data(SOCCER)[:2])
+    assert bettor.complementary_events_ == [SOCCER[:3], SOCCER[3:]]
 
 
-def test_derive_complementary_events_group_a_line_at_whatever_it_is():
-    """Test over and under are complementary at any line, not only at the ones named in advance."""
-    assert ['over_1.5', 'under_1.5'] in derive_complementary_events(['over_1.5', 'under_1.5'])
-    assert ['over_220.5', 'under_220.5'] in derive_complementary_events(BASKETBALL)
+def test_fit_complementary_events_sport_without_draw(bettor_data):
+    """Test a sport that cannot be drawn has a two-way moneyline, which is derived rather than declared."""
+    bettor = TestBettor().fit(*bettor_data(BASKETBALL)[:2])
+    assert bettor.complementary_events_ == [BASKETBALL[:2], BASKETBALL[2:]]
 
 
-def test_derive_complementary_events_have_no_draw_when_the_data_has_none():
-    """Test a sport that cannot be drawn has a two-way outcome, which is derived rather than declared."""
-    assert ['home_win', 'away_win'] in derive_complementary_events(BASKETBALL)
-    assert len(derive_complementary_events(BASKETBALL)) == BOTH_GROUPS
-
-
-def test_derive_complementary_events_win_pair_needs_no_draw():
-    """Test they are complementary in a sport that cannot be drawn and are not in one that can."""
-    assert ['home_win', 'away_win'] not in derive_complementary_events(SOCCER)
+def test_fit_complementary_events_lone_market(bettor_data):
+    """Test a lone market belongs to no group."""
+    bettor = TestBettor(betting_markets=['moneyline_draw_regulation'])
+    with pytest.raises(ValueError, match='moneyline_draw_regulation'):
+        bettor.fit(*bettor_data(['moneyline_draw_regulation'])[:2])
 
 
 def test_bet_handles_unnamed_line_market(bettor_data):
     """Test a market outside the ones named in advance can be bet on."""
-    X, Y, O = bettor_data(['over_1.5', 'under_1.5'])
+    X, Y, O = bettor_data(['total_over_1h', 'total_under_1h'])
     bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X, Y, O)
     value_bets = bettor.bet(X, O)
     assert value_bets.shape == (len(X), 2)
 
 
-def test_predict_proba_normalizes_line_market(bettor_data):
-    """Test the probabilities of a market outside the ones named in advance sum to one."""
-    X, Y, O = bettor_data(['over_1.5', 'under_1.5'])
-    bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X, Y, O)
-    assert bettor.predict_proba(X).sum(axis=1) == pytest.approx(1.0)
+def test_predict_proba_line_group_not_scaled(bettor_data):
+    """Test the win probabilities of a line group are not scaled, since a push wins neither side."""
+    X, Y, O = bettor_data(['total_over_1h', 'total_under_1h'])
+    bettor = TestBettor().fit(X, Y, O)
+    assert bettor.predict_proba(X).sum(axis=1) == pytest.approx(1.2)
+
+
+def test_predict_proba_moneyline_group_scaled(bettor_data):
+    """Test the win probabilities of a moneyline group are scaled to sum to one."""
+    X, Y, O = bettor_data(SOCCER[:3])
+    assert TestBettor().fit(X, Y, O).predict_proba(X).sum(axis=1) == pytest.approx(1.0)
 
 
 class ReversedGroupsBettor(TestBettor):
@@ -348,8 +364,8 @@ class ReversedGroupsBettor(TestBettor):
 
     __test__ = False
     COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [
-        ['over_2.5', 'under_2.5'],
-        ['home_win', 'draw', 'away_win'],
+        ['total_over_regulation', 'total_under_regulation'],
+        ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
     ]
 
 
@@ -357,25 +373,82 @@ class PartialGroupsBettor(TestBettor):
     """Test bettor whose complementary groups leave out the over/under markets."""
 
     __test__ = False
-    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [['home_win', 'draw', 'away_win']]
+    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [
+        ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+    ]
 
 
 def test_bet_columns_follow_betting_markets_whatever_the_group_order():
     """Test the value bets keep the order of the betting markets when the groups are ordered against it."""
     expected = TestBettor().fit(X_train, Y_train).bet(X_train, O_train)
     reversed_bettor = ReversedGroupsBettor().fit(X_train, Y_train)
-    assert list(reversed_bettor.betting_markets_[:3]) == ['home_win', 'draw', 'away_win']
+    assert list(reversed_bettor.betting_markets_[:3]) == [
+        'moneyline_home_regulation',
+        'moneyline_draw_regulation',
+        'moneyline_away_regulation',
+    ]
     np.testing.assert_array_equal(reversed_bettor.bet(X_train, O_train), expected)
 
 
 def test_fit_market_outside_every_group_value_error():
     """Test fitting with a selected market that no complementary group holds names that market."""
-    bettor = PartialGroupsBettor(betting_markets=['home_win', 'over_2.5'])
-    with pytest.raises(ValueError, match=re.escape('over_2.5')):
+    bettor = PartialGroupsBettor(betting_markets=['moneyline_home_regulation', 'total_over_regulation'])
+    with pytest.raises(ValueError, match=re.escape('total_over_regulation')):
         bettor.fit(X_train, Y_train)
 
 
-def test_derive_complementary_events_keeps_soccer_draw():
-    """Test a second sport does not move the first one: soccer can be drawn and still is."""
-    assert ['home_win', 'draw', 'away_win'] in derive_complementary_events(['home_win', 'draw', 'away_win'])
-    assert ['home_win', 'away_win'] not in derive_complementary_events(['home_win', 'draw', 'away_win'])
+class BttsBettor(TestBettor):
+    """Test bettor of a market outside the market model, grouped by its class."""
+
+    __test__ = False
+    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [['btts_yes', 'btts_no']]
+
+
+def test_fit_custom_market_grouped_by_class(bettor_data):
+    """Test a market outside the market model belongs to a group through `COMPLEMENTARY_EVENTS`."""
+    X, Y, O = bettor_data(['btts_yes', 'btts_no'])
+    bettor = BttsBettor(betting_markets=['btts_yes', 'btts_no']).fit(X, Y, O)
+    assert bettor.bet(X, O).shape == (len(X), 2)
+
+
+def test_fit_lone_market_has_no_group(bettor_data):
+    """Test a lone market leaves the groups empty, so the fit names it."""
+    bettor = TestBettor()
+    with pytest.raises(ValueError, match='moneyline_draw_regulation'):
+        bettor.fit(*bettor_data(['moneyline_draw_regulation'])[:2])
+    assert bettor.complementary_events_ == []
+
+
+def test_predict_void_share_before_fit_not_fitted_error():
+    """Test the void share cannot be predicted before fit."""
+    with pytest.raises(NotFittedError):
+        TestBettor().predict_void_share(X_train)
+
+
+def test_predict_void_share_two_outcome_markets_zero():
+    """Test markets that cannot be void have a void share of zero."""
+    bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X_train, Y_train, O_train)
+    void_shares = bettor.predict_void_share(X_train)
+    assert void_shares.shape == (len(X_train), bettor.betting_markets_.size)
+    assert not void_shares.any()
+
+
+def test_predict_void_share_empty_input():
+    """Test an empty input gives zero rows."""
+    bettor = TestBettor().fit(X_train, Y_train)
+    assert bettor.predict_void_share(X_train.iloc[:0]).shape == (0, bettor.betting_markets_.size)
+
+
+def test_bet_likely_push_worth_less_than_win():
+    """Test a push is valued at the stake it returns, so 1.9 times 0.45 plus 0.2 is a value bet."""
+    X, Y, O = build_totals_data([1.0, 0.0, 0.5, 1.0])
+    value_bets = PushBettor().fit(X, Y, O).bet(X, O)
+    assert value_bets[:, 0].all()
+    assert not value_bets[:, 1].any()
+
+
+def test_classes_line_market_can_be_void():
+    """Test the classes of a line market include the void settlement."""
+    X, Y, O = build_totals_data([1.0, 0.0, 0.5, 1.0])
+    bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X, Y, O)
+    assert bettor.classes_[0].tolist() == [0.0, 0.5, 1.0]

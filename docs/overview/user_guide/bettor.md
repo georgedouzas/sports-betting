@@ -17,20 +17,26 @@ A betting strategy looks for value bets. A value bet is an event where the bookm
 the outcome. The true probability is unknown, so the bettor compares its own estimate with the bookmaker's. A bet is a
 value bet when the bettor gives the outcome a higher probability than the odds imply.
 
+A line market can also push, or settle half won or half lost on a quarter line, and then part of the stake comes back.
+So a bettor predicts two things per market: the win probability, a half win counting as half, and the void share, the
+expected part of the stake returned. A market is a value bet when its odds times its win probability, plus its void
+share, exceed one. A total at odds 1.9 with a win probability of 0.45 and a void share of 0.2 is worth 1.055, a value
+bet, though 1.9 times 0.45 alone is not.
+
 ## Initialization
 
 Every bettor takes three parameters from the base class.
 
-* `betting_markets`: the markets to bet on, as a list of market base names such as `['home_win', 'draw', 'away_win']` or
-  `['over_2.5', 'under_2.5']`. When it is `None`, the default, every market in the targets is used.
+* `betting_markets`: the markets to bet on, as a list of market base names such as `['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']` or
+  `['total_over_regulation', 'total_under_regulation']`. When it is `None`, the default, every market in the targets is used.
 * `init_cash`: the starting bankroll for the backtest cash simulation. Defaults to `10000.0`.
 * `stake`: how much to stake on each value bet, as a number staked on every bet or a staking strategy. Defaults to
   `50.0`. See [Staking](#staking).
 
 ```python
 from sportsbet.evaluation import OddsComparisonBettor
-bettor = OddsComparisonBettor(betting_markets=['home_win', 'draw', 'away_win'], init_cash=10000.0, stake=50.0)
-assert bettor.betting_markets == ['home_win', 'draw', 'away_win']
+bettor = OddsComparisonBettor(betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'], init_cash=10000.0, stake=50.0)
+assert bettor.betting_markets == ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 ```
 
 Each bettor adds its own parameters on top of these.
@@ -61,7 +67,7 @@ classifier = make_pipeline(
     SimpleImputer(),
     DecisionTreeClassifier(random_state=0),
 )
-bettor = ClassifierBettor(classifier=classifier, betting_markets=['home_win', 'draw', 'away_win'])
+bettor = ClassifierBettor(classifier=classifier, betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'])
 ```
 
 The data is the sample the library ships with, so everything runs offline.
@@ -119,8 +125,8 @@ class HomeAdvantageBettor(BaseBettor):
     def _predict_proba(self, X):
         markets = list(self.betting_markets_)
         probabilities = np.tile(self.rates_, (len(X), 1))
-        if 'home_win' in markets:
-            probabilities[:, markets.index('home_win')] += self.edge
+        if 'moneyline_home_regulation' in markets:
+            probabilities[:, markets.index('moneyline_home_regulation')] += self.edge
         for event in self.complementary_events_:
             if not set(markets).issuperset(event):
                 continue
@@ -129,8 +135,9 @@ class HomeAdvantageBettor(BaseBettor):
         return probabilities
 ```
 
-`complementary_events_` comes from the data, so the same bettor renormalises over three outcomes in soccer and two in
-basketball, and over each totals line, from the columns alone. See
+`complementary_events_` comes from the market names, so the same bettor renormalises over three moneyline sides in soccer
+and two in basketball, from the columns alone. A bettor that knows how likely a push is also implements
+`_predict_void_share`, which otherwise returns zero. See
 [complementary events](#which-markets-are-mutually-exclusive-is-derived-from-the-data).
 
 ## Fitting the model
@@ -145,7 +152,7 @@ bettor.fit(X_train, Y_train)
 The bettor stores the selected markets as their base names.
 
 ```python
-assert bettor.betting_markets_.tolist() == ['home_win', 'draw', 'away_win']
+assert bettor.betting_markets_.tolist() == ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 ```
 
 ## Predicting class labels
@@ -162,11 +169,11 @@ training data show every market that is modelled.
 
 ```python
 assert Y_train.columns.tolist() == [
-    'home_win__postplay__0min',
-    'draw__postplay__0min',
-    'away_win__postplay__0min',
-    'over_2.5__postplay__0min',
-    'under_2.5__postplay__0min'
+    'moneyline_home_regulation__postplay__0min',
+    'moneyline_draw_regulation__postplay__0min',
+    'moneyline_away_regulation__postplay__0min',
+    'total_over_regulation__postplay__0min',
+    'total_under_regulation__postplay__0min'
 ]
 ```
 
@@ -175,9 +182,10 @@ the labels.
 
 ## Predicting class probabilities
 
-You predict positive class probabilities with `predict_proba`. There is one probability per selected market. For
-mutually exclusive markets like `home_win`, `draw` and `away_win`, the bettor normalises the probabilities to sum to
-one.
+You predict win probabilities with `predict_proba`. There is one probability per selected market. For the sides of a
+moneyline, such as `moneyline_home_regulation`, `moneyline_draw_regulation` and `moneyline_away_regulation`, the bettor
+normalises the probabilities to sum to one. The sides of a line market are not normalised, since a push wins neither.
+`predict_void_share` gives the void share of each market, which is zero for markets that cannot be void.
 
 ```python
 probabilities = bettor.predict_proba(X_train)
@@ -187,32 +195,35 @@ assert abs(probabilities.sum(axis=1)[0] - 1.0) < 1e-6
 
 ### Which markets are mutually exclusive is derived from the data
 
-Nothing is named in advance.
-[`derive_complementary_events`][sportsbet.evaluation.derive_complementary_events] reads the markets your data carries.
-It works out which of them are exhaustive.
+Nothing is named in advance. [`group_markets`][sportsbet.core.group_markets] reads the market names your data carries.
+The markets of one kind and one period are complementary, whatever the line and whatever the sport.
 
-* `over` and `under` are complementary at whatever the line is, 2.5 goals, 1.5 goals, 220.5 points. The function groups
-  a new line like any other.
-* The outcome of a match is whichever of `home_win`, `draw` and `away_win` the data has.
+* `total_over_regulation` and `total_under_regulation` are complementary at whatever the line is, 2.5 goals or 220.5
+  points. The line is a feature, not part of the name.
+* The moneyline of a match is whichever of its home, draw and away sides the data has.
 
-That second rule comes from the data. `home_win` and `away_win` are complementary in a sport without a draw, and `draw`
-joins them in a sport with one. The columns tell the function which sport this is.
+That second rule comes from the data. `moneyline_home_game` and `moneyline_away_game` are complementary in a sport
+without a draw, and `moneyline_draw_regulation` joins the home and away sides in a sport with one. The columns tell the
+function which sport this is.
 
 ```python
-from sportsbet.evaluation import derive_complementary_events
+from sportsbet.core import group_markets
 
-# soccer: a draw is possible, so a home win and an away win are not exhaustive on their own
-assert derive_complementary_events(['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5']) == [
-    ['home_win', 'draw', 'away_win'], ['over_2.5', 'under_2.5'],
+soccer = [
+    'moneyline_home_regulation',
+    'moneyline_draw_regulation',
+    'moneyline_away_regulation',
+    'total_over_regulation',
+    'total_under_regulation',
 ]
+assert group_markets(soccer) == [soccer[:3], soccer[3:]]
 
-# a sport without a draw: the outcome is two-way, and the line is wherever it is
-assert derive_complementary_events(['home_win', 'away_win', 'over_220.5', 'under_220.5']) == [
-    ['home_win', 'away_win'], ['over_220.5', 'under_220.5'],
-]
+basketball = ['moneyline_home_game', 'moneyline_away_game', 'total_over_1q', 'total_under_1q']
+assert group_markets(basketball) == [basketball[:2], basketball[2:]]
 ```
 
-A bettor can override it with `COMPLEMENTARY_EVENTS` on its class.
+A bettor can override it with `COMPLEMENTARY_EVENTS` on its class. That is how a market outside the market model, such
+as `btts_yes` and `btts_no`, belongs to a group.
 
 ## Predicting value bets
 
@@ -229,7 +240,7 @@ value_bets = pd.concat(
     ],
     axis=1,
 ).set_index('date')
-assert value_bets.columns.tolist() == ['home_team', 'away_team', 'home_win', 'draw', 'away_win']
+assert value_bets.columns.tolist() == ['home_team', 'away_team', 'moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 assert len(value_bets) == len(X_train)
 ```
 
@@ -258,7 +269,8 @@ The results are indexed by the training and testing periods. They carry overall 
 per-market metrics are labelled by the market base names. `Number of bets`, `Yield percentage per bet` and `Sharpe ratio
 (unit stakes)` stake one unit on every value bet, so they measure the model alone. `Total staked`, `Yield percentage`,
 `ROI percentage`, `Final cash`, `Max drawdown percentage` and `Sharpe ratio` run a bankroll through each test split
-with the bettor's staking strategy, so they measure the model and the way it stakes.
+with the bettor's staking strategy, so they measure the model and the way it stakes. A bet that settles void returns
+its stake, so it counts as a bet with a unit return of zero.
 
 ```python
 assert backtesting_results.index.names == [
@@ -278,12 +290,12 @@ assert backtesting_results.columns.tolist() == [
     'Max drawdown percentage',
     'Sharpe ratio',
     'Sharpe ratio (unit stakes)',
-    'Number of bets (home_win)',
-    'Number of bets (draw)',
-    'Number of bets (away_win)',
-    'Yield percentage per bet (home_win)',
-    'Yield percentage per bet (draw)',
-    'Yield percentage per bet (away_win)'
+    'Number of bets (moneyline_home_regulation)',
+    'Number of bets (moneyline_draw_regulation)',
+    'Number of bets (moneyline_away_regulation)',
+    'Yield percentage per bet (moneyline_home_regulation)',
+    'Yield percentage per bet (moneyline_draw_regulation)',
+    'Yield percentage per bet (moneyline_away_regulation)'
 ]
 ```
 
@@ -363,7 +375,7 @@ averaging the `odds_types` providers and subtracting `alpha`, so it needs the od
 
 ```python
 from sportsbet.evaluation import OddsComparisonBettor
-odds_bettor = OddsComparisonBettor(odds_types=['market_average'], alpha=0.03, betting_markets=['home_win', 'draw', 'away_win'])
+odds_bettor = OddsComparisonBettor(odds_types=['market_average'], alpha=0.03, betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'])
 odds_bettor.fit(X_train, Y_train, O_train)
 value_bets = odds_bettor.bet(X_train, O_train)
 assert value_bets.shape == (380, 3)

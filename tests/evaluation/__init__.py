@@ -29,3 +29,36 @@ class TestBettor(BaseBettor):
 
     def _fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame | None) -> Self:
         return self
+
+
+TOTALS = ['total_over_regulation', 'total_under_regulation']
+
+
+class PushBettor(BaseBettor):
+    """Test bettor that expects the over to win with 0.45 and push with 0.2, and the under to win with 0.1."""
+
+    __test__ = False
+
+    def _predict_proba(self: Self, X: pd.DataFrame) -> Data:
+        return np.tile([0.45, 0.1], (len(X), 1))
+
+    def _predict_void_share(self: Self, X: pd.DataFrame) -> Data:
+        return np.tile([0.2, 0.2], (len(X), 1))
+
+    def _fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame | None) -> Self:
+        return self
+
+
+def build_totals_data(over: list[float], odds: float = 1.9) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Return one match a day of regulation totals, settled as given for the over, at the same odds on both sides."""
+    index = pd.DatetimeIndex(pd.date_range('2024-01-01', periods=len(over), tz='UTC'), name='date')
+    X = pd.DataFrame({'feature': np.arange(len(over), dtype=float)}, index=index)
+    Y = pd.DataFrame(
+        {
+            f'{market}__postplay__0min': values
+            for market, values in zip(TOTALS, (over, [1 - value for value in over]), strict=True)
+        },
+        index=index,
+    )
+    O = pd.DataFrame({f'market_average__{market}__preplay__0min': [odds] * len(over) for market in TOTALS}, index=index)
+    return X, Y, O

@@ -136,7 +136,12 @@ def test_backtest_passes_model_expression(offline_dataloader, tmp_path):
     """Test what a tool is told about the model is what the model is given."""
     saved = str(tmp_path / 'dataloader.pkl')
     _call('extract_train_data', **SELECTION, odds_type='market_average', output=saved)
-    one = _call('backtest', dataloader=saved, model='OddsComparisonBettor(betting_markets=["home_win"])', cv=2)
+    one = _call(
+        'backtest',
+        dataloader=saved,
+        model='OddsComparisonBettor(betting_markets=["moneyline_home_regulation"])',
+        cv=2,
+    )
     every = _call('backtest', dataloader=saved, model='OddsComparisonBettor()', cv=2)
     assert one[0]['Number of bets'] < every[0]['Number of bets']
 

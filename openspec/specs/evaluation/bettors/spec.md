@@ -20,7 +20,7 @@ either method SHALL raise `TypeError` when instantiated.
 
 #### Scenario: A bettor of your own
 - **GIVEN** a subclass whose `_fit` stores the mean of `Y` and whose `_predict_proba` returns those rates normalized
-- **WHEN** the user fits it on the England sample with `betting_markets=['home_win', 'draw', 'away_win']` and calls
+- **WHEN** the user fits it on the England sample with `betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']` and calls
   `bet(X, O)`
 - **THEN** the result has shape `(380, 3)`
 
@@ -43,7 +43,7 @@ validation, and its markets MUST equal the `Y` markets, or `ValueError` SHALL be
 - **THEN** a `ValueError` is raised whose message contains `inconsistent numbers of samples`
 
 #### Scenario: A target column without the grammar
-- **GIVEN** `Y` with the column `home_win__postplay__0min` renamed to `home_win`
+- **GIVEN** `Y` with the column `moneyline_home_regulation__postplay__0min` renamed to `moneyline_home_regulation`
 - **WHEN** the user calls `fit(X, Y)`
 - **THEN** a `ValueError` is raised whose message contains `Output data column names`
 
@@ -57,7 +57,7 @@ Wherever a bettor reads `O`, `O` MUST be a DataFrame, or `TypeError` SHALL be ra
 - **THEN** a `TypeError` is raised whose message contains `` Odds data `O` ``
 
 #### Scenario: An odds column without the grammar
-- **WHEN** the user calls `bet` with an odds column renamed to `home_win__postplay__0min`
+- **WHEN** the user calls `bet` with an odds column renamed to `moneyline_home_regulation__postplay__0min`
 - **THEN** a `ValueError` is raised whose message contains `Odds data column names`
 
 #### Scenario: Mixed providers
@@ -75,12 +75,12 @@ name absent from `Y` SHALL raise `ValueError` at fit. After fit, `betting_market
 - **THEN** `betting_markets_` equals the base names of the `Y` columns
 
 #### Scenario: A subset of markets
-- **WHEN** the user fits a bettor with `betting_markets=['draw', 'away_win']`
-- **THEN** `betting_markets_` equals `['draw', 'away_win']`
+- **WHEN** the user fits a bettor with `betting_markets=['moneyline_draw_regulation', 'moneyline_away_regulation']`
+- **THEN** `betting_markets_` equals `['moneyline_draw_regulation', 'moneyline_away_regulation']`
 - **AND** `feature_names_out_` has two entries
 
 #### Scenario: Markets that are not a list
-- **WHEN** the user fits a bettor with `betting_markets='home_win'`
+- **WHEN** the user fits a bettor with `betting_markets='moneyline_home_regulation'`
 - **THEN** a `TypeError` is raised whose message contains `` Parameter `betting_markets` ``
 
 #### Scenario: An unknown market
@@ -115,22 +115,22 @@ as a float, and `staking_` SHALL hold the strategy, with a number turned into `F
 - **THEN** a `ValueError` is raised whose message names `fraction`
 
 ### Requirement: Complementary events are derived from the markets
-`derive_complementary_events(markets)` SHALL return the groups of mutually exclusive and exhaustive markets. The present
-members of `home_win`, `draw` and `away_win` SHALL form one group when there are at least two. Each `over_{line}` and
-`under_{line}` pair at the same line SHALL form a group. A lone market SHALL form no group. A bettor SHALL store the
-groups of its `Y` markets as `complementary_events_`, unless its class sets `COMPLEMENTARY_EVENTS`.
+A bettor SHALL store as `complementary_events_` the groups `group_markets` returns for its `Y` markets, unless its
+class sets `COMPLEMENTARY_EVENTS`, which then gives the groups as they are.
 
 #### Scenario: Soccer markets
-- **WHEN** the user calls `derive_complementary_events(['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5'])`
-- **THEN** it returns `[['home_win', 'draw', 'away_win'], ['over_2.5', 'under_2.5']]`
+- **WHEN** a bettor is fitted on `moneyline_home_regulation`, `moneyline_draw_regulation`,
+  `moneyline_away_regulation`, `total_over_regulation` and `total_under_regulation`
+- **THEN** `complementary_events_` is the three moneyline markets and the two totals
 
 #### Scenario: A sport without a draw
-- **WHEN** the user calls `derive_complementary_events(['home_win', 'away_win', 'over_220.5', 'under_220.5'])`
-- **THEN** it returns `[['home_win', 'away_win'], ['over_220.5', 'under_220.5']]`
+- **WHEN** a bettor is fitted on `moneyline_home_game`, `moneyline_away_game`, `total_over_game` and
+  `total_under_game`
+- **THEN** `complementary_events_` is the two moneyline markets and the two totals
 
 #### Scenario: A lone market
-- **WHEN** the user calls `derive_complementary_events(['draw'])`
-- **THEN** it returns `[]`
+- **WHEN** a bettor is fitted on `moneyline_draw_regulation` alone
+- **THEN** `complementary_events_` is empty
 
 ### Requirement: Market name helpers
 `derive_market_base(market)` SHALL return the part of a column name before the first `__`.
@@ -138,31 +138,15 @@ groups of its `Y` markets as `complementary_events_`, unless its class sets `COM
 `provider` when given, at the latest moment by status rank and then event time, or `None` when no column matches.
 
 #### Scenario: The base of a target column
-- **WHEN** the user calls `derive_market_base('over_2.5__inplay__60min')`
-- **THEN** it returns `'over_2.5'`
+- **WHEN** the user calls `derive_market_base('total_over_regulation__inplay__60min')`
+- **THEN** it returns `'total_over_regulation'`
 
 #### Scenario: The latest odds column of a provider
-- **GIVEN** the columns `bet365__home_win__preplay__0min`, `bet365__home_win__inplay__90min`,
-  `bet365__home_win__inplay__30min` and `market_average__home_win__inplay__60min`
-- **WHEN** the user calls `find_latest_odds_column(columns, 'home_win', provider='bet365')`
-- **THEN** it returns `'bet365__home_win__inplay__90min'`
-- **AND** `find_latest_odds_column(columns, 'draw')` returns `None`
-
-### Requirement: Predicted probabilities
-`predict_proba(X)` SHALL raise `NotFittedError` before fit. It SHALL check that `X` has the fitted feature names. It
-SHALL return an array of shape `(len(X), number of selected markets)`, and an empty `X` SHALL give zero rows. A
-`_predict_proba` result of another width SHALL raise `TypeError`. For each complementary group whose members are all
-selected, the probabilities SHALL be scaled to sum to one.
-
-#### Scenario: Normalized outcome probabilities
-- **GIVEN** a `ClassifierBettor` fitted with `betting_markets=['home_win', 'draw', 'away_win']`
-- **WHEN** the user calls `predict_proba(X)` on the 380 England matches
-- **THEN** the result has shape `(380, 3)` and each row sums to one
-
-#### Scenario: A line outside the soccer markets is normalized
-- **GIVEN** a `ClassifierBettor` fitted on the markets `over_1.5` and `under_1.5`
-- **WHEN** the user calls `predict_proba(X)`
-- **THEN** each row sums to one
+- **GIVEN** the columns `bet365__moneyline_home_regulation__preplay__0min`, `bet365__moneyline_home_regulation__inplay__90min`,
+  `bet365__moneyline_home_regulation__inplay__30min` and `market_average__moneyline_home_regulation__inplay__60min`
+- **WHEN** the user calls `find_latest_odds_column(columns, 'moneyline_home_regulation', provider='bet365')`
+- **THEN** it returns `'bet365__moneyline_home_regulation__inplay__90min'`
+- **AND** `find_latest_odds_column(columns, 'moneyline_draw_regulation')` returns `None`
 
 ### Requirement: Predicted labels
 `predict(X)` SHALL return a boolean array that is `True` where the predicted probability exceeds `0.5`.
@@ -173,10 +157,10 @@ selected, the probabilities SHALL be scaled to sum to one.
 - **THEN** the result has shape `(380, 3)`
 
 ### Requirement: Value bets
-`bet(X, O)` SHALL raise `NotFittedError` before fit. It SHALL use, per market, the latest odds column. A market SHALL
-be a value bet where its probability times its odds exceeds one. Within a complementary group, a row SHALL keep at most
-the bet with the highest expected return. It SHALL return a boolean array with one row per match and one column per
-selected market, with the columns in the order of `betting_markets_`. Odds lacking a selected market SHALL raise
+`bet(X, O)` SHALL raise `NotFittedError` before fit and use, per market, the latest odds column. A market SHALL be a
+value bet where its odds times its win probability plus its void share exceeds one. Within a complementary group, a
+row keeps at most the bet with the highest expected return. It SHALL return a boolean array of one row per match and
+one column per selected market, in the order of `betting_markets_`. Odds lacking a selected market SHALL raise
 `ValueError`.
 
 #### Scenario: Shape and type
@@ -189,24 +173,36 @@ selected market, with the columns in the order of `betting_markets_`. Odds lacki
 - **THEN** a `NotFittedError` is raised
 
 #### Scenario: Groups ordered against the markets
-- **GIVEN** a bettor whose complementary groups list `over_2.5` and `under_2.5` before `home_win`, `draw` and
-  `away_win`, while `betting_markets_` lists `home_win` first
+- **GIVEN** a bettor whose complementary groups list the regulation totals before the regulation moneyline, while
+  `betting_markets_` lists `moneyline_home_regulation` first
 - **WHEN** the user calls `bet(X, O)`
-- **THEN** the first column is true exactly for the rows where `home_win` is the value bet
+- **THEN** the first column is true exactly for the rows where `moneyline_home_regulation` is the value bet
+
+#### Scenario: A likely push is worth less than a win
+- **GIVEN** a bettor that predicts, for `total_over_regulation` at odds 1.9, a win probability of 0.45 and a void share
+  of 0.2
+- **WHEN** the user calls `bet(X, O)`
+- **THEN** the market is a value bet, since 1.9 times 0.45 plus 0.2 is 1.055
 
 ### Requirement: Classes
-After fit, `classes_` SHALL be a list with one array `[0, 1]` per selected market. Before fit, reading `classes_`
-SHALL raise `AttributeError`.
+After fit, `classes_` SHALL be a list with one array per selected market, holding the settled values its `Y` column
+carries, in ascending order. Before fit, reading `classes_` SHALL raise `AttributeError`.
 
 #### Scenario: Binary classes per market
-- **GIVEN** a fitted `ClassifierBettor`
+- **GIVEN** a `ClassifierBettor` fitted on the regulation moneyline markets
 - **WHEN** the user reads `classes_`
 - **THEN** it has one entry per selected market, each equal to `[0, 1]`
 
+#### Scenario: A line market that can be void
+- **GIVEN** a `ClassifierBettor` fitted on totals whose lines include whole numbers
+- **WHEN** the user reads `classes_`
+- **THEN** the entry of `total_over_regulation` includes `0.5`
+
 ### Requirement: ClassifierBettor
 `ClassifierBettor(classifier, betting_markets=None, init_cash=None, stake=None)` SHALL fit a clone of `classifier` on
-`X` and the selected `Y` columns, store it as `classifier_`, and use its positive-class probabilities. A `classifier`
-that is not a scikit-learn classifier SHALL raise `TypeError` at fit. The odds `O` SHALL be optional at fit.
+`X` and the selected `Y` columns, store it as `classifier_`, and derive from its class probabilities each market's win
+probability and void share by "Void shares". A `classifier` that is not a scikit-learn classifier SHALL raise
+`TypeError` at fit. The odds `O` SHALL be optional at fit.
 
 #### Scenario: A regressor is refused
 - **WHEN** the user calls `ClassifierBettor(DummyRegressor()).fit(X, Y)`
@@ -224,8 +220,9 @@ that is not a scikit-learn classifier SHALL raise `TypeError` at fit. The odds `
 
 ### Requirement: OddsComparisonBettor
 `OddsComparisonBettor(odds_types=None, alpha=0.05, betting_markets=None, init_cash=None, stake=None)` SHALL append `O`
-to `X` and estimate each market's probability as one over the mean of the latest odds of `odds_types`, minus `alpha`,
-clipped at zero, with missing values as zero. It MUST receive `O` at fit, or `ValueError` SHALL be raised with
+to `X` and estimate each market's win probability as one over the mean of the latest odds of `odds_types`, minus
+`alpha`, clipped at zero, with missing values as zero. Its void share SHALL be zero, since the odds alone do not say
+how likely a push is. It MUST receive `O` at fit, or `ValueError` SHALL be raised with
 `Input data do not include any odds columns.`
 
 #### Scenario: Fit without odds
@@ -233,7 +230,8 @@ clipped at zero, with missing values as zero. It MUST receive `O` at fit, or `Va
 - **THEN** a `ValueError` is raised whose message contains `Input data do not include any odds columns.`
 
 #### Scenario: Any number of markets can be backtested
-- **WHEN** the user backtests `OddsComparisonBettor(alpha=0.03, betting_markets=['home_win'])` on the England sample
+- **WHEN** the user backtests `OddsComparisonBettor(alpha=0.03, betting_markets=['moneyline_home_regulation'])` on the
+  England sample
 - **THEN** the results are not empty
 
 ### Requirement: Odds types and alpha of OddsComparisonBettor
@@ -267,16 +265,45 @@ of strings SHALL raise `TypeError`, and an absent provider SHALL raise `ValueErr
 SHALL read it back. A fitted bettor SHALL come back fitted, ready to call `bet` without fitting again.
 
 #### Scenario: A fitted bettor comes back fitted
-- **GIVEN** `OddsComparisonBettor(betting_markets=['home_win', 'draw', 'away_win'])` fitted on the England sample and
+- **GIVEN** `OddsComparisonBettor(betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'])` fitted on the England sample and
   saved with `save_bettor`
 - **WHEN** the user calls `load_bettor(path)`
-- **THEN** its `betting_markets_` is `['home_win', 'draw', 'away_win']`
+- **THEN** its `betting_markets_` is `['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']`
 - **AND** its `bet(X, O)` returns an array of shape `(380, 3)` without fitting again
 
 ### Requirement: Every market falls in a group
 `fit` SHALL raise `ValueError` when a selected market belongs to no complementary group, naming the markets left out.
+A market outside the market model belongs to a group only through `COMPLEMENTARY_EVENTS`.
 
 #### Scenario: A market left out of the groups
-- **GIVEN** a bettor whose `COMPLEMENTARY_EVENTS` is `[['home_win', 'draw', 'away_win']]`
-- **WHEN** the user fits it with `betting_markets=['home_win', 'over_2.5']`
-- **THEN** a `ValueError` is raised whose message names `over_2.5`
+- **GIVEN** a bettor whose `COMPLEMENTARY_EVENTS` is the three regulation moneyline markets
+- **WHEN** the user fits it with `betting_markets=['moneyline_home_regulation', 'total_over_regulation']`
+- **THEN** a `ValueError` is raised whose message names `total_over_regulation`
+
+#### Scenario: A custom market
+- **GIVEN** a bettor whose `COMPLEMENTARY_EVENTS` is `[['btts_yes', 'btts_no']]` and data whose `Y` and `O` carry
+  those two markets
+- **WHEN** the user fits it with `betting_markets=['btts_yes', 'btts_no']`
+- **THEN** the fit succeeds
+
+### Requirement: Predicted win probabilities
+`predict_proba(X)` SHALL raise `NotFittedError` before fit and check that `X` has the fitted feature names. It SHALL
+return each selected market's win probability, a half win counting as half, with the shape `(len(X), number of
+selected markets)`, and an empty `X` gives zero rows. A `_predict_proba` result of another width SHALL raise
+`TypeError`. A moneyline group whose members are all selected SHALL be scaled to sum to one, and a line group SHALL NOT.
+
+#### Scenario: Normalized outcome probabilities
+- **GIVEN** a `ClassifierBettor` fitted with the three regulation moneyline markets
+- **WHEN** the user calls `predict_proba(X)` on the 380 England matches
+- **THEN** the result has shape `(380, 3)` and each row sums to one
+
+### Requirement: Void shares
+`predict_void_share(X)` SHALL raise `NotFittedError` before fit, and SHALL return, per match and selected market, the
+expected share of the stake returned as void, with the shape of `predict_proba`. From the probability `P(v)` of each
+settled value `v`, the win probability SHALL be `P(1) + P(0.75) / 2` and the void share
+`P(0.5) + P(0.75) / 2 + P(0.25) / 2`. A market that cannot be void SHALL have a void share of zero.
+
+#### Scenario: Two-outcome markets
+- **GIVEN** a `ClassifierBettor` fitted on the regulation moneyline markets
+- **WHEN** the user calls `predict_void_share(X)`
+- **THEN** every value is zero

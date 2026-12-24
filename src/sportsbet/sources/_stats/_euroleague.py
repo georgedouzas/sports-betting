@@ -20,6 +20,15 @@ GAMES_URL = f'{URL}/seasons/E{{season}}/games'
 LEAGUE = 'Euroleague'
 
 
+def _read_periods(side: dict[str, Any], prefix: str) -> dict[str, float]:
+    """Return the points of a side in each quarter, and in the extra periods summed, from the API's partials."""
+    partials = side.get('partials') or {}
+    periods = {f'{prefix}_score_{quarter}q': partials.get(f'partials{quarter}') for quarter in range(1, 5)}
+    extra = partials.get('extraPeriods') or {}
+    periods[f'{prefix}_score_ot'] = sum(int(points) for points in extra.values() if points is not None)
+    return {col: np.nan if points is None else float(points) for col, points in periods.items()}
+
+
 def _read_games(content: bytes, year: int) -> pd.DataFrame:
     """Return the games of a season, taking the tip-off from the API's UTC field."""
     games: list[dict[str, Any]] = json.loads(content).get('data', [])
@@ -41,6 +50,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
                 'away_team': away_name,
                 'home_points': int(home.get('score', -1)) if played else -1,
                 'away_points': int(away.get('score', -1)) if played else -1,
+                **(_read_periods(home, 'home') | _read_periods(away, 'away') if played else {}),
             },
         )
     frame = pd.DataFrame(records)
@@ -51,7 +61,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
 
 
 class EuroLeagueStats(BaseStatsSource):
-    """The EuroLeague schedule and final scores from its official API, with home and away markets.
+    """The EuroLeague schedule and final scores from its official API, with the score of each quarter.
 
     Read more in the [user guide][user-guide].
 

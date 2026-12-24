@@ -8,13 +8,17 @@ import pandera.pandas as pa
 import pytest
 
 from sportsbet.sources import (
+    BaseOddsSchema,
     BaseOddsSource,
     BaseSource,
     BaseStatsSource,
+    FootballDataOdds,
     RawItem,
     RawPayload,
     fetch_payloads,
+    optional_col,
     read_csv_content,
+    required_col,
 )
 
 PARAMS = [{'league': 'England', 'division': 1, 'year': 2024}, {'league': 'Spain', 'division': 1, 'year': 2024}]
@@ -299,3 +303,56 @@ def test_base_odds_schema_fails_on_postplay_odds_not_nan(odds, odds_schema):
             odds_wrong.loc[idx, col] = 1.23
     with pytest.raises(pa.errors.SchemaError):
         odds_schema.validate(odds_wrong)
+
+
+def test_base_odds_schema_fails_on_price_not_decimal(odds, odds_schema):
+    """Test a price that is not greater than one is refused, since it is not a decimal price."""
+    odds_wrong = odds.copy()
+    odds_wrong.loc[odds_wrong.index[odds_wrong['event_status'] == 'preplay'][0], 'home_win'] = 0.8
+    with pytest.raises(pa.errors.SchemaError):
+        odds_schema.validate(odds_wrong)
+
+
+def test_base_odds_schema_list_odds_cols_excludes_lines():
+    """Test a line is not a price."""
+
+    class TotalsSchema(BaseOddsSchema):
+        """A schema of regulation totals with their line."""
+
+        provider: str = required_col()
+        total_over_regulation: float = optional_col(['preplay'], False)
+        total_under_regulation: float = optional_col(['preplay'], False)
+        total_line_regulation: float = optional_col(['preplay'], False)
+
+    assert TotalsSchema.list_odds_cols() == ['total_over_regulation', 'total_under_regulation']
+
+
+class AmericanOdds(FootballDataOdds):
+    """Football-data odds declared as American prices."""
+
+    odds_format = 'american'
+
+
+def test_convert_prices_american_becomes_decimal():
+    """Test an American price becomes decimal and its line stays as it is."""
+    snapshots = pd.DataFrame({'provider': ['acme'], 'moneyline_home_game': [-200.0], 'spread_line_game': [-4.5]})
+    converted = AmericanOdds().convert_prices(snapshots)
+    assert converted[['moneyline_home_game', 'spread_line_game']].iloc[0].tolist() == [1.5, -4.5]
+
+
+def test_convert_prices_refuses_unknown_format():
+    """Test an odds format outside the vocabulary is refused by name."""
+
+    class HongKongOdds(FootballDataOdds):
+        """Odds declared in a format the library does not read."""
+
+        odds_format = 'hongkong'
+
+    with pytest.raises(ValueError, match='hongkong'):
+        HongKongOdds().convert_prices(pd.DataFrame({'provider': ['acme'], 'moneyline_home_game': [0.5]}))
+
+
+def test_convert_prices_decimal_unchanged():
+    """Test decimal snapshots are returned as they are."""
+    snapshots = pd.DataFrame({'provider': ['acme'], 'moneyline_home_game': [1.8]})
+    assert FootballDataOdds().convert_prices(snapshots) is snapshots

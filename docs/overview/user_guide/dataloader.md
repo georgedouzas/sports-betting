@@ -72,7 +72,7 @@ labels.
 A dataloader reads its snapshots and works out the layout from them.
 
 * the odds providers, from the `provider` column,
-* the markets, from the odds value columns such as `home_win` and `over_2.5`,
+* the markets, from the odds value columns such as `moneyline_home_regulation` and `total_over_regulation`,
 * the features, from the stats value columns,
 * and for each value column, whether it is fixed within a match, so it keeps a bare name, or time varying, so it is
   expanded per moment, and where it carries values.
@@ -267,11 +267,50 @@ kinds of column, all using a double underscore (`__`) delimiter, with event time
 
 * Fixed features and identity: a bare name, such as `league`, `home_team`, `home_points_avg`.
 * Time varying features: `{col}__{event_status}__{event_time}`, such as `home_goals__inplay__30min`.
-* Odds: `{provider}__{market}__{event_status}__{event_time}`, such as `market_average__home_win__preplay__0min`.
-* Targets in `Y`: `{market}__{target_event_status}__{target_event_time}`, such as `home_win__postplay__0min`.
+* Odds: `{provider}__{market}__{event_status}__{event_time}`, such as `market_average__moneyline_home_regulation__preplay__0min`.
+* Targets in `Y`: `{market}__{target_event_status}__{target_event_time}`, such as `moneyline_home_regulation__postplay__0min`.
 
-For the soccer feeds shipped with the library, the betting markets are `home_win`, `draw`, `away_win`, `over_2.5` and
-`under_2.5`. Other sources can carry different markets, and the dataloader derives them from the odds columns.
+## Markets
+
+A market is named `{kind}_{side}_{period}`, the way bookmakers and bettors speak of it. The odds are decimal.
+
+| Kind | Sides | What wins |
+| --- | --- | --- |
+| `moneyline` | `home`, `draw`, `away` | The side that leads at the end of the period. A sport without a draw has two sides. |
+| `total` | `over`, `under` | The total score of the period against the line in `total_line_{period}`. |
+| `spread` | `home`, `away` | The score difference plus the line in `spread_line_{period}`, given from the home side. |
+
+| Period | What it covers |
+| --- | --- |
+| `regulation` | The match without extra time, the full time of soccer. |
+| `game` | The match with any overtime, the default of basketball. |
+| `1h`, `2h` | The first and second half. |
+| `1q` to `4q` | The four quarters. |
+| `1p` to `3p` | The three periods of hockey. |
+| `ot` | The overtime. |
+
+So `moneyline_home_regulation` is a home win at full time, `total_over_1h` is over the first half line and
+`spread_away_game` is the away side against the spread, overtime included. A whole line can push, and a quarter line
+such as 2.25 settles half at each of its neighbours, so a target holds the settled share of a bet: 1 a win, 0.5 a push
+or 0.75 and 0.25 a half won or half lost bet. The dataloader settles each market from the scores the statistics carry,
+`home_score_{period}` and `away_score_{period}`, and the lines become features, such as
+`total_line_regulation__preplay__0min`. A target the statistics carry under the market's own name, such as
+`btts_yes`, is copied rather than settled. In play, only `regulation` and `game` markets are settled, from the running
+score, and a market of another period is refused.
+
+The market names before this version map to the new ones as follows.
+
+| Before | Now |
+| --- | --- |
+| `home_win` | `moneyline_home_regulation` |
+| `draw` | `moneyline_draw_regulation` |
+| `away_win` | `moneyline_away_regulation` |
+| `over_2.5` | `total_over_regulation`, with `total_line_regulation` 2.5 |
+| `under_2.5` | `total_under_regulation`, with `total_line_regulation` 2.5 |
+| `asian_handicap_home_team` | `spread_home_regulation`, with its line in `spread_line_regulation` |
+| `asian_handicap_away_team` | `spread_away_regulation` |
+| basketball `home_win`, `away_win` | `moneyline_home_game`, `moneyline_away_game` |
+| `home_points`, `away_points` | `home_score`, `away_score` |
 
 ## Training data
 
@@ -310,7 +349,7 @@ At `0.0` every column is kept.
 
 ```python
 X_train, *_ = dataloader.extract_train_data(drop_na_thres=0.0, odds_type='market_average')
-assert len(X_train.columns) == 7
+assert len(X_train.columns) == 8
 ```
 
 At `1.0` the dataloader drops any column with a missing value. The two points averages are empty for a team's first
@@ -318,7 +357,7 @@ match of the season, so the dataloader drops them, leaving 5.
 
 ```python
 X_train, *_ = dataloader.extract_train_data(drop_na_thres=1.0, odds_type='market_average')
-assert len(X_train.columns) == 5
+assert len(X_train.columns) == 6
 ```
 
 ### The `odds_type` parameter
@@ -341,7 +380,7 @@ A named odds type gives the matching per provider odds columns.
 ```python
 X_train, _, O_train = dataloader.extract_train_data(drop_na_thres=0.0, odds_type='market_average')
 assert all(col.startswith('market_average__') for col in O_train.columns)
-assert 'market_average__home_win__preplay__0min' in O_train.columns.tolist()
+assert 'market_average__moneyline_home_regulation__preplay__0min' in O_train.columns.tolist()
 ```
 
 ### The target moment
@@ -351,11 +390,11 @@ By default `extract_train_data` predicts the final `postplay` outcome, so every 
 ```python
 X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
 assert Y_train.columns.tolist() == [
-    'home_win__postplay__0min',
-    'draw__postplay__0min',
-    'away_win__postplay__0min',
-    'over_2.5__postplay__0min',
-    'under_2.5__postplay__0min'
+    'moneyline_home_regulation__postplay__0min',
+    'moneyline_draw_regulation__postplay__0min',
+    'moneyline_away_regulation__postplay__0min',
+    'total_over_regulation__postplay__0min',
+    'total_under_regulation__postplay__0min'
 ]
 ```
 
@@ -380,7 +419,7 @@ X_inplay, Y_inplay, O_inplay = inplay_loader.extract_train_data(
 )
 ```
 
-Here `Y_inplay` holds the outcome at 60 minutes, `home_win__inplay__60min` and the rest. `X_inplay` holds the snapshots
+Here `Y_inplay` holds the outcome at 60 minutes, `moneyline_home_regulation__inplay__60min` and the rest. `X_inplay` holds the snapshots
 before it.
 
 ### The input horizon
@@ -490,10 +529,11 @@ a whole season per request.
 
 Three things differ from soccer, each read from the data.
 
-* The outcome is two way, `home_win` and `away_win`, since a tie goes to overtime. The bettor derives the mutually
-  exclusive markets from the columns, so soccer keeps three outcomes and basketball two.
-* There is no totals market. A totals line moves from game to game, unlike soccer's fixed 2.5, so the shipped basketball
-  sources leave it out.
+* The moneyline is two way, `moneyline_home_game` and `moneyline_away_game`, overtime included, since a tie goes to
+  overtime. The bettor derives the mutually exclusive markets from the columns, so soccer keeps three sides and
+  basketball two.
+* The statistics carry the score of each quarter and of the overtime, so quarter markets can be settled. The totals
+  line moves from game to game, and an odds source carries it per game in `total_line_game`.
 * Basketball odds are yours to buy, so `odds` carries a value here. Soccer is the exception, with football-data giving
   both statistics and odds free.
 
@@ -577,7 +617,7 @@ X_fix, Y_fix, O_fix = dataloader.extract_fixtures_data()
 
 `X_train` is a [pandas DataFrame] of what is known before the target moment: the match identity and the feature
 snapshots that precede the target. For the sample's pre match odds and default target, that is the identity columns and
-the two points averages.
+the two points averages, with the totals line the odds quote.
 
 ```python
 assert X_train.columns.tolist() == [
@@ -587,7 +627,8 @@ assert X_train.columns.tolist() == [
     'home_team',
     'away_team',
     'away_points_avg',
-    'home_points_avg'
+    'home_points_avg',
+    'total_line_regulation__preplay__0min'
 ]
 ```
 
@@ -602,20 +643,20 @@ assert X_train.index.is_monotonic_increasing
 
 ### Y_train
 
-`Y_train` holds the target outcomes as booleans. Column names follow
+`Y_train` holds the settled share of each market, 1 a win and 0 a loss, with a push in between. Column names follow
 `f'{market}__{target_event_status}__{target_event_time}'`.
 
 ```python
 assert Y_train.columns.tolist() == [
-    'home_win__postplay__0min',
-    'draw__postplay__0min',
-    'away_win__postplay__0min',
-    'over_2.5__postplay__0min',
-    'under_2.5__postplay__0min'
+    'moneyline_home_regulation__postplay__0min',
+    'moneyline_draw_regulation__postplay__0min',
+    'moneyline_away_regulation__postplay__0min',
+    'total_over_regulation__postplay__0min',
+    'total_under_regulation__postplay__0min'
 ]
 ```
 
-* `market`: a betting market such as `home_win`, `over_2.5` or `draw`.
+* `market`: a betting market such as `moneyline_home_regulation`, `total_over_regulation` or `moneyline_draw_regulation`.
 * `target_event_status`: `'postplay'` or `'inplay'`.
 * `target_event_time`: whole minutes, `0min` at `postplay`.
 
@@ -627,11 +668,11 @@ assert Y_train.columns.tolist() == [
 
 ```python
 assert O_train.columns.tolist() == [
-    'market_average__away_win__preplay__0min',
-    'market_average__draw__preplay__0min',
-    'market_average__home_win__preplay__0min',
-    'market_average__over_2.5__preplay__0min',
-    'market_average__under_2.5__preplay__0min'
+    'market_average__moneyline_away_regulation__preplay__0min',
+    'market_average__moneyline_draw_regulation__preplay__0min',
+    'market_average__moneyline_home_regulation__preplay__0min',
+    'market_average__total_over_regulation__preplay__0min',
+    'market_average__total_under_regulation__preplay__0min'
 ]
 ```
 

@@ -43,10 +43,10 @@ stats = pd.DataFrame(
 )
 odds = pd.DataFrame(
     [
-        match('Manchester United', 'Arsenal', provider='acme', home_win=1.8),
-        match('Spurs', 'Everton', provider='acme', home_win=2.1),
-        match('Newcastle Utd', 'Wolves', provider='acme', home_win=1.9),
-        match('Brighton', 'Chelsea', provider='acme', home_win=2.4),
+        match('Manchester United', 'Arsenal', provider='acme', moneyline_home_regulation=1.8),
+        match('Spurs', 'Everton', provider='acme', moneyline_home_regulation=2.1),
+        match('Newcastle Utd', 'Wolves', provider='acme', moneyline_home_regulation=1.9),
+        match('Brighton', 'Chelsea', provider='acme', moneyline_home_regulation=2.4),
     ],
 )
 
@@ -78,7 +78,7 @@ sorted(paired['home_team'])
 # %%
 # The odds take the identity of the statistics, so the result writes `Manchester United` as `Man United`:
 
-paired[['home_team', 'away_team', 'home_win']]
+paired[['home_team', 'away_team', 'moneyline_home_regulation']]
 
 # %%
 # A picture of it

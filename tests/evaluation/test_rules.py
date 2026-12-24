@@ -3,6 +3,7 @@
 import re
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from sportsbet.evaluation import OddsComparisonBettor
@@ -75,3 +76,9 @@ def test_odds_comparison_bettor_bet_boolean_grid():
     B = bettor.bet(X_fix, O_fix)
     assert B.shape == (len(X_fix), bettor.betting_markets_.size)
     assert B.dtype == bool
+
+
+def test_odds_comparison_bettor_void_share_zero():
+    """Test the odds alone do not say how likely a push is, so the void share is zero."""
+    bettor = OddsComparisonBettor().fit(X_train, Y_train, O_train)
+    assert not bettor.predict_void_share(pd.concat([X_train, O_train], axis=1)).any()

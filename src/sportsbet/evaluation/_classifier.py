@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, MetaEstimatorMixin, clone, is_classifier
 
-from ..core import Data
+from ..core import Data, split_settled_values
 from ._base import BaseBettor, BaseStaking
 
 
@@ -70,6 +70,7 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
     """
 
     _required_parameters: ClassVar = ['classifier']
+    QUARTERS: ClassVar[int] = 4
 
     def __init__(
         self: Self,
@@ -90,19 +91,28 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
         return self
 
     def _fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame) -> Self:
-        """Fit the cloned classifier to the data and the targets."""
+        """Fit the cloned classifier to the data and the settled values, encoded as whole quarters."""
         self._check_classifier()
-        self.classifier_.fit(X, Y)
+        self.classifier_.fit(X, (Y * self.QUARTERS).round().astype(int))
         return self
 
-    def _predict_proba(self: Self, X: pd.DataFrame) -> Data:
-        """Return the positive-class probabilities of the fitted classifier."""
+    def _predict_shares(self: Self, X: pd.DataFrame) -> tuple[Data, Data]:
+        """Return the win probability and the void share of each market, from the class probabilities."""
         proba = self.classifier_.predict_proba(X)
-        if isinstance(proba, list):
-            proba = np.concatenate(
-                [prob[:, -1].reshape(-1, 1) for prob in proba],
-                axis=1,
-            )
-        elif len(self.classes_) == 1:
-            proba = proba[:, -1]
-        return proba
+        probas = proba if isinstance(proba, list) else [proba]
+        classes = self.classifier_.classes_
+        classes = classes if isinstance(classes, list) else [classes]
+        wins, voids = [], []
+        for market_proba, market_classes in zip(probas, classes, strict=True):
+            won, void, _ = split_settled_values(np.asarray(market_classes, dtype=float) / self.QUARTERS)
+            wins.append(market_proba @ won)
+            voids.append(market_proba @ void)
+        return np.column_stack(wins), np.column_stack(voids)
+
+    def _predict_proba(self: Self, X: pd.DataFrame) -> Data:
+        """Return the win probability of each market, a half win counting as half."""
+        return self._predict_shares(X)[0]
+
+    def _predict_void_share(self: Self, X: pd.DataFrame) -> Data:
+        """Return the void share of each market, the probability of a push plus half that of a half settlement."""
+        return self._predict_shares(X)[1]

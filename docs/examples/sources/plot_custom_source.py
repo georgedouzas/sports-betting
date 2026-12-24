@@ -14,10 +14,9 @@ import io
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from sportsbet.sources import BaseOddsSource, BaseStatsSource, RawItem, RawPayload, derive_market_outcomes
+from sportsbet.sources import BaseOddsSource, BaseStatsSource, RawItem, RawPayload
 
 IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
-MARKETS = ['home_win', 'draw', 'away_win']
 
 # %%
 # A source describes a feed
@@ -53,9 +52,16 @@ class MyStats(BaseStatsSource):
         games = pd.read_csv(io.BytesIO(payloads[0].content))
         games['date'] = pd.to_datetime(games['date'], utc=True)  # the kick-off, in UTC
         preplay = games[IDENTITY].assign(event_status='preplay', event_time=0, home_form=games['home_form'])
-        postplay = games[IDENTITY].assign(event_status='postplay', event_time=0)
-        outcomes = derive_market_outcomes(games['home_goals'], games['away_goals'], MARKETS)
-        return pd.concat([preplay, pd.concat([postplay, outcomes], axis=1)], ignore_index=True)
+        home, away = games['home_goals'], games['away_goals']
+        postplay = games[IDENTITY].assign(
+            event_status='postplay',
+            event_time=0,
+            home_score=home,
+            away_score=away,
+            home_score_regulation=home,
+            away_score_regulation=away,
+        )
+        return pd.concat([preplay, postplay], ignore_index=True)
 
 
 # %%
@@ -66,7 +72,8 @@ source.list_required_items([{'year': 2025}])[0]
 
 # %%
 # The source turns the returned bytes into snapshots. Here we hand it a payload directly. The dataloader would hand it
-# the same payload.
+# the same payload. The statistics carry the score, and no market: the dataloader settles each market the odds price
+# from the score of its period, here the regulation time.
 
 csv = b'date,league,division,year,home_team,away_team,home_form,home_goals,away_goals\n'
 csv += b'2025-08-16,Ruritania,1,2025,A,B,0.5,2,1\n'
@@ -77,8 +84,10 @@ snapshots
 # The odds are a source too
 # -------------------------
 #
-# The markets are its columns. The bookmaker is its `provider` column, so nothing has to be registered anywhere. Drop
-# `draw` and you have a sport with no draw. The bettor works out the two-way market on its own.
+# The markets are its columns, named `{kind}_{side}_{period}` in decimal prices. A line market carries its line in a
+# column of its own, such as `total_line_regulation`. The bookmaker is its `provider` column, so nothing has to be
+# registered anywhere. Drop `moneyline_draw_regulation` and you have a sport with no draw. The bettor works out the
+# two-way market on its own. A feed in American or fractional prices sets `odds_format` and is converted on extraction.
 
 
 class MyOdds(BaseOddsSource):
@@ -106,7 +115,10 @@ class MyOdds(BaseOddsSource):
 
 
 # %%
-csv = b'date,league,division,year,home_team,away_team,provider,home_win,draw,away_win\n'
+csv = (
+    b'date,league,division,year,home_team,away_team,provider,'
+    b'moneyline_home_regulation,moneyline_draw_regulation,moneyline_away_regulation\n'
+)
 csv += b'2025-08-16,Ruritania,1,2025,A,B,acme,1.8,3.4,4.2\n'
 odds_source = MyOdds()
 odds_source.to_snapshots([RawPayload(item=odds_source.list_required_items([{'year': 2025}])[0], content=csv)])

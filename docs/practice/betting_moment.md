@@ -105,7 +105,6 @@ half time.
 ```python
 import pandas as pd
 from sportsbet.dataloaders import BaseDataLoader
-from sportsbet.sources import derive_market_outcomes
 
 MATCHES = [('2024-08-16', 'Arsenal', 'Chelsea', 2, 0), ('2024-08-23', 'Everton', 'Spurs', 1, 2)]
 
@@ -117,18 +116,17 @@ class LiveDataLoader(BaseDataLoader):
         stats, odds = [], []
         for date, home, away, home_goals, away_goals in MATCHES:
             identity = dict(date=date, league='England', division=1, year=2025, home_team=home, away_team=away)
-            outcomes = derive_market_outcomes(
-                pd.Series([home_goals]), pd.Series([away_goals]), ['home_win', 'draw', 'away_win'],
-            ).iloc[0]
             stats += [
                 dict(**identity, event_status='preplay', event_time=pd.Timedelta('0min'), home_points_avg=2.1),
                 dict(**identity, event_status='inplay', event_time=pd.Timedelta('45min'), home_goals=1),
-                dict(**identity, event_status='postplay', event_time=pd.Timedelta('0min'),
-                     home_goals=home_goals, **outcomes),
+                dict(**identity, event_status='postplay', event_time=pd.Timedelta('0min'), home_goals=home_goals,
+                     home_score=home_goals, away_score=away_goals,
+                     home_score_regulation=home_goals, away_score_regulation=away_goals),
             ]
             for status, minutes, price in (('preplay', '0min', 1.7), ('inplay', '45min', 2.4)):
                 odds.append(dict(**identity, event_status=status, event_time=pd.Timedelta(minutes),
-                                 provider='live', home_win=price, draw=3.6, away_win=4.8))
+                                 provider='live', moneyline_home_regulation=price, moneyline_draw_regulation=3.6,
+                                 moneyline_away_regulation=4.8))
         return pd.DataFrame(stats), pd.DataFrame(odds)
 
 

@@ -80,10 +80,10 @@ _ = bettor.bet(X_fix, Odds_fix)
 # where the model disagrees with the market in your favour. Those points are the bets. The backtest above tells you
 # whether they were wisdom or noise.
 
-home_win_col = next(col for col in O_train.columns if '__home_win__' in col)
+moneyline_home_regulation_col = next(col for col in O_train.columns if '__moneyline_home_regulation__' in col)
 markets = bettor.betting_markets_.tolist()
-model_prob = bettor.predict_proba(X_train)[:, markets.index('home_win')]
-implied_prob = 1 / O_train[home_win_col].to_numpy()
+model_prob = bettor.predict_proba(X_train)[:, markets.index('moneyline_home_regulation')]
+implied_prob = 1 / O_train[moneyline_home_regulation_col].to_numpy()
 
 fig, ax = plt.subplots()
 ax.scatter(implied_prob, model_prob, s=10, alpha=0.4)

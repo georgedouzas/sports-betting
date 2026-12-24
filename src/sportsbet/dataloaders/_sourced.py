@@ -114,7 +114,7 @@ class DataLoader(BaseDataLoader):
         if odds_source is None:
             return stats, self._build_empty_odds()
         odds = self._normalize_snapshot_dtypes(
-            odds_source.to_snapshots(fetch_payloads(odds_items, odds_source.request_url)),
+            odds_source.convert_prices(odds_source.to_snapshots(fetch_payloads(odds_items, odds_source.request_url))),
         )
         if stats_source.name != odds_source.name and not odds.empty:
             odds = resolve_odds(stats, odds, self.aliases)

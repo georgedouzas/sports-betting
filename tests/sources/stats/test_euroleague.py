@@ -9,17 +9,27 @@ from pathlib import Path
 
 import pandas as pd
 
+from sportsbet.core import is_market
 from sportsbet.sources import RawPayload
 
 
-def _game(code, utc, home, away, home_points, away_points, *, played):
-    """Build a game the way the API returns one."""
+def _game(code, utc, home, away, home_points, away_points, *, played, partials=None):
+    """Build a game the way the API returns one, its quarters split evenly unless they are given."""
+    home_partials, away_partials = partials or ([home_points / 4] * 4, [away_points / 4] * 4)
     return {
         'gameCode': code,
         'utcDate': utc,
         'played': played,
-        'local': {'club': {'name': home}, 'score': home_points},
-        'road': {'club': {'name': away}, 'score': away_points},
+        'local': {'club': {'name': home}, 'score': home_points, 'partials': _partials(home_partials)},
+        'road': {'club': {'name': away}, 'score': away_points, 'partials': _partials(away_partials)},
+    }
+
+
+def _partials(points, extra=None):
+    """Build the partials of a side the way the API returns them."""
+    return {
+        **{f'partials{quarter}': value for quarter, value in enumerate(points, start=1)},
+        'extraPeriods': extra or {},
     }
 
 
@@ -27,11 +37,21 @@ SNAPSHOTS = 7
 HOME_POINTS = 77
 AWAY_POINTS = 87
 FORM_POINTS = 87
+OVERTIME_POINTS = 18
 SEASONS = json.dumps({'data': [{'code': 'E2024', 'year': 2024}, {'code': 'E2023', 'year': 2023}]}).encode()
 GAMES = json.dumps(
     {
         'data': [
-            _game(1, '2024-10-03T16:45:00Z', 'Alba Berlin', 'Panathinaikos Athens', 77, 87, played=True),
+            _game(
+                1,
+                '2024-10-03T16:45:00Z',
+                'Alba Berlin',
+                'Panathinaikos Athens',
+                77,
+                87,
+                played=True,
+                partials=([20, 21, 22, 14], [25, 20, 22, 20]),
+            ),
             _game(2, '2024-10-03T16:30:00Z', 'Anadolu Efes Istanbul', 'Zalgiris Kaunas', 90, 80, played=True),
             _game(3, '2024-10-10T18:00:00Z', 'Panathinaikos Athens', 'Anadolu Efes Istanbul', 95, 85, played=True),
             _game(4, '2024-12-26T18:00:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 0, 0, played=False),
@@ -40,10 +60,10 @@ GAMES = json.dumps(
 ).encode()
 
 
-def _payloads(euroleague):
+def _payloads(euroleague, content=GAMES):
     """Build the payload of a season the source declared."""
     item = euroleague.list_required_items([{'league': 'Euroleague', 'division': 1, 'year': 2025}])[0]
-    return [RawPayload(item=item, content=GAMES)]
+    return [RawPayload(item=item, content=content)]
 
 
 def test_read_catalogue_from_api(euroleague):
@@ -80,8 +100,19 @@ def test_to_snapshots_played_game_carries_result(euroleague):
     """Test a played game becomes a post-play snapshot with its final score."""
     snapshots = euroleague.to_snapshots(_payloads(euroleague))
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
-    assert postplay.loc['Alba Berlin', 'home_points'] == HOME_POINTS
-    assert postplay.loc['Alba Berlin', 'away_points'] == AWAY_POINTS
+    assert postplay.loc['Alba Berlin', 'home_score'] == HOME_POINTS
+    assert postplay.loc['Alba Berlin', 'away_score'] == AWAY_POINTS
+    assert postplay.loc['Alba Berlin', ['home_score_4q', 'home_score_ot']].tolist() == [14, 0]
+
+
+def test_to_snapshots_sums_extra_periods(euroleague):
+    """Test the extra periods are summed as overtime."""
+    game = _game(1, '2024-10-03T16:45:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 98, 96, played=True)
+    game['local']['partials'] = _partials([20, 20, 20, 20], {'1': 8, '2': 10})
+    game['road']['partials'] = _partials([20, 20, 20, 20], {'1': 8, '2': 8})
+    snapshots = euroleague.to_snapshots(_payloads(euroleague, json.dumps({'data': [game]}).encode()))
+    postplay = snapshots.query('event_status == "postplay"')
+    assert postplay[['home_score_ot', 'away_score_ot']].iloc[0].tolist() == [OVERTIME_POINTS, 16]
 
 
 def test_to_snapshots_unplayed_game_only_preplay(euroleague):
@@ -92,20 +123,9 @@ def test_to_snapshots_unplayed_game_only_preplay(euroleague):
     assert set(unplayed['event_status']) == {'preplay'}
 
 
-def test_to_snapshots_two_way_outcome(euroleague):
-    """Test basketball has no draw, since a tie goes to overtime, so the outcome is two-way."""
-    snapshots = euroleague.to_snapshots(_payloads(euroleague))
-    assert 'draw' not in snapshots.columns
-    postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
-    assert postplay.loc['Alba Berlin', 'home_win'] == 0
-    assert postplay.loc['Alba Berlin', 'away_win'] == 1
-    assert postplay.loc['Anadolu Efes Istanbul', 'home_win'] == 1
-
-
-def test_to_snapshots_no_totals_market(euroleague):
-    """Test basketball has no totals line, so it has no totals market."""
-    snapshots = euroleague.to_snapshots(_payloads(euroleague))
-    assert not [col for col in snapshots.columns if col.startswith(('over_', 'under_'))]
+def test_to_snapshots_carries_no_market_column(euroleague):
+    """Test the statistics carry scores and no market, which the dataloader settles."""
+    assert not [col for col in euroleague.to_snapshots(_payloads(euroleague)).columns if is_market(col)]
 
 
 def test_to_snapshots_form_excludes_own_game(euroleague):
@@ -132,7 +152,8 @@ def test_to_snapshots_recorded_season_offline(euroleague):
     assert snapshots['event_status'].value_counts().to_dict() == {'preplay': SAMPLE_GAMES, 'postplay': SAMPLE_GAMES}
     assert len(set(snapshots['home_team']) | set(snapshots['away_team'])) == SAMPLE_TEAMS
     postplay = snapshots[snapshots['event_status'] == 'postplay']
-    assert 'draw' not in snapshots.columns
-    assert (postplay['home_win'] + postplay['away_win'] == 1).all()
+    quarters = [f'home_score_{quarter}q' for quarter in range(1, 5)]
+    assert (postplay[quarters].sum(axis=1) + postplay['home_score_ot'] == postplay['home_score']).all()
     final = postplay.sort_values('date').iloc[-1]
-    assert (final['home_team'], final['away_team'], final['home_win']) == ('Olympiacos Piraeus', 'Real Madrid', 1)
+    assert (final['home_team'], final['away_team']) == ('Olympiacos Piraeus', 'Real Madrid')
+    assert final['home_score'] > final['away_score']

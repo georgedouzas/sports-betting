@@ -2,7 +2,7 @@
 A bettor of your own
 ====================
 
-This example shows BaseBettor and derive_complementary_events.
+This example shows BaseBettor and its complementary events.
 """
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
@@ -12,8 +12,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.model_selection import TimeSeriesSplit
 
+from sportsbet.core import group_markets
 from sportsbet.dataloaders import DataLoader
-from sportsbet.evaluation import BaseBettor, backtest, derive_complementary_events
+from sportsbet.evaluation import BaseBettor, backtest
 from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 
 # %%
@@ -53,7 +54,9 @@ X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_aver
 # Betting with it
 # ---------------
 
-bettor = BaseRateBettor(betting_markets=['home_win', 'draw', 'away_win'])
+bettor = BaseRateBettor(
+    betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+)
 _ = bettor.fit(X_train, Y_train, O_train)
 bettor.predict_proba(X_train)
 
@@ -64,14 +67,15 @@ backtest(bettor, X_train, Y_train, O_train, cv=TimeSeriesSplit(3))
 # Which markets are mutually exclusive
 # ------------------------------------
 #
-# The probabilities of a group of complementary markets must sum to one. The groups come from the data, not from a list
-# somebody wrote down. A sport that cannot be drawn has two outcomes instead of three, and nothing had to be told which
-# sport this is.
+# The markets of one kind and period are complementary, and the bettor scales the win probabilities of a moneyline group
+# to sum to one. The groups come from the market names, not from a list somebody wrote down. A sport that cannot be
+# drawn has two moneyline sides instead of three, and nothing had to be told which sport this is. A totals line can
+# push, so its two sides are grouped but not scaled.
 
-derive_complementary_events(['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5'])
+bettor.complementary_events_
 
 # %%
-derive_complementary_events(['home_win', 'away_win'])
+group_markets(['moneyline_home_game', 'moneyline_away_game', 'total_over_game', 'total_under_game'])
 
 # %%
 # A picture of it

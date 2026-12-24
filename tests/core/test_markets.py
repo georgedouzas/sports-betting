@@ -1,0 +1,222 @@
+"""Tests for the market model."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from sportsbet.core import (
+    Market,
+    compute_unit_returns,
+    convert_odds,
+    group_markets,
+    is_line,
+    is_market,
+    parse_market,
+    settle_markets,
+    split_settled_values,
+)
+
+BASKETBALL_QUARTERS = {
+    'home_score_1q': [20],
+    'home_score_2q': [21],
+    'home_score_3q': [22],
+    'home_score_4q': [31],
+    'away_score_1q': [25],
+    'away_score_2q': [19],
+    'away_score_3q': [20],
+    'away_score_4q': [24],
+}
+
+
+def regulation(home, away):
+    """Build the regulation scores of soccer matches."""
+    return pd.DataFrame({'home_score_regulation': home, 'away_score_regulation': away})
+
+
+def test_parse_market_soccer_moneyline():
+    """Test a soccer moneyline reads as its kind, side and period."""
+    assert parse_market('moneyline_draw_regulation') == Market('moneyline', 'draw', 'regulation')
+
+
+def test_parse_market_names_side_kind_lacks():
+    """Test a side the kind does not have is refused by name."""
+    with pytest.raises(ValueError, match='`home`'):
+        parse_market('total_home_game')
+
+
+@pytest.mark.parametrize('name', ['moneyline_home', 'win_home_game', 'moneyline_home_5q'])
+def test_parse_market_refuses_name_outside_vocabulary(name):
+    """Test a name of the wrong length, kind or period is refused."""
+    with pytest.raises(ValueError, match=name):
+        parse_market(name)
+
+
+def test_is_market_false_outside_grammar():
+    """Test a name outside the grammar is not a market."""
+    assert not is_market('both_teams_to_score')
+    assert is_market('spread_away_1q')
+
+
+def test_is_line_only_line_columns():
+    """Test a line of a line market is a line, and a price or a moneyline line is not."""
+    assert is_line('spread_line_1h')
+    assert not is_line('total_over_regulation')
+    assert not is_line('moneyline_line_game')
+
+
+def test_settle_markets_overtime_counts_in_game_only():
+    """Test overtime decides the game and not the regulation time."""
+    scores = pd.DataFrame(
+        {
+            'home_score_regulation': [80],
+            'away_score_regulation': [80],
+            'home_score_ot': [10],
+            'away_score_ot': [5],
+        },
+    )
+    settled = settle_markets(scores, None, ['moneyline_home_game', 'moneyline_draw_regulation'])
+    assert settled.iloc[0].tolist() == [1.0, 1.0]
+
+
+def test_settle_markets_game_without_overtime_is_regulation():
+    """Test a game without an overtime column settles on the regulation time."""
+    settled = settle_markets(regulation([90], [85]), None, ['moneyline_home_game'])
+    assert settled.iloc[0, 0] == 1.0
+
+
+def test_settle_markets_first_half_from_quarters():
+    """Test the first half adds the first two quarters."""
+    scores = pd.DataFrame(BASKETBALL_QUARTERS)
+    lines = pd.DataFrame({'total_line_1h': [85.5]})
+    settled = settle_markets(scores, lines, ['total_over_1h', 'moneyline_home_regulation', 'moneyline_home_2h'])
+    assert settled.iloc[0].tolist() == [0.0, 1.0, 1.0]
+
+
+def test_settle_markets_second_half_from_regulation_and_first_half():
+    """Test the second half of soccer is the regulation score less the first half."""
+    scores = regulation([2], [2]).assign(home_score_1h=[0], away_score_1h=[2])
+    settled = settle_markets(scores, None, ['moneyline_home_2h'])
+    assert settled.iloc[0, 0] == 1.0
+
+
+def test_settle_markets_regulation_from_periods():
+    """Test hockey regulation adds its three periods."""
+    scores = pd.DataFrame({f'{side}_score_{period}p': [1] for side in ('home', 'away') for period in (1, 2, 3)})
+    assert settle_markets(scores, None, ['moneyline_draw_regulation']).iloc[0, 0] == 1.0
+
+
+def test_settle_markets_refuses_period_nobody_supplies():
+    """Test a period that can be neither read nor derived is refused by market and period."""
+    scores = regulation([1], [0]).assign(home_score_1h=[1], away_score_1h=[0])
+    with pytest.raises(ValueError, match=r'total_over_1q.*`1q`'):
+        settle_markets(scores, None, ['total_over_1q'])
+
+
+def test_settle_markets_three_way_moneyline():
+    """Test exactly one side of a moneyline wins."""
+    markets = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
+    settled = settle_markets(regulation([2, 1, 0], [1, 1, 3]), None, markets)
+    assert settled.to_numpy().tolist() == [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+
+
+def test_settle_markets_basketball_total_with_own_line():
+    """Test a total compares the sum of the scores with the line of its match."""
+    scores = pd.DataFrame({'home_score_game': [112], 'away_score_game': [109]})
+    lines = pd.DataFrame({'total_line_game': [220.5]})
+    assert settle_markets(scores, lines, ['total_over_game', 'total_under_game']).iloc[0].tolist() == [1.0, 0.0]
+
+
+def test_settle_markets_favourite_covers():
+    """Test a spread adds the home line to the home score."""
+    scores = pd.DataFrame({'home_score_game': [110], 'away_score_game': [104]})
+    lines = pd.DataFrame({'spread_line_game': [-4.5]})
+    assert settle_markets(scores, lines, ['spread_home_game', 'spread_away_game']).iloc[0].tolist() == [1.0, 0.0]
+
+
+def test_settle_markets_push_on_whole_line():
+    """Test a result level with a whole line is void on both sides."""
+    lines = pd.DataFrame({'total_line_regulation': [3.0]})
+    settled = settle_markets(regulation([2], [1]), lines, ['total_over_regulation', 'total_under_regulation'])
+    assert settled.iloc[0].tolist() == [0.5, 0.5]
+
+
+def test_settle_markets_quarter_spread():
+    """Test a quarter line settles as two half stakes."""
+    lines = pd.DataFrame({'spread_line_regulation': [-0.25]})
+    settled = settle_markets(regulation([1], [1]), lines, ['spread_home_regulation', 'spread_away_regulation'])
+    assert settled.iloc[0].tolist() == [0.25, 0.75]
+
+
+def test_settle_markets_every_settlement_has_value():
+    """Test lost, half lost, void, half won and won settle as 0, 0.25, 0.5, 0.75 and 1."""
+    lines = pd.DataFrame({'total_line_regulation': [3.5, 3.25, 3.0, 2.75, 2.5]})
+    settled = settle_markets(regulation([2] * 5, [1] * 5), lines, ['total_over_regulation'])
+    assert settled['total_over_regulation'].tolist() == [0.0, 0.25, 0.5, 0.75, 1.0]
+
+
+def test_settle_markets_missing_without_line_or_score():
+    """Test a match without a line, or without a score, has no settled value."""
+    lines = pd.DataFrame({'total_line_regulation': [np.nan, 2.5]})
+    settled = settle_markets(regulation([1, np.nan], [0, 0]), lines, ['total_over_regulation', 'moneyline_home_game'])
+    assert settled.isna().to_numpy().tolist() == [[True, False], [True, True]]
+    assert settle_markets(regulation([1], [0]), None, ['spread_home_regulation']).isna().all().all()
+
+
+def test_split_settled_values_shares_sum_to_one():
+    """Test a half win is half won and half void."""
+    won, void, lost = split_settled_values([0.0, 0.25, 0.5, 0.75, 1.0])
+    assert won.tolist() == [0.0, 0.0, 0.0, 0.5, 1.0]
+    assert void.tolist() == [0.0, 0.5, 1.0, 0.5, 0.0]
+    assert lost.tolist() == [1.0, 0.5, 0.0, 0.0, 0.0]
+
+
+def test_compute_unit_returns_every_settlement():
+    """Test the unit return of each settlement at decimal odds of two."""
+    returns = compute_unit_returns([1.0, 0.75, 0.5, 0.25, 0.0], [2.0] * 5)
+    assert returns.tolist() == [1.0, 0.5, 0.0, -0.5, -1.0]
+
+
+def test_compute_unit_returns_binary_is_value_times_odds_minus_one():
+    """Test the unit return of a bet that cannot void is its value times its odds minus one."""
+    values, odds = np.array([0.0, 1.0, 1.0]), np.array([1.5, 2.2, 3.1])
+    np.testing.assert_allclose(compute_unit_returns(values, odds), values * odds - 1)
+
+
+def test_group_markets_soccer_markets():
+    """Test the moneyline and the regulation totals form groups and a lone half total does not."""
+    markets = [
+        'moneyline_home_regulation',
+        'moneyline_draw_regulation',
+        'moneyline_away_regulation',
+        'total_over_regulation',
+        'total_under_regulation',
+        'total_over_1h',
+    ]
+    assert group_markets(markets) == [markets[:3], markets[3:5]]
+
+
+def test_group_markets_orders_sides_and_skips_other_names():
+    """Test the sides are ordered and a name outside the grammar is left out."""
+    markets = ['moneyline_away_game', 'btts_yes', 'moneyline_home_game']
+    assert group_markets(markets) == [['moneyline_home_game', 'moneyline_away_game']]
+
+
+def test_convert_odds_american_prices():
+    """Test a positive and a negative American price convert to decimal."""
+    assert convert_odds([150, -200], 'american').tolist() == [2.5, 1.5]
+
+
+def test_convert_odds_fractional_prices():
+    """Test a fractional price converts to one plus itself."""
+    assert convert_odds([2.5], 'fractional').tolist() == [3.5]
+
+
+def test_convert_odds_decimal_unchanged():
+    """Test decimal prices are returned as they are."""
+    assert convert_odds([1.8, np.nan], 'decimal')[0] == pytest.approx(1.8)
+
+
+def test_convert_odds_refuses_unknown_format():
+    """Test an unknown format is refused with the formats it accepts."""
+    with pytest.raises(ValueError, match='decimal'):
+        convert_odds([2.0], 'hongkong')

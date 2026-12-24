@@ -32,7 +32,10 @@ dataloader = DataLoader(
 )
 X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
 
-bettor = OddsComparisonBettor(alpha=0.03, betting_markets=['home_win', 'draw', 'away_win'])
+bettor = OddsComparisonBettor(
+    alpha=0.03,
+    betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+)
 _ = bettor.fit(X_train, Y_train, O_train)
 
 path = str(Path(tempfile.mkdtemp()) / 'bettor.pkl')

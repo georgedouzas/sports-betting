@@ -86,10 +86,10 @@ X_fix, Y_fix, O_fix = dataloader.extract_fixtures_data()
 # A picture of it
 # ---------------
 
-home_win = next(col for col in O_train.columns if '__home_win__' in col)
+moneyline_home_regulation = next(col for col in O_train.columns if '__moneyline_home_regulation__' in col)
 
 fig, ax = plt.subplots()
-ax.hist(O_train[home_win].dropna(), bins=40)
+ax.hist(O_train[moneyline_home_regulation].dropna(), bins=40)
 ax.set_title('Market average odds on the home team')
 ax.set_xlabel('decimal odds')
 ax.set_ylabel('matches')

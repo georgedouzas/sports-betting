@@ -19,10 +19,20 @@ from sklearn.exceptions import NotFittedError
 from sklearn.utils import check_consistent_length, check_scalar
 from sklearn.utils.validation import _check_feature_names, check_is_fitted
 
-from ..core import COLUMN_SEPARATOR, STATUS_RANK, BoolData, Data, parse_event_time
+from ..core import (
+    COLUMN_SEPARATOR,
+    LINE_KINDS,
+    STATUS_RANK,
+    BoolData,
+    Data,
+    compute_unit_returns,
+    group_markets,
+    is_market,
+    parse_event_time,
+    parse_market,
+)
 
 N_ODDS_TOKENS = 4
-OUTCOME_MARKETS = ['home_win', 'draw', 'away_win']
 
 
 def _is_odds_column(col: str) -> bool:
@@ -125,12 +135,12 @@ def derive_market_base(market: str) -> str:
             The market column name to reduce to its base.
 
     Returns:
-        The base market name (e.g. `home_win`).
+        The base market name (e.g. `moneyline_home_regulation`).
 
     Examples:
         >>> from sportsbet.evaluation import derive_market_base
-        >>> derive_market_base('home_win__preplay__0min')
-        'home_win'
+        >>> derive_market_base('moneyline_home_regulation__preplay__0min')
+        'moneyline_home_regulation'
     """
     return market.split(COLUMN_SEPARATOR, maxsplit=1)[0]
 
@@ -142,7 +152,7 @@ def find_latest_odds_column(columns: list[str], base: str, provider: str | None 
         columns:
             Candidate odds column names (`{provider}__{base}__{status}__{time}`).
         base:
-            The market base to match (e.g. `home_win`).
+            The market base to match (e.g. `moneyline_home_regulation`).
         provider:
             If given, only match this provider.
 
@@ -151,9 +161,9 @@ def find_latest_odds_column(columns: list[str], base: str, provider: str | None 
 
     Examples:
         >>> from sportsbet.evaluation import find_latest_odds_column
-        >>> columns = ['pinnacle__home_win__preplay__0min', 'pinnacle__home_win__preplay__60min']
-        >>> find_latest_odds_column(columns, 'home_win')
-        'pinnacle__home_win__preplay__60min'
+        >>> columns = ['pinnacle__moneyline_home_game__preplay__0min', 'pinnacle__moneyline_home_game__preplay__60min']
+        >>> find_latest_odds_column(columns, 'moneyline_home_game')
+        'pinnacle__moneyline_home_game__preplay__60min'
     """
     best: str | None = None
     best_key: tuple[int, pd.Timedelta] | None = None
@@ -169,37 +179,20 @@ def find_latest_odds_column(columns: list[str], base: str, provider: str | None 
     return best
 
 
-def derive_complementary_events(markets: list[str]) -> list[list[str]]:
-    """Return the groups of markets that are mutually exclusive and exhaustive.
+def _is_line_group(events: list[str]) -> bool:
+    """Return whether a complementary group holds line markets, whose win probabilities need not sum to one."""
+    return all(is_market(market) and parse_market(market).kind in LINE_KINDS for market in events)
 
-    Args:
-        markets:
-            The betting markets the data carries.
 
-    Returns:
-        events:
-            The groups of markets whose probabilities sum to one.
-
-    Examples:
-        >>> from sportsbet.evaluation import derive_complementary_events
-        >>> derive_complementary_events(['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5'])
-        [['home_win', 'draw', 'away_win'], ['over_2.5', 'under_2.5']]
-        >>> derive_complementary_events(['home_win', 'away_win'])
-        [['home_win', 'away_win']]
-        >>> derive_complementary_events(['draw'])
-        []
-    """
-    groups = []
-    outcomes = [market for market in OUTCOME_MARKETS if market in markets]
-    if len(outcomes) > 1:
-        groups.append(outcomes)
-    lines: dict[str, list[str]] = {}
-    for market in markets:
-        for side in ('over', 'under'):
-            if market.startswith(f'{side}_'):
-                lines.setdefault(market.removeprefix(f'{side}_'), []).append(market)
-    groups.extend(sorted(group) for group in lines.values() if len(group) > 1)
-    return groups
+def _compute_bet_returns(
+    values: NDArray[np.float64],
+    odds: NDArray[np.float64],
+    value_bets: BoolData,
+) -> tuple[NDArray[np.float64], BoolData]:
+    """Return the unit return of every value bet, zero elsewhere, and where a bet was placed and settled."""
+    returns = compute_unit_returns(values, odds)
+    placed = value_bets & np.isfinite(returns)
+    return np.where(placed, returns, 0.0), placed
 
 
 def save_bettor(bettor: BaseBettor, path: str) -> None:
@@ -223,11 +216,12 @@ def save_bettor(bettor: BaseBettor, path: str) -> None:
         ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
         ... )
         >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
-        >>> bettor = OddsComparisonBettor(betting_markets=['home_win', 'draw', 'away_win']).fit(X, Y, O)
+        >>> markets = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
+        >>> bettor = OddsComparisonBettor(betting_markets=markets).fit(X, Y, O)
         >>> save_bettor(bettor, path)
         >>> # A fitted bettor comes back fitted.
-        >>> load_bettor(path).betting_markets_.tolist()
-        ['home_win', 'draw', 'away_win']
+        >>> load_bettor(path).betting_markets_.tolist() == markets
+        True
     """
     with Path(path).open('wb') as file:
         cloudpickle.dump(bettor, file)
@@ -255,7 +249,7 @@ def load_bettor(path: str) -> BaseBettor:
         ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
         ... )
         >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
-        >>> save_bettor(OddsComparisonBettor(betting_markets=['home_win']).fit(X, Y, O), path)
+        >>> save_bettor(OddsComparisonBettor(betting_markets=['moneyline_home_regulation']).fit(X, Y, O), path)
         >>> bettor = load_bettor(path)
         >>> # It is ready to bet without being fitted again: one row per match, one column per market.
         >>> bettor.bet(X, O).shape
@@ -534,7 +528,8 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
         ... )
         >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
-        >>> bettor = BaseRateBettor(betting_markets=['home_win', 'draw', 'away_win'])
+        >>> markets = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
+        >>> bettor = BaseRateBettor(betting_markets=markets)
         >>> results = backtest(bettor, X, Y, O)
         >>> 'Yield percentage per bet' in results.columns
         True
@@ -579,7 +574,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         """Validate the input data and learn what the bettor needs from it."""
         Y_bases = list(dict.fromkeys(Y_betting_markets))
         self.complementary_events_ = (
-            derive_complementary_events(Y_bases) if self.COMPLEMENTARY_EVENTS is None else self.COMPLEMENTARY_EVENTS
+            group_markets(Y_bases) if self.COMPLEMENTARY_EVENTS is None else self.COMPLEMENTARY_EVENTS
         )
         if self.betting_markets is None:
             self.betting_markets_ = np.array(Y_bases)
@@ -628,6 +623,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         _check_feature_names(self, X, reset=True)
         base_to_target = {derive_market_base(col): col for col in Y.columns}
         self.feature_names_out_ = np.array([base_to_target[base] for base in self.betting_markets_])
+        self.settled_values_ = [np.unique(Y[col].dropna().to_numpy(dtype=float)) for col in self.feature_names_out_]
         if O is not None:
             self.feature_names_odds_ = self._list_odds_columns(O)
 
@@ -689,10 +685,14 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         """Return the probabilities the bettor predicts, which a subclass implements."""
         return np.array([], dtype=float)
 
+    def _predict_void_share(self: Self, X: pd.DataFrame) -> Data:
+        """Return the void share the bettor predicts, zero unless a subclass knows how likely a push is."""
+        return np.zeros((len(X), self.betting_markets_.size), dtype=float)
+
     def _normalize_proba(self: Self, Y_proba_pred: Data) -> Data:
-        """Scale the probabilities of complementary events to sum to one."""
+        """Scale the win probabilities of complementary events to sum to one, except those of line markets."""
         for events in self.complementary_events_:
-            if set(self.betting_markets_).issuperset(events):
+            if set(self.betting_markets_).issuperset(events) and not _is_line_group(events):
                 mask = np.isin(self.betting_markets_, events)
                 Y_proba_pred_sum = Y_proba_pred[:, mask].sum(axis=1)
                 Y_proba_pred_sum[Y_proba_pred_sum == 0.0] = self.TOL
@@ -707,7 +707,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         except NotFittedError as nfe:
             error_msg = f"'{self.__class__.__name__}' object has no attribute 'classes_'"
             raise AttributeError(error_msg) from nfe
-        return [np.array([0, 1]) for _ in enumerate(self.betting_markets_)]
+        return list(self.settled_values_)
 
     def fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame | None = None) -> Self:
         """Fit the bettor to the input data and multi-output targets.
@@ -751,7 +751,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
 
         Returns:
             Y:
-                The positive class probabilities.
+                The win probability of each selected market, a half win counting as half.
 
         Raises:
             TypeError:
@@ -769,6 +769,32 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
             raise TypeError(error_msg)
         Y_proba_pred = self._normalize_proba(Y_proba_pred)
         return Y_proba_pred
+
+    def predict_void_share(self: Self, X: pd.DataFrame) -> Data:
+        """Predict the share of each stake returned as void, a push or the void half of a quarter line.
+
+        Args:
+            X:
+                The input data.
+
+        Returns:
+            V:
+                The expected void share of each selected market, zero for a market that cannot be void.
+
+        Raises:
+            TypeError:
+                If the predicted void shares and selected betting markets have incompatible shapes.
+        """
+        check_is_fitted(self)
+        _check_feature_names(self, X, reset=False)
+        if X.empty:
+            return np.empty((0, self.betting_markets_.size), dtype=float)
+        void_shares = np.asarray(self._predict_void_share(X), dtype=float)
+        void_shares = void_shares.reshape(void_shares.shape[0], -1)
+        if void_shares.shape[1] != self.betting_markets_.size:
+            error_msg = 'Predicted void shares and selected betting markets have incompatible shapes.'
+            raise TypeError(error_msg)
+        return void_shares
 
     def predict(self: Self, X: pd.DataFrame) -> BoolData:
         """Predict class labels for multi-output targets.
@@ -791,19 +817,23 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         O: pd.DataFrame,
     ) -> tuple[Data, NDArray[np.float64], BoolData]:
         """Return the probabilities, the latest odds and the value bets of every match and betting market."""
-        Y_proba_pred = self.predict_proba(self._append_odds_data(X, O))
+        X_bet = self._append_odds_data(X, O)
+        Y_proba_pred = self.predict_proba(X_bet)
+        void_shares = self.predict_void_share(X_bet)
         X, O, O_betting_markets = self._validate_X_O(X, O)
         if not set(O_betting_markets).issuperset(self.betting_markets_):
             error_msg = 'Odds data do not include selected betting markets.'
             raise ValueError(error_msg)
         O = O[self._list_odds_columns(O)]
-        B_pred = Y_proba_pred * O > 1
+        B_pred = Y_proba_pred * O + void_shares > 1
         B_pred_selected = []
         for events in self.complementary_events_:
             events_indices = np.where(np.isin(self.betting_markets_, events))[0]
             if events_indices.size > 0:
                 estimated_returns = np.nan_to_num(
-                    (O.iloc[:, events_indices] * Y_proba_pred[:, events_indices] - 1).to_numpy(),
+                    (
+                        O.iloc[:, events_indices] * Y_proba_pred[:, events_indices] + void_shares[:, events_indices] - 1
+                    ).to_numpy(),
                 )
                 estimated_returns += [eps * self.TOL for eps in range(estimated_returns.shape[1])]
                 mask = estimated_returns != np.max(estimated_returns, axis=1).reshape(-1, 1)
@@ -872,7 +902,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         X, O, O_betting_markets = self._validate_X_O(X, O)
         _check_markets_compatible(Y_betting_markets, O_betting_markets)
         probabilities, odds, value_bets = self._predict_value_bets(X, O)
-        unit_returns = np.nan_to_num((Y[self.feature_names_out_].to_numpy().astype(int) * odds - 1) * value_bets)
+        unit_returns, _ = _compute_bet_returns(Y[self.feature_names_out_].to_numpy(dtype=float), odds, value_bets)
         stakes, _ = _run_bankroll(
             self.staking_,
             X.index,

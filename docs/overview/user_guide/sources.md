@@ -104,7 +104,7 @@ from sportsbet.sources import SampleSoccerOdds, fetch_payloads
 source = SampleSoccerOdds()
 payloads = fetch_payloads(source.list_required_items(source.list_available_params()), source.request_url)
 snapshots = source.to_snapshots(payloads)
-print(snapshots[['home_team', 'away_team', 'provider', 'home_win', 'draw', 'away_win']].head(3))
+print(snapshots[['home_team', 'away_team', 'provider', 'moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']].head(3))
 ```
 
 ## Writing your own source
@@ -162,9 +162,8 @@ import io
 import json
 
 import pandas as pd
-from sportsbet.sources import BaseOddsSource, BaseStatsSource, RawItem, derive_market_outcomes
+from sportsbet.sources import BaseOddsSource, BaseStatsSource, RawItem
 
-MARKETS = ['home_win', 'draw', 'away_win']
 IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
 
 
@@ -201,9 +200,12 @@ class MyStats(BaseStatsSource):
                 home_form=games['home_form'], away_form=games['away_form'],
             )
             played = games['home_goals'].ge(0)
-            postplay = games.loc[played, IDENTITY].assign(event_status='postplay', event_time=0)
-            outcomes = derive_market_outcomes(games.loc[played, 'home_goals'], games.loc[played, 'away_goals'], MARKETS)
-            postplay = pd.concat([postplay, outcomes], axis=1)
+            home, away = games.loc[played, 'home_goals'], games.loc[played, 'away_goals']
+            postplay = games.loc[played, IDENTITY].assign(
+                event_status='postplay', event_time=0,
+                home_score=home, away_score=away,                           # the final score
+                home_score_regulation=home, away_score_regulation=away,     # the score of each period
+            )
 
             frames.append(pd.concat([preplay, postplay], ignore_index=True))
         return pd.concat(frames, ignore_index=True)
@@ -239,8 +241,14 @@ for source in (MyStats(), MyOdds()):
 
 That is the whole source. You declare no grammar: the library derives it from the snapshots `to_snapshots` returns. The
 markets come from the odds columns, the providers from the odds `provider` column, the features from the statistics
-columns, and the moments from `event_status` and `event_time`. Drop `draw` from `MARKETS` and you have a sport with no
-draw, and the bettor works out the two-way market on its own.
+columns, and the moments from `event_status` and `event_time`. The statistics carry the score and no market: the
+dataloader settles each market the odds price from the score of the market's period. Leave `moneyline_draw_regulation`
+out of the odds and you have a sport with no draw, and the bettor works out the two-way market on its own.
+
+The odds columns follow the market vocabulary of the [dataloader](dataloader.md#markets), and their prices are decimal.
+A feed that quotes American or fractional prices sets `odds_format = 'american'` or `'fractional'` on its class, and the
+dataloader converts them. A line market, a total or a spread, carries its line in a column of its own, such as
+`total_line_regulation`, with the spread line given from the home side.
 
 Follow four rules.
 
@@ -297,8 +305,16 @@ class MyOddsSchema(BaseOddsSchema):
     home_team: str = required_col()
     away_team: str = required_col()
     provider: str = required_col()
-    home_win: float = optional_col(['preplay', 'inplay'], fixed=False)
+    moneyline_home_regulation: float = optional_col(['preplay', 'inplay'], fixed=False)
+    total_over_regulation: float = optional_col(['preplay', 'inplay'], fixed=False)
+    total_under_regulation: float = optional_col(['preplay', 'inplay'], fixed=False)
+    total_line_regulation: float = optional_col(['preplay', 'inplay'], fixed=False)
+
+
+assert MyOddsSchema.list_odds_cols() == ['moneyline_home_regulation', 'total_over_regulation', 'total_under_regulation']
 ```
+
+A line is not a price, so `list_odds_cols` leaves it out, and every price must be decimal, greater than one.
 
 `fixed` sets whether a column keeps a bare name or is expanded per moment. A fixed column like `home_form` keeps its
 bare name. A column that is not fixed like `home_goals` becomes `home_goals__inplay__45min`.
@@ -324,5 +340,5 @@ def snapshots(source):
 
 stats, odds = snapshots(SampleSoccerStats()), snapshots(SampleSoccerOdds())
 paired = resolve_odds(stats, odds)
-print(paired[['home_team', 'away_team', 'provider', 'home_win']].head(3))
+print(paired[['home_team', 'away_team', 'provider', 'moneyline_home_regulation']].head(3))
 ```

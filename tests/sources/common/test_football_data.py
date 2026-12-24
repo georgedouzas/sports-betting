@@ -7,6 +7,7 @@ is checked by the `network` marked equivalence gate.
 import pandas as pd
 import pytest
 
+from sportsbet.core import is_market
 from sportsbet.sources import FootballDataStats, RawItem, RawPayload
 from tests.sources.common import INDEX
 
@@ -57,18 +58,23 @@ def test_to_snapshots_inplay_carries_half_time_goals(sources):
     snapshots = stats.to_snapshots(payloads())
     inplay = snapshots[snapshots['event_status'] == 'inplay'].set_index('home_team')
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
-    assert inplay.loc['Chelsea', 'home_goals'] == 0
-    assert postplay.loc['Chelsea', 'home_goals'] == 1
+    assert inplay.loc['Chelsea', 'home_score'] == 0
+    assert postplay.loc['Chelsea', 'home_score'] == 1
 
 
-def test_to_snapshots_outcomes_per_moment(sources):
-    """Test the market outcomes are resolved at the moment of the snapshot."""
+def test_to_snapshots_half_time_goals_as_period(sources):
+    """Test the post-play row carries the regulation and the first-half scores."""
     stats, _ = sources
     snapshots = stats.to_snapshots(payloads())
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
-    assert postplay.loc['Arsenal', 'home_win'] == 1
-    assert postplay.loc['Liverpool', 'draw'] == 1
-    assert postplay.loc['Chelsea', 'away_win'] == 1
+    scores = ['home_score_1h', 'away_score_1h', 'home_score_regulation', 'away_score_regulation']
+    assert postplay.loc['Chelsea', scores].tolist() == [0, 2, 1, 3]
+
+
+def test_to_snapshots_stats_carry_no_outcome_columns(sources):
+    """Test the statistics carry scores and no market, which the dataloader settles."""
+    stats, _ = sources
+    assert not [col for col in stats.to_snapshots(payloads()).columns if is_market(col)]
 
 
 def test_to_snapshots_odds_carry_every_provider(sources):
@@ -78,7 +84,22 @@ def test_to_snapshots_odds_carry_every_provider(sources):
     assert set(snapshots['provider']) == {'market_average', 'market_maximum'}
     assert (snapshots['event_status'] == 'preplay').all()
     average = snapshots[snapshots['provider'] == 'market_average'].set_index('home_team')
-    assert average.loc['Arsenal', 'home_win'] == pytest.approx(1.80)
+    assert average.loc['Arsenal', 'moneyline_home_regulation'] == pytest.approx(1.80)
+    assert average.loc['Arsenal', 'total_line_regulation'] == pytest.approx(2.5)
+
+
+def test_to_snapshots_asian_handicap_with_line(sources):
+    """Test the Asian handicap prices become the spread, with the home handicap size as its line."""
+    feed = (
+        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA,AHh,AvgAHH,AvgAHA\n'
+        'E0,10/08/2024,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20,-0.5,1.95,1.92\n'
+        'E0,11/08/2024,Liverpool,Everton,0,0,0,0,1.50,4.00,6.00,,1.90,1.90\n'
+    )
+    _, odds = sources
+    average = odds.to_snapshots(payloads(feed)).query('provider == "market_average"').set_index('home_team')
+    spread = ['spread_line_regulation', 'spread_home_regulation', 'spread_away_regulation']
+    assert average.loc['Arsenal', spread].tolist() == pytest.approx([-0.5, 1.95, 1.92])
+    assert average.loc['Liverpool', spread].isna().all()
 
 
 def test_to_snapshots_closing_odds_backfill_missing(sources):
@@ -86,7 +107,7 @@ def test_to_snapshots_closing_odds_backfill_missing(sources):
     _, odds = sources
     snapshots = odds.to_snapshots(payloads(CLOSING_FEED))
     average = snapshots[snapshots['provider'] == 'market_average'].set_index('home_team')
-    assert average.loc['Arsenal', 'home_win'] == pytest.approx(1.80)
+    assert average.loc['Arsenal', 'moneyline_home_regulation'] == pytest.approx(1.80)
 
 
 def test_to_snapshots_features_precede_match(sources):

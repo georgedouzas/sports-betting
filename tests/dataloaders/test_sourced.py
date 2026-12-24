@@ -90,7 +90,7 @@ def test_dataloader_extract_train_data_maps_snapshots(loader):
     assert len(X) == len(Y) == len(O)
     assert X.index.equals(Y.index)
     assert X.index.equals(O.index)
-    assert 'home_win__postplay__0min' in Y.columns
+    assert 'moneyline_home_regulation__postplay__0min' in Y.columns
     assert {col.split('__')[0] for col in O.columns} == {'market_average'}
     assert {'home_points_avg', 'away_points_avg'}.issubset(X.columns)
 
@@ -120,7 +120,7 @@ def test_dataloader_extract_train_data_inplay_target(loader):
         target_event_status='inplay',
         target_event_time=pd.Timedelta('60min'),
     )
-    assert 'home_win__inplay__60min' in Y.columns
+    assert 'moneyline_home_regulation__inplay__60min' in Y.columns
 
 
 def test_dataloader_rejects_snapshots_missing_columns(monkeypatch, long_snapshots):

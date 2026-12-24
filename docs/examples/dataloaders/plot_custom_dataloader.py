@@ -12,7 +12,6 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from sportsbet.dataloaders import BaseDataLoader
-from sportsbet.sources import derive_market_outcomes
 
 # %%
 # One method to implement
@@ -21,8 +20,8 @@ from sportsbet.sources import derive_market_outcomes
 # A dataloader reads long snapshots and shapes them. The only thing it does not know is where they come from, so that is
 # the only thing you tell it. Implement `_load_snapshots` and everything else follows.
 
+MARKETS = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 MATCHES = [('2024-08-16', 'Arsenal', 'Chelsea', 2, 0), ('2024-08-23', 'Everton', 'Spurs', 1, 2)]
-MARKETS = ['home_win', 'draw', 'away_win']
 
 
 class MyDataLoader(BaseDataLoader):
@@ -39,10 +38,15 @@ class MyDataLoader(BaseDataLoader):
                 'home_team': home,
                 'away_team': away,
             }
-            outcomes = derive_market_outcomes(pd.Series([home_goals]), pd.Series([away_goals]), MARKETS).iloc[0]
+            scores = {
+                'home_score': home_goals,
+                'away_score': away_goals,
+                'home_score_regulation': home_goals,
+                'away_score_regulation': away_goals,
+            }
             stats += [
                 {**identity, 'event_status': 'preplay', 'event_time': pd.Timedelta('0min'), 'home_points_avg': 2.1},
-                {**identity, 'event_status': 'postplay', 'event_time': pd.Timedelta('0min'), **outcomes},
+                {**identity, 'event_status': 'postplay', 'event_time': pd.Timedelta('0min'), **scores},
             ]
             odds.append(
                 dict(
@@ -50,9 +54,9 @@ class MyDataLoader(BaseDataLoader):
                     event_status='preplay',
                     event_time=pd.Timedelta('0min'),
                     provider='acme',
-                    home_win=1.7,
-                    draw=3.6,
-                    away_win=4.8,
+                    moneyline_home_regulation=1.7,
+                    moneyline_draw_regulation=3.6,
+                    moneyline_away_regulation=4.8,
                 ),
             )
         return pd.DataFrame(stats), pd.DataFrame(odds)
@@ -65,8 +69,8 @@ dataloader = MyDataLoader()
 dataloader.get_odds_types()
 
 # %%
-# The dataloader derives the providers, the markets, the features and the moments from the data. Nothing was
-# registered.
+# The dataloader derives the providers, the markets, the features and the moments from the data, and settles each market
+# from the score. Nothing was registered.
 
 X, Y, O = dataloader.extract_train_data(odds_type='acme')
 X

@@ -29,7 +29,6 @@ from ._stats._euroleague import EuroLeagueStats
 from ._stats._football_data import FootballDataStats
 from ._stats._nba import NBAStats
 from ._stats._sample import SampleSoccerStats
-from ._utils import derive_market_outcomes
 
 __all__: list[str] = [
     'BaseOddsSchema',
@@ -48,7 +47,6 @@ __all__: list[str] = [
     'SampleSoccerStats',
     'build_roster',
     'count_common_prefix',
-    'derive_market_outcomes',
     'fetch_payloads',
     'measure_names_similarity',
     'normalize_identity',

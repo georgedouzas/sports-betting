@@ -8,6 +8,7 @@ import json
 
 import pandas as pd
 
+from sportsbet.core import is_market
 from sportsbet.sources import RawPayload
 
 SNAPSHOTS = 9
@@ -15,6 +16,7 @@ MONTHS = 11
 HOME_POINTS = 120
 AWAY_POINTS = 96
 FORM_POINTS = 120
+OVERTIME_POINTS = 18
 
 
 def _event(date, home, away, home_points, away_points, *, played, season_type=2, competition='STD'):
@@ -205,11 +207,12 @@ def test_to_snapshots_excludes_unknown_teams(nba):
 
 
 def test_to_snapshots_played_game_carries_result(nba):
-    """Test a played game becomes a post-play snapshot with its final score."""
+    """Test a played game becomes a post-play snapshot with its final score and no overtime."""
     snapshots = nba.to_snapshots(_payloads(nba))
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
-    assert postplay.loc['Boston Celtics', 'home_points'].iloc[0] == HOME_POINTS
-    assert postplay.loc['Boston Celtics', 'away_points'].iloc[0] == AWAY_POINTS
+    assert postplay.loc['Boston Celtics', 'home_score'].iloc[0] == HOME_POINTS
+    assert postplay.loc['Boston Celtics', 'away_score'].iloc[0] == AWAY_POINTS
+    assert postplay.loc['Boston Celtics', 'home_score_ot'].iloc[0] == 0
 
 
 def test_to_snapshots_unplayed_game_only_preplay(nba):
@@ -220,20 +223,25 @@ def test_to_snapshots_unplayed_game_only_preplay(nba):
     assert set(postponed['event_status']) == {'preplay'}
 
 
-def test_to_snapshots_two_way_outcome(nba):
-    """Test basketball has no draw, since a tie goes to overtime, so the outcome is two-way."""
-    snapshots = nba.to_snapshots(_payloads(nba))
-    assert 'draw' not in snapshots.columns
-    postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
-    assert postplay.loc['Boston Celtics', 'home_win'].iloc[0] == 1
-    assert postplay.loc['Boston Celtics', 'away_win'].iloc[0] == 0
-    assert postplay.loc['Denver Nuggets', 'home_win'] == 0
+def test_to_snapshots_carries_no_market_column(nba):
+    """Test the statistics carry scores and no market, which the dataloader settles."""
+    assert not [col for col in nba.to_snapshots(_payloads(nba)).columns if is_market(col)]
 
 
-def test_to_snapshots_no_totals_market(nba):
-    """Test basketball has no totals line, so it has no totals market."""
-    snapshots = nba.to_snapshots(_payloads(nba))
-    assert not [col for col in snapshots.columns if col.startswith(('over_', 'under_'))]
+def test_to_snapshots_sums_overtimes(nba):
+    """Test the quarters come from the line scores and every later period is summed as overtime."""
+    game = _event('2025-10-21T23:30Z', 'Boston Celtics', 'New York Knicks', 130, 126, played=True)
+    for side, points in zip(
+        game['competitions'][0]['competitors'],
+        ([25, 26, 27, 34, 8, 10], [28, 27, 26, 31, 8, 6]),
+        strict=True,
+    ):
+        side['linescores'] = [{'period': period, 'value': value} for period, value in enumerate(points, start=1)]
+    postplay = nba.to_snapshots(_payloads(nba, json.dumps({'events': [game]}).encode())).query(
+        'event_status == "postplay"',
+    )
+    assert postplay['home_score_ot'].item() == OVERTIME_POINTS
+    assert postplay[['home_score_1q', 'home_score_4q', 'away_score_ot']].iloc[0].tolist() == [25, 34, 14]
 
 
 def test_to_snapshots_form_excludes_own_game(nba):

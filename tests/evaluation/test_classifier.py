@@ -6,9 +6,9 @@ from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.exceptions import NotFittedError
 from sklearn.utils.validation import check_is_fitted
 
-from sportsbet.evaluation import ClassifierBettor, derive_complementary_events
+from sportsbet.evaluation import ClassifierBettor
 from tests import SnapshotsDataLoader
-from tests.evaluation import O_fix, O_train, X_fix, X_train, Y_train
+from tests.evaluation import O_fix, O_train, X_fix, X_train, Y_train, build_totals_data
 
 
 @pytest.mark.parametrize('classifier', [DummyRegressor(), None, 'classifier'])
@@ -59,4 +59,12 @@ def test_classifier_bettor_two_way_probabilities_sum_to_one(basketball_snapshots
     numeric = X.select_dtypes(float).columns
     bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X[numeric], Y, O)
     assert bettor.predict_proba(X[numeric]).sum(axis=1) == pytest.approx(1.0)
-    assert ['home_win', 'away_win'] in derive_complementary_events(['home_win', 'away_win'])
+    assert bettor.complementary_events_ == [['moneyline_home_game', 'moneyline_away_game']]
+
+
+def test_classifier_bettor_void_share_from_quarter_classes():
+    """Test a quarter-line half win counts half as a win and half as void, and a half loss half as void."""
+    X, Y, O = build_totals_data([1.0, 0.75, 0.5, 0.25])
+    bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X, Y, O)
+    assert bettor.predict_proba(X)[0].tolist() == pytest.approx([0.375, 0.125])
+    assert bettor.predict_void_share(X)[0].tolist() == pytest.approx([0.5, 0.5])

@@ -28,10 +28,15 @@ from ..core import (
     ParamGrid,
     TrainData,
     format_event_time,
+    is_line,
+    is_market,
+    parse_market,
+    settle_markets,
 )
 from ..sources import BaseOddsSchema, BaseStatsSchema, optional_col, required_col
 
 DAY = pd.Timedelta('1D')
+IN_PLAY_PERIODS = ('regulation', 'game')
 
 
 def _build_moment_column(col: str, event_status: str, event_time: pd.Timedelta) -> str:
@@ -315,7 +320,7 @@ class BaseDataLoader(ABC):
         self.odds_schema_ = _build_odds_schema(odds_metadata)
         self.stats_ = self.stats_schema_.validate(stats)
         self.odds_ = self.odds_schema_.validate(odds)
-        self.targets_ = odds_value_cols
+        self.targets_ = [col for col in odds_value_cols if not is_line(col)]
         self.odds_type_ = odds_type
         self.param_grid_ = stats[GROUPS_COLS].drop_duplicates().to_dict('records')
 
@@ -397,7 +402,9 @@ class BaseDataLoader(ABC):
         """Pivot long odds snapshots into wide, per-provider odds columns."""
         index_cols = self._list_identity_cols()
         odds_cols = [
-            col for col in odds.columns if col not in self.odds_schema_.list_snapshot_cols() and col != 'provider'
+            col
+            for col in odds.columns
+            if col not in self.odds_schema_.list_snapshot_cols() and col != 'provider' and not is_line(col)
         ]
         O = odds.pivot_table(values=odds_cols, index=index_cols, columns=[*EVENT_COLS, 'provider'], aggfunc='first')
         keep = [
@@ -411,6 +418,35 @@ class BaseDataLoader(ABC):
             for col, event_status, event_time, provider in O.columns
         ]
         return O
+
+    def _pivot_lines(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
+        """Pivot the lines of the selected odds into moment-aware feature columns, one per line and moment."""
+        index_cols = self._list_identity_cols()
+        line_cols = [col for col in odds.columns if is_line(col)]
+        if not line_cols or odds.empty:
+            return pd.DataFrame(index=pd.MultiIndex.from_tuples([], names=index_cols))
+        lines = odds.pivot_table(values=line_cols, index=index_cols, columns=EVENT_COLS, aggfunc='first')
+        lines = lines[
+            [
+                (col, event_status, event_time)
+                for col, event_status, event_time in lines.columns
+                if event_status in self.odds_schema_.get_col_metadata(col)['include']
+            ]
+        ]
+        lines.columns = [
+            _build_moment_column(col, event_status, event_time) for col, event_status, event_time in lines.columns
+        ]
+        return lines
+
+    def _read_latest_lines(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
+        """Return the line of each line market at the latest moment the odds quote it, one row per match."""
+        index_cols = self._list_identity_cols()
+        line_cols = [col for col in odds.columns if is_line(col)]
+        if not line_cols or odds.empty:
+            return pd.DataFrame(index=pd.MultiIndex.from_tuples([], names=index_cols))
+        order = odds['event_status'].map(STATUS_RANK).mul(DAY).add(odds['event_time'])
+        ordered = odds.assign(_order=order).sort_values('_order')
+        return ordered.groupby(index_cols, dropna=False)[line_cols].last()
 
     def _find_bet_moment(
         self: Self,
@@ -434,8 +470,8 @@ class BaseDataLoader(ABC):
         target_event_time: pd.Timedelta,
         input_event_status: str | None = None,
         input_event_time: pd.Timedelta | None = None,
-    ) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Build aligned, date-indexed `X` and `O`, taking features no later than the odds are quoted."""
+    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        """Build aligned, date-indexed `X` and `O`, and the latest lines, taking features no later than the odds."""
         bet = self._find_bet_moment(odds, target_event_status, target_event_time)
         if input_event_status is None:
             if bet is not None:
@@ -453,23 +489,68 @@ class BaseDataLoader(ABC):
                 raise ValueError(msg)
         horizon = (target_event_status, target_event_time, input_event_status, input_event_time)
         X = self._pivot_features(stats[self._build_feature_mask(stats, *horizon)])
-        O = self._pivot_odds(odds[self._build_feature_mask(odds, *horizon)])
+        priced = odds[self._build_feature_mask(odds, *horizon)]
+        O = self._pivot_odds(priced)
         O = O.reindex(X.index)
+        X = X.join(self._pivot_lines(priced))
+        lines = self._read_latest_lines(priced).reindex(X.index)
         X = X.reset_index().set_index('date')
         O.index = X.index
-        return X, O
+        return X, O, lines
+
+    def _settle_targets(
+        self: Self,
+        stats: pd.DataFrame,
+        lines: pd.DataFrame,
+        markets: list[str],
+        target_event_status: str,
+    ) -> pd.DataFrame:
+        """Settle the markets of the model from the scores at the target moment and the latest lines."""
+        if target_event_status == 'postplay':
+            scores = stats[[col for col in stats.columns if col.startswith(('home_score_', 'away_score_'))]]
+        else:
+            refused = [market for market in markets if parse_market(market).period not in IN_PLAY_PERIODS]
+            if refused:
+                msg = (
+                    f'The markets {refused} settle on a period that has not ended at an in-play target, and only '
+                    f'the markets of {list(IN_PLAY_PERIODS)} can be taken in play, on the running score.'
+                )
+                raise ValueError(msg)
+            running = stats.reindex(columns=['home_score', 'away_score'])
+            scores = pd.DataFrame(
+                {
+                    f'{side}_score_{period}': running[f'{side}_score']
+                    for side in ('home', 'away')
+                    for period in IN_PLAY_PERIODS
+                },
+                index=stats.index,
+            )
+        return settle_markets(scores, lines.reindex(stats.index), markets)
 
     def _extract_targets(
         self: Self,
         stats: pd.DataFrame,
         index: pd.MultiIndex,
+        lines: pd.DataFrame,
         target_event_status: str,
         target_event_time: pd.Timedelta,
     ) -> pd.DataFrame:
-        """Build the target table evaluated at the target moment, aligned to ``index``."""
+        """Build the target table evaluated at the target moment, aligned to ``index``.
+
+        A target the statistics carry is taken as it is. A market of the market model is settled.
+        """
         mask = (stats['event_status'] == target_event_status) & (stats['event_time'] == target_event_time)
-        targets = stats.loc[mask, self._list_identity_cols() + self.targets_].set_index(self._list_identity_cols())
-        targets = targets.reindex(index)
+        moment = stats.loc[mask].set_index(self._list_identity_cols()).reindex(index)
+        copied = [target for target in self.targets_ if target in moment.columns]
+        settled = [target for target in self.targets_ if target not in moment.columns and is_market(target)]
+        unknown = [target for target in self.targets_ if target not in copied and target not in settled]
+        if unknown:
+            msg = f'The markets {unknown} are neither statistics columns nor markets the market model can settle.'
+            raise ValueError(msg)
+        targets = moment[copied]
+        if settled:
+            targets = targets.join(self._settle_targets(moment, lines, settled, target_event_status))
+        targets = targets[self.targets_]
         columns_mapping = {
             target: _build_moment_column(target, target_event_status, target_event_time) for target in self.targets_
         }
@@ -554,7 +635,7 @@ class BaseDataLoader(ABC):
         train_mask = pd.MultiIndex.from_frame(self.stats_[index_cols]).isin(train_ids)
         train_odds_mask = pd.MultiIndex.from_frame(self.odds_[index_cols]).isin(train_ids)
 
-        X, O = self._extract(
+        X, O, lines = self._extract(
             self.stats_[train_mask],
             self.odds_[train_odds_mask],
             target_event_status,
@@ -564,6 +645,7 @@ class BaseDataLoader(ABC):
         )
         X = self._apply_drop_na(X, drop_na_thres)
         self.odds_cols_ = O.columns
+        self._train_lines = lines
         return X, O, target_event_status, target_event_time
 
     @property
@@ -666,6 +748,7 @@ class BaseDataLoader(ABC):
         Y = self._extract_targets(
             self.stats_[train_mask],
             pd.MultiIndex.from_frame(X.reset_index()[index_cols]),
+            self._train_lines,
             target_event_status,
             target_event_time,
         )
@@ -767,7 +850,7 @@ class BaseDataLoader(ABC):
             X = pd.DataFrame(columns=self.input_cols_, index=pd.DatetimeIndex([], name='date'))
             O = pd.DataFrame(columns=self.odds_cols_, index=pd.DatetimeIndex([], name='date'))
             return X, None, O
-        X, O = self._extract(
+        X, O, _ = self._extract(
             stats[fixtures_mask],
             odds[fixtures_odds_mask],
             self.target_event_status_,

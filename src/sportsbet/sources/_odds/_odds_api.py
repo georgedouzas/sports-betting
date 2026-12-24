@@ -59,12 +59,16 @@ LEAGUES_MAPPING = {
     'basketball_ncaab': ('NCAAB', 1),
     'basketball_nbl': ('NBL', 1),
 }
-MARKETS = ['h2h', 'totals']
+MARKETS = ['h2h', 'totals', 'spreads']
+MARKET_KINDS = {'h2h': 'moneyline', 'h2h_3_way': 'moneyline', 'totals': 'total', 'spreads': 'spread'}
+PERIOD_SUFFIXES = {'q1': '1q', 'q2': '2q', 'q3': '3q', 'h1': '1h'}
+SOCCER_PERIOD_SUFFIXES = {**PERIOD_SUFFIXES, 'h2': '2h'}
+SOCCER = 'soccer'
+TOTAL_SIDES = {'Over': 'over', 'Under': 'under'}
 REGIONS = ['eu']
 MOMENTS = [('preplay', 0), ('inplay', 45)]
 CLOSING_OFFSET = pd.Timedelta(minutes=-1)
 SNAPSHOT_TOLERANCE = pd.Timedelta(minutes=5)
-TOTALS_POINT = 2.5
 HISTORICAL_START = pd.Timestamp('2020-06-06', tz='UTC')
 FIRST_YEAR = 2021
 SPORTS_KEY = 'sports'
@@ -122,25 +126,56 @@ def _round_minutes(elapsed: float) -> int:
     return int(round(elapsed / SNAPSHOT_MINUTES) * SNAPSHOT_MINUTES)
 
 
-def _derive_outcomes(bookmaker: dict, home_team: str, away_team: str) -> dict:
-    """Return the markets of a bookmaker, named the way the library names them."""
-    outcomes: dict[str, float] = {}
+def _map_market(key: str, sport_key: str) -> tuple[str, str] | None:
+    """Return the kind and the period of a vendor market key, or `None` for a key the library does not map."""
+    soccer = sport_key.startswith(SOCCER)
+    base, _, suffix = key.rpartition('_')
+    if key in MARKET_KINDS:
+        base, suffix = key, ''
+    if base not in MARKET_KINDS:
+        return None
+    if not suffix:
+        period = 'regulation' if soccer or base == 'h2h_3_way' else 'game'
+        return MARKET_KINDS[base], period
+    periods = SOCCER_PERIOD_SUFFIXES if soccer else PERIOD_SUFFIXES
+    if suffix not in periods:
+        return None
+    return MARKET_KINDS[base], periods[suffix]
+
+
+def _read_main_line(kind: str, outcomes: list[dict], home_team: str) -> float | None:
+    """Return the line a market is quoted at, the first total point or the home spread point, ignoring alternates."""
+    if kind == 'total':
+        points = [outcome.get('point') for outcome in outcomes if outcome.get('name') in TOTAL_SIDES]
+    else:
+        points = [outcome.get('point') for outcome in outcomes if outcome.get('name') == home_team]
+    return next((point for point in points if point is not None), None)
+
+
+def _derive_outcomes(bookmaker: dict, home_team: str, away_team: str, sport_key: str) -> dict:
+    """Return the prices and the lines of a bookmaker, named the way the market model names them."""
+    prices: dict[str, float] = {}
     for market in bookmaker.get('markets', []):
-        for outcome in market.get('outcomes', []):
-            name, price, point = outcome.get('name'), outcome.get('price'), outcome.get('point')
-            if market['key'] == 'h2h':
-                if name == home_team:
-                    outcomes['home_win'] = price
-                elif name == away_team:
-                    outcomes['away_win'] = price
-                elif name == 'Draw':
-                    outcomes['draw'] = price
-            elif market['key'] == 'totals' and point == TOTALS_POINT:
-                if name == 'Over':
-                    outcomes['over_2.5'] = price
-                elif name == 'Under':
-                    outcomes['under_2.5'] = price
-    return outcomes
+        mapped = _map_market(market.get('key', ''), sport_key)
+        if mapped is None:
+            continue
+        kind, period = mapped
+        outcomes = market.get('outcomes', [])
+        line = _read_main_line(kind, outcomes, home_team) if kind != 'moneyline' else None
+        if kind != 'moneyline' and line is None:
+            continue
+        sides = TOTAL_SIDES if kind == 'total' else {home_team: 'home', away_team: 'away', 'Draw': 'draw'}
+        for outcome in outcomes:
+            side, point = sides.get(outcome.get('name')), outcome.get('point')
+            if side is None or (kind == 'spread' and side == 'draw'):
+                continue
+            expected = -line if kind == 'spread' and side == 'away' and line is not None else line
+            if kind != 'moneyline' and point != expected:
+                continue
+            prices[f'{kind}_{side}_{period}'] = outcome.get('price')
+        if line is not None:
+            prices[f'{kind}_line_{period}'] = line
+    return prices
 
 
 class OddsApi(BaseOddsSource):
@@ -155,7 +190,7 @@ class OddsApi(BaseOddsSource):
             The name of the environment variable holding your API key.
 
         markets:
-            The markets to price, e.g. `['h2h', 'totals']`. The default `None` uses both.
+            The markets to price, e.g. `['h2h', 'totals']`. The default `None` uses `h2h`, `totals` and `spreads`.
 
         regions:
             The bookmaker regions, e.g. `['eu', 'uk']`. The default `None` uses `['eu']`.
@@ -230,7 +265,8 @@ class OddsApi(BaseOddsSource):
             kickoff = pd.Timestamp(event['commence_time'])
             if snapshot is None or abs((kickoff + offset) - snapshot) > SNAPSHOT_TOLERANCE:
                 continue
-            records.extend(self._build_event_records(event, kickoff, league, division, year, event_status, minutes))
+            season = (sport, league, division, year)
+            records.extend(self._build_event_records(event, kickoff, season, event_status, minutes))
         return records
 
     def _read_live_records(self: Self, payload: RawPayload, events: list[dict]) -> list[dict]:
@@ -243,23 +279,24 @@ class OddsApi(BaseOddsSource):
             kickoff = pd.Timestamp(event['commence_time'])
             elapsed = (now - kickoff).total_seconds() / 60 if now is not None else 0
             event_status, minutes = ('inplay', _round_minutes(elapsed)) if elapsed > 0 else ('preplay', 0)
-            records.extend(self._build_event_records(event, kickoff, league, division, year, event_status, minutes))
+            season = (sport, league, division, year)
+            records.extend(self._build_event_records(event, kickoff, season, event_status, minutes))
         return records
 
     def _build_event_records(
         self: Self,
         event: dict,
         kickoff: pd.Timestamp,
-        league: str,
-        division: int,
-        year: int,
+        season: tuple[str, str, int, int],
         event_status: str,
         minutes: int,
     ) -> list[dict]:
         """Return one row per bookmaker of a match, with its markets as columns."""
+        sport, league, division, year = season
+        sport_key = event.get('sport_key', sport)
         records = []
         for bookmaker in event.get('bookmakers', []):
-            outcomes = _derive_outcomes(bookmaker, event['home_team'], event['away_team'])
+            outcomes = _derive_outcomes(bookmaker, event['home_team'], event['away_team'], sport_key)
             if not outcomes:
                 continue
             records.append(

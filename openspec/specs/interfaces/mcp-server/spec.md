@@ -123,7 +123,7 @@ object with the records `X` and `O` of the games not yet played, in the shape th
 `model` SHALL be a scikit-learn estimator written as a Python expression or a bettor named as `models.py:BETTOR`.
 
 #### Scenario: The model expression reaches the model
-- **WHEN** a client backtests `OddsComparisonBettor(betting_markets=["home_win"])` and `OddsComparisonBettor()` on the
+- **WHEN** a client backtests `OddsComparisonBettor(betting_markets=["moneyline_home_regulation"])` and `OddsComparisonBettor()` on the
   same saved dataloader
 - **THEN** the first record of the single-market backtest has fewer `Number of bets` than that of the full backtest
 

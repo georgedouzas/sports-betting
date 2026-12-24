@@ -19,6 +19,7 @@ GAMES_URL = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreb
 LEAGUE = 'NBA'
 EXHIBITION = 'ALLSTAR'
 PRESEASON = 1
+QUARTERS = 4
 MONTHS = [(-1, month) for month in (9, 10, 11, 12)] + [(0, month) for month in (1, 2, 3, 4, 5, 6, 7)]
 
 
@@ -33,6 +34,14 @@ def _is_competition_game(event: dict[str, Any]) -> bool:
 def _is_placeholder(side: dict[str, Any]) -> bool:
     """Return whether a side is a slot the feed has not filled yet, which it names `TBD` under a negative id."""
     return str(side.get('team', {}).get('id', '')).startswith('-')
+
+
+def _read_periods(side: dict[str, Any], prefix: str) -> dict[str, float]:
+    """Return the points of a side in each quarter, and in the overtimes summed, from ESPN's line scores."""
+    scores = {int(line.get('period', 0)): float(line.get('value', 0)) for line in side.get('linescores') or []}
+    periods = {f'{prefix}_score_{quarter}q': scores.get(quarter, np.nan) for quarter in range(1, QUARTERS + 1)}
+    periods[f'{prefix}_score_ot'] = sum(points for period, points in scores.items() if period > QUARTERS)
+    return periods
 
 
 def _read_games(content: bytes, year: int) -> pd.DataFrame:
@@ -58,6 +67,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
                 'away_team': away.get('team', {}).get('displayName'),
                 'home_points': int(home.get('score', -1)) if played else -1,
                 'away_points': int(away.get('score', -1)) if played else -1,
+                **(_read_periods(home, 'home') | _read_periods(away, 'away') if played else {}),
             },
         )
     frame = pd.DataFrame(records)
@@ -68,7 +78,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
 
 
 class NBAStats(BaseStatsSource):
-    """The NBA schedule and final scores from ESPN, updated through a season, with home and away markets.
+    """The NBA schedule and final scores from ESPN, updated through a season, with the score of each quarter.
 
     Read more in the [user guide][user-guide].
 

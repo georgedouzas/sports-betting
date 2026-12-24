@@ -14,7 +14,6 @@ from sportsbet.sources import (
     BaseStatsSchema,
     SampleSoccerOdds,
     SampleSoccerStats,
-    derive_market_outcomes,
     optional_col,
     required_col,
 )
@@ -134,11 +133,18 @@ def odds_schema() -> type[BaseOddsSchema]:
     return OddsSchema
 
 
-MARKETS = ['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5']
+MARKETS = [
+    'moneyline_home_regulation',
+    'moneyline_draw_regulation',
+    'moneyline_away_regulation',
+    'total_over_regulation',
+    'total_under_regulation',
+]
 PROVIDERS = ['market_average', 'market_maximum']
 FEATURES = ['home_points_avg', 'away_points_avg']
 IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
-BASE_ODDS = {'home_win': 1.80, 'draw': 3.40, 'away_win': 4.20, 'over_2.5': 1.90, 'under_2.5': 1.95}
+BASE_ODDS = dict(zip(MARKETS, [1.80, 3.40, 4.20, 1.90, 1.95], strict=True))
+SCORES = ['home_score', 'away_score', 'home_score_regulation', 'away_score_regulation']
 PROVIDER_FACTOR = {'market_average': 0.98, 'market_maximum': 1.06}
 MATCHES: list[dict] = [
     {
@@ -269,9 +275,9 @@ def long_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
             'away_team': match['away'],
         }
         for status, minutes, home_goals, away_goals in _timeline(match):
-            markets = (
-                derive_market_outcomes(pd.Series([home_goals]), pd.Series([away_goals]), MARKETS).iloc[0].to_dict()
-            )
+            scores = {} if status == 'preplay' else {'home_score': home_goals, 'away_score': away_goals}
+            if status == 'postplay':
+                scores.update(home_score_regulation=home_goals, away_score_regulation=away_goals)
             features = (
                 dict(zip(FEATURES, match['form'], strict=True)) if status == 'preplay' else dict.fromkeys(FEATURES)
             )
@@ -280,9 +286,7 @@ def long_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
                     **identity,
                     'event_status': status,
                     'event_time': pd.Timedelta(minutes=minutes),
-                    'home_goals': home_goals,
-                    'away_goals': away_goals,
-                    **markets,
+                    **scores,
                     **features,
                 },
             )
@@ -297,12 +301,13 @@ def long_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
                         'event_time': pd.Timedelta(minutes=minutes),
                         'provider': provider,
                         **{market: round(base * factor, 2) for market, base in BASE_ODDS.items()},
+                        'total_line_regulation': 2.5,
                     },
                 )
-    stats = pd.DataFrame(stats_records)[
-        ['event_status', 'event_time', *IDENTITY, 'home_goals', 'away_goals', *MARKETS, *FEATURES]
+    stats = pd.DataFrame(stats_records).reindex(columns=['event_status', 'event_time', *IDENTITY, *SCORES, *FEATURES])
+    odds = pd.DataFrame(odds_records)[
+        ['event_status', 'event_time', *IDENTITY, 'provider', *MARKETS, 'total_line_regulation']
     ]
-    odds = pd.DataFrame(odds_records)[['event_status', 'event_time', *IDENTITY, 'provider', *MARKETS]]
     return stats, odds
 
 
@@ -323,8 +328,10 @@ def basketball_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
                 'event_status': 'postplay',
                 'event_time': 0,
                 **common,
-                'home_win': int(home_points > away_points),
-                'away_win': int(away_points > home_points),
+                'home_score': home_points,
+                'away_score': away_points,
+                'home_score_regulation': home_points,
+                'away_score_regulation': away_points,
             },
         )
         odds.append(
@@ -333,8 +340,8 @@ def basketball_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
                 'event_time': 0,
                 **common,
                 'provider': 'pinnacle',
-                'home_win': 1.8,
-                'away_win': 2.1,
+                'moneyline_home_game': 1.8,
+                'moneyline_away_game': 2.1,
             },
         )
     return pd.DataFrame(stats), pd.DataFrame(odds)

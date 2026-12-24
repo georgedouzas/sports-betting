@@ -129,7 +129,7 @@ def test_to_snapshots_inplay_price_at_minute(odds_api):
     assert set(snapshots['event_status']) == {'inplay'}
     assert set(snapshots['event_time']) == {45}
     assert set(snapshots['provider']) == {'pinnacle'}
-    assert snapshots.set_index('home_team').loc['Man United', 'home_win'] == pytest.approx(1.8)
+    assert snapshots.set_index('home_team').loc['Man United', 'moneyline_home_regulation'] == pytest.approx(1.8)
 
 
 def test_to_snapshots_renames_vendor_markets(odds_api):
@@ -138,11 +138,82 @@ def test_to_snapshots_renames_vendor_markets(odds_api):
     content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [_event('Arsenal', 'Chelsea')]}).encode()
     snapshots = odds_api.to_snapshots([_payload(odds_api, key, content)])
     row = snapshots.iloc[0]
-    assert row['home_win'] == pytest.approx(1.8)
-    assert row['away_win'] == pytest.approx(4.2)
-    assert row['draw'] == pytest.approx(3.5)
-    assert row['over_2.5'] == pytest.approx(1.9)
-    assert row['under_2.5'] == pytest.approx(1.95)
+    markets = [
+        'moneyline_home_regulation',
+        'moneyline_away_regulation',
+        'moneyline_draw_regulation',
+        'total_over_regulation',
+        'total_under_regulation',
+        'total_line_regulation',
+    ]
+    assert row[markets].tolist() == pytest.approx([1.8, 4.2, 3.5, 1.9, 1.95, 2.5])
+
+
+def _basketball_event(markets):
+    """Build a basketball event priced by one bookmaker in the given markets."""
+    event = _event('Boston Celtics', 'New York Knicks')
+    event['sport_key'] = 'basketball_nba'
+    event['bookmakers'][0]['markets'] = markets
+    return event
+
+
+def _read_basketball(odds_api, markets):
+    """Return the one snapshot row of a basketball event priced in the given markets."""
+    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if item.key.endswith('preplay__0'))
+    event = _basketball_event(markets)
+    content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [event]}).encode()
+    schedule = SCHEDULE.assign(home_team='Boston Celtics', away_team='New York Knicks')
+    item = next(item for item in odds_api.list_required_items([], schedule) if item.key == key)
+    return odds_api.to_snapshots([RawPayload(item=item, content=content)]).iloc[0]
+
+
+def test_to_snapshots_basketball_total_keeps_own_line(odds_api):
+    """Test a basketball total and spread keep their lines and settle on the game."""
+    row = _read_basketball(
+        odds_api,
+        [
+            {
+                'key': 'totals',
+                'outcomes': [
+                    {'name': 'Over', 'price': 1.91, 'point': 221.5},
+                    {'name': 'Under', 'price': 1.91, 'point': 221.5},
+                ],
+            },
+            {
+                'key': 'spreads',
+                'outcomes': [
+                    {'name': 'Boston Celtics', 'price': 1.9, 'point': -4.5},
+                    {'name': 'New York Knicks', 'price': 1.92, 'point': 4.5},
+                ],
+            },
+            {'key': 'h2h', 'outcomes': [{'name': 'Boston Celtics', 'price': 1.5}]},
+        ],
+    )
+    markets = ['total_over_game', 'total_line_game', 'spread_home_game', 'spread_away_game', 'spread_line_game']
+    assert row[markets].tolist() == pytest.approx([1.91, 221.5, 1.9, 1.92, -4.5])
+    assert row['moneyline_home_game'] == pytest.approx(1.5)
+
+
+def test_to_snapshots_first_quarter_market(odds_api):
+    """Test a first-quarter key maps to the first quarter, and a fourth-quarter key is left out."""
+    row = _read_basketball(
+        odds_api,
+        [
+            {
+                'key': 'h2h_q1',
+                'outcomes': [{'name': 'Boston Celtics', 'price': 1.7}, {'name': 'New York Knicks', 'price': 2.2}],
+            },
+            {
+                'key': 'totals_q4',
+                'outcomes': [
+                    {'name': 'Over', 'price': 1.9, 'point': 55.5},
+                    {'name': 'Under', 'price': 1.9, 'point': 55.5},
+                ],
+            },
+        ],
+    )
+    assert row[['moneyline_home_1q', 'moneyline_away_1q']].tolist() == pytest.approx([1.7, 2.2])
+    assert not [col for col in row.index if col.endswith('_4q')]
 
 
 def test_to_snapshots_drops_unrequested_match(odds_api):

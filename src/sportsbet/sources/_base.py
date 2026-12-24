@@ -23,7 +23,7 @@ from multidict import CIMultiDict, CIMultiDictProxy
 from pandera.typing.pandas import Timedelta
 from yarl import URL
 
-from ..core import STATUSES, ParamGrid
+from ..core import EVENT_COLS, IDENTITY_COLS, ODDS_FORMATS, STATUSES, ParamGrid, convert_odds, is_line
 
 CONNECTIONS_LIMIT = 20
 ROLLING_GAMES = 3
@@ -334,8 +334,12 @@ class BaseOddsSchema(BaseSchema):
         ...     home_team: str = required_col()
         ...     away_team: str = required_col()
         ...     provider: str = required_col()
-        ...     home_win: float = optional_col(include=['preplay', 'inplay'], fixed=False)
-        ...     away_win: float = optional_col(include=['preplay', 'inplay'], fixed=False)
+        ...     moneyline_home_game: float = optional_col(include=['preplay', 'inplay'], fixed=False)
+        ...     moneyline_away_game: float = optional_col(include=['preplay', 'inplay'], fixed=False)
+        ...     spread_line_game: float = optional_col(include=['preplay', 'inplay'], fixed=False)
+        >>> # The line is not a price.
+        >>> MyOddsSchema.list_odds_cols()
+        ['moneyline_home_game', 'moneyline_away_game']
     """
 
     @classmethod
@@ -345,10 +349,12 @@ class BaseOddsSchema(BaseSchema):
         Returns:
             cols:
                 The columns carrying a price, which is every column that is neither part of the snapshot
-                identity nor the provider.
+                identity, the provider, nor a line.
         """
         schema_cols = list(cls.to_schema().columns.keys())
-        return [col for col in schema_cols if col not in cls.list_snapshot_cols() and col != 'provider']
+        return [
+            col for col in schema_cols if col not in cls.list_snapshot_cols() and col != 'provider' and not is_line(col)
+        ]
 
     @pa.dataframe_check
     @classmethod
@@ -371,6 +377,25 @@ class BaseOddsSchema(BaseSchema):
         out = pd.Series(True, index=df.index)
         out.loc[is_post] = ok_post
         return out
+
+    @pa.dataframe_check
+    @classmethod
+    def check_decimal_prices(cls, df: pd.DataFrame) -> pd.Series:
+        """Check that every price is a decimal price, greater than one.
+
+        Args:
+            df:
+                The snapshots to check.
+
+        Returns:
+            passing:
+                True for every row whose prices are missing or greater than one.
+        """
+        odds_cols = [col for col in cls.list_odds_cols() if col in df.columns]
+        if not odds_cols:
+            return pd.Series(True, index=df.index)
+        prices = df[odds_cols].apply(pd.to_numeric, errors='coerce')
+        return (prices.isna() | prices.gt(1)).all(axis=1)
 
 
 class BaseSource(ABC):
@@ -518,7 +543,7 @@ class BaseStatsSource(BaseSource):
     Examples:
         >>> import io
         >>> import pandas as pd
-        >>> from sportsbet.sources import BaseStatsSource, RawItem, RawPayload, derive_market_outcomes
+        >>> from sportsbet.sources import BaseStatsSource, RawItem, RawPayload
         >>> IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
         >>>
         >>> class MyStats(BaseStatsSource):
@@ -543,10 +568,14 @@ class BaseStatsSource(BaseSource):
         ...         games['date'] = pd.to_datetime(games['date'], utc=True)
         ...         preplay = games[IDENTITY].assign(event_status='preplay', event_time=0,
         ...                                          home_form=games['home_form'])
-        ...         postplay = games[IDENTITY].assign(event_status='postplay', event_time=0)
-        ...         outcomes = derive_market_outcomes(games['home_goals'], games['away_goals'], ['home_win', 'draw',
-        ...                                                                               'away_win'])
-        ...         postplay = pd.concat([postplay, outcomes], axis=1)
+        ...         postplay = games[IDENTITY].assign(
+        ...             event_status='postplay',
+        ...             event_time=0,
+        ...             home_score=games['home_goals'],
+        ...             away_score=games['away_goals'],
+        ...             home_score_regulation=games['home_goals'],
+        ...             away_score_regulation=games['away_goals'],
+        ...         )
         ...         return pd.concat([preplay, postplay], ignore_index=True)
         >>>
         >>> source = MyStats()
@@ -559,8 +588,8 @@ class BaseStatsSource(BaseSource):
         >>> snapshots = source.to_snapshots([RawPayload(item=item, content=csv)])
         >>> sorted(snapshots['event_status'].unique())
         ['postplay', 'preplay']
-        >>> snapshots.loc[snapshots['event_status'].eq('postplay'), 'home_win'].item()
-        1.0
+        >>> snapshots.loc[snapshots['event_status'].eq('postplay'), ['home_score', 'away_score']].to_numpy().tolist()
+        [[2.0, 1.0]]
     """
 
     kind: ClassVar[str] = 'stats'
@@ -599,13 +628,58 @@ class BaseOddsSource(BaseSource):
         >>> source = MyOdds()
         >>> source.kind
         'odds'
-        >>> csv = b'date,league,division,year,home_team,away_team,provider,home_win,draw,away_win\n'
+        >>> csv = b'date,league,division,year,home_team,away_team,provider,'
+        >>> csv += b'moneyline_home_regulation,moneyline_draw_regulation,moneyline_away_regulation\n'
         >>> csv += b'2025-08-16,Ruritania,1,2025,A,B,acme,1.8,3.4,4.2\n'
         >>> item = source.list_required_items([{'year': 2025}])[0]
         >>> snapshots = source.to_snapshots([RawPayload(item=item, content=csv)])
         >>> # The markets are the columns, and the provider is a column too.
-        >>> snapshots[['provider', 'home_win', 'event_status']].to_dict('records')
-        [{'provider': 'acme', 'home_win': 1.8, 'event_status': 'preplay'}]
+        >>> snapshots[['provider', 'moneyline_home_regulation', 'event_status']].to_dict('records')
+        [{'provider': 'acme', 'moneyline_home_regulation': 1.8, 'event_status': 'preplay'}]
     """
 
     kind: ClassVar[str] = 'odds'
+    odds_format: ClassVar[str] = 'decimal'
+
+    def convert_prices(self: Self, snapshots: pd.DataFrame) -> pd.DataFrame:
+        """Convert the prices of snapshots from the source's `odds_format` into decimal odds.
+
+        The lines and the identity columns are left as they are.
+
+        Args:
+            snapshots:
+                The snapshots `to_snapshots` returned.
+
+        Returns:
+            snapshots:
+                The snapshots with decimal prices.
+
+        Raises:
+            ValueError:
+                If `odds_format` is not one of `decimal`, `american` and `fractional`.
+
+        Examples:
+            >>> import pandas as pd
+            >>> from sportsbet.sources import FootballDataOdds
+            >>> class AmericanOdds(FootballDataOdds):
+            ...     odds_format = 'american'
+            >>> snapshots = pd.DataFrame(
+            ...     {'provider': ['acme'], 'moneyline_home_game': [-200], 'spread_line_game': [-4.5]},
+            ... )
+            >>> AmericanOdds().convert_prices(snapshots).to_dict('records')
+            [{'provider': 'acme', 'moneyline_home_game': 1.5, 'spread_line_game': -4.5}]
+        """
+        if self.odds_format not in ODDS_FORMATS:
+            msg = f'Odds format `{self.odds_format}` is not one of {list(ODDS_FORMATS)}.'
+            raise ValueError(msg)
+        prices = [
+            col
+            for col in snapshots.columns
+            if col not in [*EVENT_COLS, *IDENTITY_COLS, 'provider'] and not is_line(col)
+        ]
+        if self.odds_format == 'decimal' or not prices:
+            return snapshots
+        converted = snapshots.copy()
+        for col in prices:
+            converted[col] = convert_odds(converted[col], self.odds_format)
+        return converted

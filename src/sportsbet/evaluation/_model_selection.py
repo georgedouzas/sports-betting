@@ -20,7 +20,7 @@ from sklearn.utils import check_consistent_length
 from sklearn.utils.validation import check_is_fitted
 
 from ..core import BoolData, Data, Indices
-from ._base import BaseBettor, _check_is_dataframe, _compute_sharpe_ratio, _run_bankroll
+from ._base import BaseBettor, _check_is_dataframe, _compute_bet_returns, _compute_sharpe_ratio, _run_bankroll
 
 TSCV = TimeSeriesSplit(n_splits=3)
 COUNT_COLUMN = Column(int, Check.ge(0), coerce=True)
@@ -71,9 +71,9 @@ def _fit_bet(
     probabilities, odds, value_bets = bettor._predict_value_bets(X_test, O_test)
 
     Y_test = Y.iloc[test_ind]
-    returns = np.nan_to_num((Y_test[bettor.feature_names_out_].to_numpy() * odds - 1) * value_bets)
-    betting_returns = returns[returns != 0]
-    n_bets = (returns != 0).sum(axis=0)
+    returns, placed = _compute_bet_returns(Y_test[bettor.feature_names_out_].to_numpy(dtype=float), odds, value_bets)
+    betting_returns = returns[placed]
+    n_bets = placed.sum(axis=0)
     n_bets[n_bets == 0] = 1
     stakes, cash = _run_bankroll(
         bettor.staking_,
@@ -95,7 +95,7 @@ def _fit_bet(
         'Testing start': X.index[test_ind[0]].date(),
         'Testing end': X.index[test_ind[-1]].date(),
         'Number of betting days': X.index[test_ind].normalize().unique().size,
-        'Number of bets': (returns != 0).sum(),
+        'Number of bets': placed.sum(),
         'Yield percentage per bet': round(100 * betting_returns.mean() if betting_returns.size > 0 else 0, 1),
         'Total staked': total_staked,
         'Yield percentage': round(100 * profits.sum() / total_staked if total_staked > 0 else 0.0, 1),
@@ -109,7 +109,7 @@ def _fit_bet(
         **results,
         **{
             f'Number of bets ({market})': ret
-            for market, ret in zip(bettor.betting_markets_, (returns != 0).sum(axis=0), strict=True)
+            for market, ret in zip(bettor.betting_markets_, placed.sum(axis=0), strict=True)
         },
         **{
             f'Yield percentage per bet ({market})': ret
@@ -190,7 +190,8 @@ def backtest(
         ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
         ... )
         >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
-        >>> bettor = OddsComparisonBettor(betting_markets=['home_win', 'draw', 'away_win'])
+        >>> markets = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
+        >>> bettor = OddsComparisonBettor(betting_markets=markets)
         >>> results = backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2))
         >>> # The folds run forward in time, so a model is never tested on a match it was trained on.
         >>> list(results.index.names)

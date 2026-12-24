@@ -72,7 +72,7 @@ len(X_fix)
 
 outcomes = Y_train.sum()
 outcomes.index = outcomes.index.str.split('__').str[0]
-outcomes = outcomes[['home_win', 'draw', 'away_win']]
+outcomes = outcomes[['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']]
 
 fig, ax = plt.subplots()
 ax.bar(outcomes.index, outcomes.to_numpy(), color=['tab:green', 'tab:grey', 'tab:red'])

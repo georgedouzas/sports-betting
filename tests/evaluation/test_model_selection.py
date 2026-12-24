@@ -23,7 +23,7 @@ from sportsbet.evaluation import (
     backtest,
 )
 from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
-from tests.evaluation import O_train, TestBettor, X_train, Y_train
+from tests.evaluation import O_train, PushBettor, TestBettor, X_train, Y_train, build_totals_data
 
 CV_MSG = re.escape('Parameter `cv` should be a TimeSeriesSplit cross-validator object.')
 
@@ -92,7 +92,13 @@ def test_bettor_grid_search_cv_fit(n_splits):
     """Test the fit of bettor grid search cross validation over moment-aware data."""
     bgscv = BettorGridSearchCV(
         estimator=TestBettor(),
-        param_grid={'betting_markets': [None, ['draw'], ['home_win', 'away_win']]},
+        param_grid={
+            'betting_markets': [
+                None,
+                ['moneyline_draw_regulation'],
+                ['moneyline_home_regulation', 'moneyline_away_regulation'],
+            ],
+        },
         cv=TimeSeriesSplit(n_splits),
     )
     bgscv.fit(X_train, Y_train, O_train)
@@ -120,10 +126,10 @@ RECORDED_BACKTEST = {
     'Yield percentage per bet': [-0.3, 10.1],
     'ROI percentage': [-0.1, 2.2],
     'Final cash': [9994.5, 10217.5],
-    'Number of bets (home_win)': [30, 29],
-    'Number of bets (away_win)': [13, 14],
-    'Yield percentage per bet (home_win)': [-13.3, 11.1],
-    'Yield percentage per bet (away_win)': [29.8, 8.0],
+    'Number of bets (moneyline_home_regulation)': [30, 29],
+    'Number of bets (moneyline_away_regulation)': [13, 14],
+    'Yield percentage per bet (moneyline_home_regulation)': [-13.3, 11.1],
+    'Yield percentage per bet (moneyline_away_regulation)': [29.8, 8.0],
 }
 DAILY_SCORE = 1.146740496606021
 BETTING_DAYS = [44, 40]
@@ -208,16 +214,16 @@ def _make_one_value_bet_data(days: list[int], away_wins: list[bool]) -> tuple[pd
     X = pd.DataFrame({'feature': np.arange(len(days), dtype=float)}, index=index)
     Y = pd.DataFrame(
         {
-            'home_win__postplay__0min': [not win for win in away_wins],
-            'draw__postplay__0min': [False] * len(days),
-            'away_win__postplay__0min': away_wins,
+            'moneyline_home_regulation__postplay__0min': [not win for win in away_wins],
+            'moneyline_draw_regulation__postplay__0min': [False] * len(days),
+            'moneyline_away_regulation__postplay__0min': away_wins,
         },
     )
     O = pd.DataFrame(
         {
-            'market_average__home_win__preplay__0min': [4.0] * len(days),
-            'market_average__draw__preplay__0min': [5.0] * len(days),
-            'market_average__away_win__preplay__0min': [6.0] * len(days),
+            'market_average__moneyline_home_regulation__preplay__0min': [4.0] * len(days),
+            'market_average__moneyline_draw_regulation__preplay__0min': [5.0] * len(days),
+            'market_average__moneyline_away_regulation__preplay__0min': [6.0] * len(days),
         },
     )
     return X, Y, O
@@ -226,7 +232,11 @@ def _make_one_value_bet_data(days: list[int], away_wins: list[bool]) -> tuple[pd
 def test_backtest_stakes_scaled_down_to_cash():
     """Scale a day's stakes down in proportion so they add up to the cash at its start."""
     X, Y, O = _make_one_value_bet_data([1, 2, 3, 4, 5, 5, 6, 6], [False] * 8)
-    bettor = TestBettor(betting_markets=['home_win', 'draw', 'away_win'], init_cash=1000.0, stake=600.0)
+    bettor = TestBettor(
+        betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+        init_cash=1000.0,
+        stake=600.0,
+    )
     results = backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2), n_jobs=1)
     assert results['Number of bets'].tolist() == [2, 2]
     assert results['Total staked'].tolist() == [1000.0, 1000.0]
@@ -238,7 +248,7 @@ def test_backtest_cash_runs_out_stakes_nothing_more():
     """Stake nothing once the cash of a split reaches zero."""
     X, Y, O = _make_one_value_bet_data([1, 2, 3, 4, 5, 6, 7, 8], [True, True, True, True, False, True, False, True])
     bettor = TestBettor(
-        betting_markets=['home_win', 'draw', 'away_win'],
+        betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
         init_cash=100.0,
         stake=ProportionalStaking(fraction=1.0),
     )
@@ -252,7 +262,9 @@ def test_backtest_nothing_staked_zero_metrics():
     """Report zero staked metrics for a split without value bets."""
     X, Y, O = _make_one_value_bet_data([1, 2, 3, 4, 5, 6, 7, 8], [False] * 8)
     O[:] = 2.0
-    bettor = TestBettor(betting_markets=['home_win', 'draw', 'away_win'])
+    bettor = TestBettor(
+        betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+    )
     results = backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2), n_jobs=1)
     for column in ('Total staked', 'Yield percentage', 'ROI percentage', 'Max drawdown percentage'):
         assert results[column].tolist() == [0.0, 0.0], column
@@ -286,7 +298,9 @@ def test_backtest_invalid_stakes_raise_value_error(staking, message):
 
 def test_backtest_result_columns_three_markets():
     """Order the columns as the unit metrics, the staked metrics, then the metrics per market."""
-    bettor = TestBettor(betting_markets=['home_win', 'draw', 'away_win'])
+    bettor = TestBettor(
+        betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+    )
     results = backtest(bettor, X_train, Y_train, O_train, cv=TimeSeriesSplit(2), n_jobs=1)
     assert list(results.index.names) == ['Training start', 'Training end', 'Testing start', 'Testing end']
     assert list(results.columns) == [
@@ -300,12 +314,12 @@ def test_backtest_result_columns_three_markets():
         'Max drawdown percentage',
         'Sharpe ratio',
         'Sharpe ratio (unit stakes)',
-        'Number of bets (home_win)',
-        'Number of bets (draw)',
-        'Number of bets (away_win)',
-        'Yield percentage per bet (home_win)',
-        'Yield percentage per bet (draw)',
-        'Yield percentage per bet (away_win)',
+        'Number of bets (moneyline_home_regulation)',
+        'Number of bets (moneyline_draw_regulation)',
+        'Number of bets (moneyline_away_regulation)',
+        'Yield percentage per bet (moneyline_home_regulation)',
+        'Yield percentage per bet (moneyline_draw_regulation)',
+        'Yield percentage per bet (moneyline_away_regulation)',
     ]
 
 
@@ -356,16 +370,38 @@ def test_bettor_grid_search_cv_fit_searches_kelly_fraction():
 
 def test_backtest_search_over_markets_leaves_unbet_markets_empty():
     """Leave the metrics of a market empty in a split whose best bettor did not bet it."""
-    bgscv = BettorGridSearchCV(TestBettor(), {'betting_markets': [['draw'], ['home_win']]}, cv=TimeSeriesSplit(2))
+    bgscv = BettorGridSearchCV(
+        TestBettor(),
+        {'betting_markets': [['moneyline_draw_regulation'], ['moneyline_home_regulation']]},
+        cv=TimeSeriesSplit(2),
+    )
     results = backtest(bgscv, X_train, Y_train, O_train, cv=TimeSeriesSplit(3), n_jobs=1)
-    assert results[['Number of bets (draw)', 'Number of bets (home_win)']].isna().any().all()
+    assert (
+        results[['Number of bets (moneyline_draw_regulation)', 'Number of bets (moneyline_home_regulation)']]
+        .isna()
+        .any()
+        .all()
+    )
     BACKTEST_RESULTS_SCHEMA.validate(results)
 
 
-@pytest.mark.parametrize('betting_markets', [['home_win'], ['home_win', 'draw'], None])
+@pytest.mark.parametrize(
+    'betting_markets',
+    [['moneyline_home_regulation'], ['moneyline_home_regulation', 'moneyline_draw_regulation'], None],
+)
 def test_backtest_any_number_of_markets(betting_markets):
     """Test a bettor betting on one market works, as one betting on all of them does."""
     dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
     X, Y, O = dataloader.extract_train_data(odds_type='market_average')
     bettor = OddsComparisonBettor(alpha=0.03, betting_markets=betting_markets)
     assert not backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2)).empty
+
+
+def test_backtest_push_returns_stake():
+    """Test a value bet that settles void returns its stake, so it counts as a bet of zero return."""
+    X, Y, O = build_totals_data([0.5] * 6)
+    bettor = PushBettor(betting_markets=['total_over_regulation', 'total_under_regulation'], init_cash=1000.0)
+    results = backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2), n_jobs=1)
+    assert (results['Number of bets'] > 0).all()
+    assert (results['Yield percentage per bet'] == 0).all()
+    assert (results['Final cash'] == bettor.init_cash).all()

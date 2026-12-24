@@ -12,7 +12,6 @@ from bs4 import BeautifulSoup
 
 from ...core import COLUMN_SEPARATOR, IDENTITY_COLS, ParamGrid
 from .._base import ENCODING, ROLLING_GAMES, BaseSource, RawItem, RawPayload, read_csv_content
-from .._utils import derive_market_outcomes
 
 URL = 'https://www.football-data.co.uk'
 BASE_URLS = [
@@ -111,7 +110,7 @@ COLS_MAPPING = {
     'BbAHh': 'odds__betbrain__size_of_asian_handicap_home_team__full_time_goals',
     'GBAH': 'odds__gamebookers__size_of_handicap_home_team__full_time_goals',
     'AHh': 'odds__market_average__size_of_handicap_home_team__full_time_goals',
-    'AHCh': 'odds__market_average_closing__size_of_asian_handicap_home_team__full_time_goals',
+    'AHCh': 'odds__market_average_closing__size_of_handicap_home_team__full_time_goals',
     'B365H': 'odds__bet365__home_win__full_time_goals',
     'B365D': 'odds__bet365__draw__full_time_goals',
     'B365A': 'odds__bet365__away_win__full_time_goals',
@@ -406,7 +405,7 @@ SCHEMA = [
     ),
     ('odds__market_average__size_of_handicap_home_team__full_time_goals', object),
     (
-        'odds__market_average_closing__size_of_asian_handicap_home_team__full_time_goals',
+        'odds__market_average_closing__size_of_handicap_home_team__full_time_goals',
         object,
     ),
     ('target__home_team__full_time_goals', np.int64),
@@ -434,7 +433,23 @@ SCHEMA = [
     ('target__home_team__bookings_points', float),
     ('target__away_team__bookings_points', float),
 ]
-MARKETS = ['home_win', 'draw', 'away_win', 'over_2.5', 'under_2.5']
+FEED_MARKETS = {
+    'home_win': 'moneyline_home_regulation',
+    'draw': 'moneyline_draw_regulation',
+    'away_win': 'moneyline_away_regulation',
+    'over_2.5': 'total_over_regulation',
+    'under_2.5': 'total_under_regulation',
+    'asian_handicap_home_team': 'spread_home_regulation',
+    'asian_handicap_away_team': 'spread_away_regulation',
+}
+MARKETS = list(FEED_MARKETS.values())
+TOTAL_LINE = 2.5
+HANDICAP_SIZE = 'size_of_handicap_home_team'
+SPREAD_MARKETS = ['spread_home_regulation', 'spread_away_regulation']
+TOTAL_MARKETS = ['total_over_regulation', 'total_under_regulation']
+LINES = ['total_line_regulation', 'spread_line_regulation']
+SCORES = ['home_score', 'away_score']
+PERIOD_SCORES = ['home_score_regulation', 'away_score_regulation', 'home_score_1h', 'away_score_1h']
 PROVIDERS = ['market_average', 'market_maximum']
 HALF_TIME_COLS = {
     'target__home_team__half_time_goals': 'home_half_goals',
@@ -539,11 +554,8 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
         and 'closing' not in col
         and col.endswith(
             (
-                'home_win__full_time_goals',
-                'draw__full_time_goals',
-                'away_win__full_time_goals',
-                'over_2.5__full_time_goals',
-                'under_2.5__full_time_goals',
+                *(f'{market}__full_time_goals' for market in FEED_MARKETS),
+                f'{HANDICAP_SIZE}__full_time_goals',
             ),
         )
     ]
@@ -630,57 +642,82 @@ def _to_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Explode a wide modelling frame into long `stats` and `odds`, an unplayed match keeping only pre-play."""
     modelling = modelling.reset_index() if modelling.index.name == 'date' else modelling.copy()
     feature_cols = [col for col in modelling.columns if col.endswith('avg')]
-    odds_cols = [col for col in modelling.columns if col.count(COLUMN_SEPARATOR) == 1]
 
     preplay = modelling[IDENTITY_COLS + feature_cols].assign(event_status='preplay', event_time=0)
 
     stats_frames = [preplay]
-    if {'home_half_goals', 'away_half_goals'}.issubset(modelling.columns):
-        half_mask = modelling['home_half_goals'].ge(0) & modelling['away_half_goals'].ge(0)
+    has_half = {'home_half_goals', 'away_half_goals'}.issubset(modelling.columns)
+    half_mask = (
+        modelling['home_half_goals'].ge(0) & modelling['away_half_goals'].ge(0)
+        if has_half
+        else pd.Series(False, index=modelling.index)
+    )
+    if has_half:
         inplay = modelling.loc[half_mask, IDENTITY_COLS].assign(
-            home_goals=modelling.loc[half_mask, 'home_half_goals'].astype(int),
-            away_goals=modelling.loc[half_mask, 'away_half_goals'].astype(int),
+            home_score=modelling.loc[half_mask, 'home_half_goals'].astype(int),
+            away_score=modelling.loc[half_mask, 'away_half_goals'].astype(int),
             event_status='inplay',
             event_time=45,
         )
-        outcomes = derive_market_outcomes(inplay['home_goals'], inplay['away_goals'], MARKETS)
-        inplay = pd.concat([inplay, outcomes], axis=1)
         stats_frames.append(inplay)
 
     full_mask = modelling['home_goals'].ge(0) & modelling['away_goals'].ge(0)
+    home_goals = modelling.loc[full_mask, 'home_goals'].astype(int)
+    away_goals = modelling.loc[full_mask, 'away_goals'].astype(int)
     postplay = modelling.loc[full_mask, IDENTITY_COLS].assign(
-        home_goals=modelling.loc[full_mask, 'home_goals'].astype(int),
-        away_goals=modelling.loc[full_mask, 'away_goals'].astype(int),
+        home_score=home_goals,
+        away_score=away_goals,
+        home_score_regulation=home_goals,
+        away_score_regulation=away_goals,
         event_status='postplay',
         event_time=0,
     )
-    outcomes = derive_market_outcomes(postplay['home_goals'], postplay['away_goals'], MARKETS)
-    postplay = pd.concat([postplay, outcomes], axis=1)
+    if has_half:
+        postplay['home_score_1h'] = modelling.loc[full_mask, 'home_half_goals'].where(half_mask)
+        postplay['away_score_1h'] = modelling.loc[full_mask, 'away_half_goals'].where(half_mask)
     stats_frames.append(postplay)
 
     stats = pd.concat(stats_frames, ignore_index=True)
-    stats_order = [
-        'event_status',
-        'event_time',
-        *IDENTITY_COLS,
-        'home_goals',
-        'away_goals',
-        *MARKETS,
-        *feature_cols,
-    ]
+    stats_order = ['event_status', 'event_time', *IDENTITY_COLS, *SCORES, *PERIOD_SCORES, *feature_cols]
     stats = stats.reindex(columns=[col for col in stats_order if col in stats.columns])
 
     odds_frames = []
     for provider in PROVIDERS:
-        mapping = {f'{provider}__{market}': market for market in MARKETS if f'{provider}__{market}' in odds_cols}
+        mapping = {
+            f'{provider}__{feed}': market
+            for feed, market in FEED_MARKETS.items()
+            if f'{provider}__{feed}' in modelling.columns
+        }
         if not mapping:
             continue
         provider_odds = modelling[IDENTITY_COLS + list(mapping)].rename(columns=mapping)
+        provider_odds = provider_odds.reindex(columns=IDENTITY_COLS + MARKETS)
+        totals = provider_odds[TOTAL_MARKETS].notna().any(axis=1)
+        provider_odds['total_line_regulation'] = np.where(totals, TOTAL_LINE, np.nan)
+        size = f'market_average__{HANDICAP_SIZE}'
+        line = (
+            _parse_handicap(modelling[size]) if size in modelling.columns else pd.Series(np.nan, index=modelling.index)
+        )
+        provider_odds['spread_line_regulation'] = line.where(provider_odds[SPREAD_MARKETS].notna().any(axis=1))
+        provider_odds.loc[line.isna(), SPREAD_MARKETS] = np.nan
         provider_odds = provider_odds.assign(provider=provider, event_status='preplay', event_time=0)
         odds_frames.append(provider_odds)
     odds = pd.concat(odds_frames, ignore_index=True)
-    odds = odds.reindex(columns=['event_status', 'event_time', *IDENTITY_COLS, 'provider', *MARKETS])
+    odds = odds.reindex(columns=['event_status', 'event_time', *IDENTITY_COLS, 'provider', *MARKETS, *LINES])
     return stats, odds
+
+
+def _parse_handicap(sizes: pd.Series) -> pd.Series:
+    """Read a handicap size, averaging a split size such as `-0.5,-1` into the quarter line it names."""
+
+    def parse(size: object) -> float:
+        parts = str(size).replace(' ', '').split(',')
+        try:
+            return float(np.mean([float(part) for part in parts]))
+        except ValueError:
+            return np.nan
+
+    return sizes.map(parse).astype(float)
 
 
 def _derive_division(league: str, code: str) -> int:

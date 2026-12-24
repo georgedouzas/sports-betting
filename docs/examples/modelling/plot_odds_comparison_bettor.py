@@ -38,7 +38,10 @@ X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_maxi
 #
 # `alpha` sets the margin. A larger `alpha` demands a bigger edge before it bets.
 
-bettor = OddsComparisonBettor(alpha=0.03, betting_markets=['home_win', 'draw', 'away_win'])
+bettor = OddsComparisonBettor(
+    alpha=0.03,
+    betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+)
 _ = bettor.fit(X_train, Y_train, O_train)
 
 # %%
@@ -65,7 +68,10 @@ results
 alphas = np.linspace(0.0, 0.12, 13)
 placed = []
 for alpha in alphas:
-    picky = OddsComparisonBettor(alpha=alpha, betting_markets=['home_win', 'draw', 'away_win'])
+    picky = OddsComparisonBettor(
+        alpha=alpha,
+        betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+    )
     picky.fit(X_train, Y_train, O_train)
     placed.append(int(picky.bet(X_train, O_train).sum()))
 

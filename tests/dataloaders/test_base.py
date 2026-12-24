@@ -8,6 +8,10 @@ from sportsbet.dataloaders import BaseDataLoader
 from sportsbet.sources import required_col
 from tests import SnapshotsDataLoader
 
+VOID = 0.5
+TOTAL_LINE = 2.5
+PUSH_GOALS = 3
+
 
 class _TestDataLoader(BaseDataLoader):
     """A concrete test dataloader whose snapshots and schemas are supplied directly."""
@@ -307,9 +311,8 @@ def test_extract_train_data_two_way_targets(basketball_snapshots):
     """Test basketball has no draw, and nothing is configured to make that so."""
     stats, odds = basketball_snapshots
     _, Y, _ = SnapshotsDataLoader(stats, odds).extract_train_data(odds_type='pinnacle')
-    markets = {col.split('__')[0] for col in Y.columns}
-    assert markets == {'home_win', 'away_win'}
-    assert 'draw' not in markets
+    assert Y.columns.tolist() == ['moneyline_home_game__postplay__0min', 'moneyline_away_game__postplay__0min']
+    assert Y.to_numpy().tolist() == [[0.0, 1.0], [1.0, 0.0]]
 
 
 def test_extract_train_data_reads_snapshots_without_download(long_snapshots):
@@ -318,8 +321,49 @@ def test_extract_train_data_reads_snapshots_without_download(long_snapshots):
     loader = SnapshotsDataLoader(stats, odds)
     assert loader.get_odds_types() == PROVIDERS
     _, Y, O = loader.extract_train_data(odds_type='market_average')
-    assert 'home_win__postplay__0min' in Y.columns
+    assert 'moneyline_home_regulation__postplay__0min' in Y.columns
     assert {col.split('__')[0] for col in O.columns} == {'market_average'}
+
+
+def test_extract_train_data_push_is_void(long_snapshots):
+    """Test a match won 2 to 1 against a totals line of 3 is void on the over."""
+    stats, odds = long_snapshots
+    odds = odds.assign(total_line_regulation=3.0)
+    _, Y, _ = SnapshotsDataLoader(stats, odds).extract_train_data(odds_type='market_average')
+    scores = stats[stats['event_status'] == 'postplay'].set_index('date')[['home_score', 'away_score']]
+    three_goals = scores.index[scores.sum(axis=1) == PUSH_GOALS]
+    total = Y.loc[Y.index.isin(pd.to_datetime(three_goals, utc=True)), 'total_over_regulation__postplay__0min']
+    assert not total.empty
+    assert (total == VOID).all()
+
+
+def test_extract_train_data_lines_are_features(long_snapshots):
+    """Test the totals line of the selected odds is a feature, at each odds moment the horizon keeps."""
+    stats, odds = long_snapshots
+    X, _, O = SnapshotsDataLoader(stats, odds).extract_train_data(odds_type='market_average')
+    assert (X['total_line_regulation__preplay__0min'] == TOTAL_LINE).all()
+    assert not [col for col in O.columns if '_line_' in col]
+
+
+def test_extract_train_data_refuses_quarter_market_in_play(long_snapshots):
+    """Test a market whose period has not ended in play is refused by name."""
+    stats, odds = long_snapshots
+    odds = odds.rename(columns={'moneyline_home_regulation': 'moneyline_home_1q'})
+    loader = SnapshotsDataLoader(stats, odds)
+    with pytest.raises(ValueError, match='moneyline_home_1q'):
+        loader.extract_train_data(
+            odds_type='market_average',
+            target_event_status='inplay',
+            target_event_time=pd.Timedelta('60min'),
+        )
+
+
+def test_extract_train_data_refuses_unknown_market_without_statistics(long_snapshots):
+    """Test a market the statistics do not carry and the model cannot settle is refused by name."""
+    stats, odds = long_snapshots
+    odds = odds.rename(columns={'moneyline_home_regulation': 'btts_yes'})
+    with pytest.raises(ValueError, match='btts_yes'):
+        SnapshotsDataLoader(stats, odds).extract_train_data(odds_type='market_average')
 
 
 def test_extract_train_data_input_event_status_caps_features(long_snapshots):
