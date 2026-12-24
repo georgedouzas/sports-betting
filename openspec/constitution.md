@@ -1,6 +1,17 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 15.0.0 -> 15.1.0
+Rationale: Say what mirroring the source tree means. A test file named for a sport, a concern or a surface, such as
+`test_soccer.py`, `test_leakage.py` or `test_parity_surfaces.py`, sat beside the module files and still read as a
+mirror, so the tests of one module were spread over several files and two of them held the same test twice. A test now
+lives in the one file named for the module that defines what it exercises, and a reader finds the tests of a module
+without searching. MINOR: the test layout rule gains precision, and no rule is removed.
+
+Modified sections:
+  - Tests: a test file exists only for a source module, and a test lives in the file of the module it exercises.
+
+---- history ----
 Version change: 14.0.0 -> 15.0.0
 Rationale: Remove the command line surface. The `sportsbet` command added no capability the Python API and the MCP
 server lack, yet every API parameter had to reach it, it carried presentation logic of its own, and it put `click` and
@@ -733,7 +744,12 @@ frame fails at the boundary rather than deep inside the code.
   docstring MUST be correct and runnable.
 - New logic MUST NOT reduce the coverage of the module it touches.
 - A bug fix MUST include a regression test that fails before the fix.
-- The test tree MUST mirror the source tree.
+- The test tree MUST mirror the source tree, and a test file MUST exist only for a source module:
+  `tests/<path>/test_<module>.py` holds the tests of `src/sportsbet/<path>/_<module>.py` and of nothing else, with the
+  leading underscore of a private package dropped from `<path>`, so `src/sportsbet/sources/_odds/_sample.py` is tested
+  in `tests/sources/odds/test_sample.py`.
+- A test MUST live in the file of the module that defines the function or class it exercises, and test data several
+  files share MUST live in the package's `tests/<package>/__init__.py`.
 - A test MUST be named `test_<function>_<behavior>`, beginning with the function it exercises, then a terse behavior
   phrase with articles dropped, and its docstring MUST be a single line.
 - A test MUST NOT import a private name from a private module. It MUST use the public API the way a user does, and where
@@ -1654,4 +1670,4 @@ Rationale:
 One repo-specific section keeps the body portable. A reader of another repository reads the same rules and a different
 profile.
 
-**Version**: 15.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-23
+**Version**: 15.1.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-24
