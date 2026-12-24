@@ -19,7 +19,7 @@ context: |
   context: work that contradicts it is wrong even where this field is silent.
 
   It states every rule with MUST or MUST NOT, and gives each an example and a counter-example, so a rule shows what it
-  means as well as saying it. It is at version 15.1.0. Amending it is a change in its own right, with a version bump
+  means as well as saying it. It is at version 16.0.0. Amending it is a change in its own right, with a version bump
   and a Sync Impact Report entry at the top of the file, and a rule that turns out to be wrong is amended in the open
   rather than worked around.
 

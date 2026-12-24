@@ -7,7 +7,8 @@ is checked by the `network` marked equivalence gate.
 import pandas as pd
 import pytest
 
-from sportsbet.sources import FootballDataOdds, FootballDataStats, RawItem, RawPayload
+from sportsbet.sources import FootballDataStats, RawItem, RawPayload
+from tests.sources.common import INDEX
 
 FEED = (
     'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,HS,AS,HST,AST,HC,AC,HY,AY,HR,AR,'
@@ -22,7 +23,6 @@ CLOSING_FEED = (
     'E0,10/08/2024,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20\n'
     'E0,11/08/2024,Liverpool,Everton,0,0,0,0,1.50,4.00,6.00\n'
 )
-INDEX = [('England', 1, 2025, 'https://www.football-data.co.uk/mmz4281/2425/E0.csv')]
 EXPECTED_SNAPSHOTS = 12
 
 
@@ -32,16 +32,7 @@ def payloads(feed=FEED):
     return [RawPayload(item=item, content=feed.encode('ISO-8859-1'))]
 
 
-@pytest.fixture
-def sources(monkeypatch):
-    """Statistics and odds sources whose feed index is supplied directly."""
-    stats, odds = FootballDataStats(), FootballDataOdds()
-    for source in (stats, odds):
-        monkeypatch.setattr(source, '_catalogue', INDEX, raising=False)
-    return stats, odds
-
-
-def test_stats_and_odds_declare_the_same_items(sources):
+def test_list_required_items_same_for_stats_and_odds(sources):
     """Test the shared feed file is declared once, so it is downloaded once and not twice."""
     stats, odds = sources
     params = [{'league': 'England', 'division': 1, 'year': 2025}]
@@ -51,7 +42,7 @@ def test_stats_and_odds_declare_the_same_items(sources):
     assert len(set(stats_items + odds_items)) == len(stats_items)
 
 
-def test_stats_snapshots_carry_every_moment(sources):
+def test_to_snapshots_stats_carry_every_moment(sources):
     """Test each played match becomes a pre-play, an in-play and a post-play snapshot."""
     stats, _ = sources
     snapshots = stats.to_snapshots(payloads())
@@ -60,7 +51,7 @@ def test_stats_snapshots_carry_every_moment(sources):
     assert set(snapshots.loc[snapshots['event_status'] == 'inplay', 'event_time']) == {45}
 
 
-def test_inplay_snapshots_carry_the_half_time_goals(sources):
+def test_to_snapshots_inplay_carries_half_time_goals(sources):
     """Test the in-play snapshot holds the goals at half time, not at full time."""
     stats, _ = sources
     snapshots = stats.to_snapshots(payloads())
@@ -70,7 +61,7 @@ def test_inplay_snapshots_carry_the_half_time_goals(sources):
     assert postplay.loc['Chelsea', 'home_goals'] == 1
 
 
-def test_market_outcomes_are_derived_per_moment(sources):
+def test_to_snapshots_outcomes_per_moment(sources):
     """Test the market outcomes are resolved at the moment of the snapshot."""
     stats, _ = sources
     snapshots = stats.to_snapshots(payloads())
@@ -80,7 +71,7 @@ def test_market_outcomes_are_derived_per_moment(sources):
     assert postplay.loc['Chelsea', 'away_win'] == 1
 
 
-def test_odds_snapshots_carry_every_provider(sources):
+def test_to_snapshots_odds_carry_every_provider(sources):
     """Test the odds are exploded into one row per provider."""
     _, odds = sources
     snapshots = odds.to_snapshots(payloads())
@@ -90,7 +81,7 @@ def test_odds_snapshots_carry_every_provider(sources):
     assert average.loc['Arsenal', 'home_win'] == pytest.approx(1.80)
 
 
-def test_closing_odds_backfill_the_missing_odds(sources):
+def test_to_snapshots_closing_odds_backfill_missing(sources):
     """Test an odds column absent from the feed is back-filled from its closing twin, so it is not lost."""
     _, odds = sources
     snapshots = odds.to_snapshots(payloads(CLOSING_FEED))
@@ -98,7 +89,7 @@ def test_closing_odds_backfill_the_missing_odds(sources):
     assert average.loc['Arsenal', 'home_win'] == pytest.approx(1.80)
 
 
-def test_features_precede_the_match_they_describe(sources):
+def test_to_snapshots_features_precede_match(sources):
     """Test the form features of a match hold the results before it and never its own outcome."""
     stats, _ = sources
     snapshots = stats.to_snapshots(payloads())
@@ -107,7 +98,20 @@ def test_features_precede_the_match_they_describe(sources):
     assert preplay.loc['Chelsea', 'home_points_avg'] == 0
 
 
-def test_sources_perform_no_input_output(sources):
+def test_to_snapshots_adjusted_goals_weigh_each_statistic_once(sources):
+    """Test the adjusted goals add the goals, cards, shots on target, shots and corners, each with its own weight."""
+    feed = (
+        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,HS,AS,HST,AST,HC,AC,HY,AY,HR,AR,AvgH,AvgD,AvgA\n'
+        'E0,10/08/2024,Arsenal,Chelsea,2,0,1,0,10,3,5,1,4,1,2,0,1,0,1.80,3.50,4.20\n'
+        'E0,17/08/2024,Arsenal,Liverpool,1,1,0,0,9,9,3,3,5,5,1,1,0,0,2.10,3.40,3.30\n'
+    )
+    stats, _ = sources
+    snapshots = stats.to_snapshots(payloads(feed))
+    preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team')
+    assert preplay.loc['Liverpool', 'home_adj_goals_for_avg'] == pytest.approx(3.84)
+
+
+def test_to_snapshots_performs_no_input_output(sources):
     """Test a source never fetches, so extraction can never download by accident."""
     stats, odds = sources
     params = [{'league': 'England', 'division': 1, 'year': 2025}]
@@ -123,11 +127,8 @@ TIMED_FEED = (
 )
 
 
-def test_the_date_is_the_kickoff_instant_in_utc(sources):
-    """Test the feed's UK kick-off time becomes a UTC instant, so a snapshot has a wall-clock address.
-
-    The feed publishes every league's kick-off in UK time, so summer is an hour ahead of UTC and winter is not.
-    """
+def test_to_snapshots_date_is_utc_kickoff(sources):
+    """Test the feed's UK kick-off time becomes a UTC instant, so a snapshot has a wall-clock address."""
     stats, _ = sources
     snapshots = stats.to_snapshots(payloads(TIMED_FEED))
     preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('home_team')
@@ -135,7 +136,7 @@ def test_the_date_is_the_kickoff_instant_in_utc(sources):
     assert preplay.loc['Liverpool', 'date'] == pd.Timestamp('2024-12-26 15:00')
 
 
-def test_a_snapshot_is_addressable_in_wall_clock_time(sources):
+def test_to_snapshots_addressable_in_wall_clock_time(sources):
     """Test `date + event_time` is the instant of the snapshot, which is how an odds provider is asked for a price."""
     stats, _ = sources
     snapshots = stats.to_snapshots(payloads(TIMED_FEED))
@@ -144,44 +145,36 @@ def test_a_snapshot_is_addressable_in_wall_clock_time(sources):
     assert moment == pd.Timestamp('2024-08-10 19:45')
 
 
-def test_a_league_that_was_not_selected_is_not_downloaded():
-    """Test asking for one league does not download another.
-
-    Sixteen leagues are published as a single file of their whole history, with no index, so their seasons can only be
-    read out of the file, and reading it means downloading it. They are twenty times the size of a season of the league
-    that was asked for, and the index is re-read on every preparation, so they were paid for again every time.
-    """
+def test_list_index_items_skips_unselected_league():
+    """Test asking for one league does not download another."""
     source = FootballDataStats()
     selected = [item.key for item in source.list_index_items({'league': ['Italy'], 'year': [2020]})]
     assert selected == ['index_Italy']
 
 
-def test_a_league_published_as_its_whole_history_is_downloaded_when_it_is_selected():
+def test_list_index_items_includes_selected_whole_history_league():
     """Test a league whose file is its catalogue is still fetched when it is the one being asked for."""
     source = FootballDataStats()
     selected = [item.key for item in source.list_index_items({'league': ['Brazil']})]
     assert selected == ['Brazil_1']
 
 
-def test_discovery_still_asks_about_every_league():
+def test_list_index_items_without_selection_asks_every_league():
     """Test nothing is skipped when nothing has been selected, since nothing can be selected before it is known."""
     source = FootballDataStats()
     assert len(source.list_index_items()) == len(source.list_index_items({'year': [2020]}))
     assert len(source.list_index_items()) > 1
 
 
-def test_a_selection_of_several_grids_asks_about_every_league_any_of_them_names():
+def test_list_index_items_unions_grids():
     """Test a list of grids is read as a whole, so no league that was asked for is left undownloaded."""
     source = FootballDataStats()
     selected = [item.key for item in source.list_index_items([{'league': ['Italy']}, {'league': ['Brazil']}])]
     assert sorted(selected) == ['Brazil_1', 'index_Italy']
 
 
-def test_a_grid_that_names_no_league_names_all_of_them():
-    """Test one grid without a league means every league, even beside a grid that names one.
-
-    Downloading too much is wasteful. Downloading too little leaves a league that was asked for missing, which is worse.
-    """
+def test_list_index_items_grid_without_league_means_all():
+    """Test one grid without a league means every league, even beside a grid that names one."""
     source = FootballDataStats()
     selected = source.list_index_items([{'league': ['Italy']}, {'year': [2020]}])
     assert len(selected) == len(source.list_index_items())

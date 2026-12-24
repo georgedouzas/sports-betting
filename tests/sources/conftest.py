@@ -1,77 +1,40 @@
-"""Configuration for the pytest test suite."""
+"""Fixtures of the source tests."""
 
-from importlib.resources import files
-from typing import Annotated
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
-import pandas as pd
 import pytest
 
-from sportsbet.sources import (
-    BaseOddsSchema,
-    BaseStatsSchema,
-    optional_col,
-    required_col,
-)
 
-SAMPLES_PATH = files('tests') / 'sources' / 'samples'
+def _serve_status(status: int) -> Iterator[str]:
+    """Serve every request with the given status on a local port and yield the server's address."""
 
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(status)
+            self.end_headers()
 
-@pytest.fixture
-def stats() -> pd.DataFrame:
-    """Load statistics data."""
-    stats_file = SAMPLES_PATH / 'stats.csv'
-    data = pd.read_csv(stats_file, parse_dates=['date'])
-    data['event_time'] = pd.to_timedelta(data['event_time'], unit='m').astype('timedelta64[ns]')
-    data['date'] = pd.to_datetime(data['date'], utc=True).astype('datetime64[ns, UTC]')
-    return data
+        def log_message(self, *args: object) -> None:
+            """Keep the test output quiet."""
+            return
 
-
-@pytest.fixture
-def odds() -> pd.DataFrame:
-    """Load odds data."""
-    odds_file = SAMPLES_PATH / 'odds.csv'
-    data = pd.read_csv(odds_file, parse_dates=['date'])
-    data['event_time'] = pd.to_timedelta(data['event_time'], unit='m').astype('timedelta64[ns]')
-    data['date'] = pd.to_datetime(data['date'], utc=True).astype('datetime64[ns, UTC]')
-    return data
+    server = HTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f'http://127.0.0.1:{server.server_port}'
+    finally:
+        server.shutdown()
 
 
 @pytest.fixture
-def stats_schema() -> type[BaseStatsSchema]:
-    """Load statistics schema."""
-
-    class StatsSchema(BaseStatsSchema):
-        """Statistics schema."""
-
-        date: Annotated[pd.DatetimeTZDtype, 'ns', 'utc'] = required_col()
-        league: str = required_col()
-        division: int = required_col()
-        year: int = required_col()
-        home_team: str = required_col()
-        away_team: str = required_col()
-        home_goals: int = optional_col(['inplay'], False)
-        away_goals: int = optional_col(['inplay'], False)
-        home_latest_streak: int = optional_col(['preplay'], True)
-        away_latest_streak: int = optional_col(['preplay'], True)
-
-    return StatsSchema
+def missing_server() -> Iterator[str]:
+    """A local server that answers 404 to everything."""
+    yield from _serve_status(404)
 
 
 @pytest.fixture
-def odds_schema() -> type[BaseOddsSchema]:
-    """Load odds schema."""
-
-    class OddsSchema(BaseOddsSchema):
-        """Odds schema."""
-
-        date: Annotated[pd.DatetimeTZDtype, 'ns', 'utc'] = required_col()
-        league: str = required_col()
-        division: int = required_col()
-        year: int = required_col()
-        home_team: str = required_col()
-        away_team: str = required_col()
-        provider: str = optional_col(['preplay'], True)
-        home_win: float = optional_col(['preplay', 'inplay'], False)
-        away_win: float = optional_col(['preplay', 'inplay'], False)
-
-    return OddsSchema
+def refusing_server() -> Iterator[str]:
+    """A local server that answers 401 to everything."""
+    yield from _serve_status(401)

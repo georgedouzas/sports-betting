@@ -64,25 +64,6 @@ def _build_selection(
     }
 
 
-def _build_extraction(
-    odds_type: str | None,
-    drop_na_thres: float | None,
-    target_event_status: str | None,
-    target_event_time: str | None,
-    input_event_status: str | None,
-    input_event_time: str | None,
-) -> dict[str, Any]:
-    """Return how a tool was told to extract."""
-    return build_extraction_settings(
-        odds_type=odds_type,
-        drop_na_thres=drop_na_thres,
-        target_event_status=target_event_status,
-        target_event_time=target_event_time,
-        input_event_status=input_event_status,
-        input_event_time=input_event_time,
-    )
-
-
 def _read_available_params(selection: Selection) -> list[dict]:
     """Return what can be selected."""
     stats_source, *_ = build_dataloader(**selection).sources_
@@ -105,8 +86,7 @@ def _extract_train_data(selection: Selection, extraction: dict[str, Any], output
 
 def _extract_exploration_data(selection: Selection, extraction: dict[str, Any]) -> dict[str, Any]:
     """Return the features on their own, with no targets and no odds."""
-    settings = {name: value for name, value in extraction.items() if name != 'odds_type'}
-    X = build_dataloader(**selection).extract_exploration_data(**settings)
+    X = build_dataloader(**selection).extract_exploration_data(**extraction)
     return {'X': _to_records(X)}
 
 
@@ -241,13 +221,13 @@ async def extract_train_data(
         odds_moments,
         aliases,
     )
-    extraction = _build_extraction(
-        odds_type,
-        drop_na_thres,
-        target_event_status,
-        target_event_time,
-        input_event_status,
-        input_event_time,
+    extraction = build_extraction_settings(
+        odds_type=odds_type,
+        drop_na_thres=drop_na_thres,
+        target_event_status=target_event_status,
+        target_event_time=target_event_time,
+        input_event_status=input_event_status,
+        input_event_time=input_event_time,
     )
     result: dict[str, Any] = await _offload(_extract_train_data, selection, extraction, output)
     return result
@@ -265,7 +245,6 @@ async def extract_exploration_data(
     odds_regions: list[str] | None = None,
     odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
-    odds_type: str | None = None,
     drop_na_thres: float | None = None,
     target_event_status: str | None = None,
     target_event_time: str | None = None,
@@ -285,13 +264,12 @@ async def extract_exploration_data(
         odds_moments,
         aliases,
     )
-    extraction = _build_extraction(
-        odds_type,
-        drop_na_thres,
-        target_event_status,
-        target_event_time,
-        input_event_status,
-        input_event_time,
+    extraction = build_extraction_settings(
+        drop_na_thres=drop_na_thres,
+        target_event_status=target_event_status,
+        target_event_time=target_event_time,
+        input_event_status=input_event_status,
+        input_event_time=input_event_time,
     )
     result: dict[str, Any] = await _offload(_extract_exploration_data, selection, extraction)
     return result

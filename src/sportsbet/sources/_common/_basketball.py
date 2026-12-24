@@ -7,12 +7,12 @@
 import pandas as pd
 
 from ...core import IDENTITY_COLS
+from .._base import ROLLING_GAMES
 from .._utils import derive_market_outcomes
 
 DIVISION = 1
 SEASONS_KEY = 'seasons'
 MARKETS = ['home_win', 'away_win']
-ROLLING_GAMES = 3
 FEATURES = ['points_for', 'points_against', 'wins']
 
 

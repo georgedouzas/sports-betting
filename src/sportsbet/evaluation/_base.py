@@ -19,7 +19,7 @@ from sklearn.exceptions import NotFittedError
 from sklearn.utils import check_consistent_length, check_scalar
 from sklearn.utils.validation import _check_feature_names, check_is_fitted
 
-from ..core import STATUS_RANK, BoolData, Data, parse_event_time
+from ..core import COLUMN_SEPARATOR, STATUS_RANK, BoolData, Data, parse_event_time
 
 N_ODDS_TOKENS = 4
 OUTCOME_MARKETS = ['home_win', 'draw', 'away_win']
@@ -27,7 +27,7 @@ OUTCOME_MARKETS = ['home_win', 'draw', 'away_win']
 
 def _is_odds_column(col: str) -> bool:
     """Return whether a column follows the four-token odds grammar."""
-    return len(col.split('__')) == N_ODDS_TOKENS
+    return len(col.split(COLUMN_SEPARATOR)) == N_ODDS_TOKENS
 
 
 def _check_is_dataframe(data: pd.DataFrame, name: str, *, date_index: bool = False) -> None:
@@ -46,7 +46,7 @@ def _check_markets_compatible(Y_betting_markets: list[str], O_betting_markets: l
         raise ValueError(error_msg)
 
 
-def _sharpe_ratio(profits: NDArray[np.float64], dates: pd.DatetimeIndex) -> float:
+def _compute_sharpe_ratio(profits: NDArray[np.float64], dates: pd.DatetimeIndex) -> float:
     """Return the annual Sharpe ratio of the profit per bet row, summed per calendar day over every day in range."""
     daily = pd.Series(profits, index=dates.normalize()).groupby(level=0).sum()
     calendar = pd.date_range(daily.index.min(), daily.index.max())
@@ -132,7 +132,7 @@ def derive_market_base(market: str) -> str:
         >>> derive_market_base('home_win__preplay__0min')
         'home_win'
     """
-    return market.split('__', maxsplit=1)[0]
+    return market.split(COLUMN_SEPARATOR, maxsplit=1)[0]
 
 
 def find_latest_odds_column(columns: list[str], base: str, provider: str | None = None) -> str | None:
@@ -160,7 +160,7 @@ def find_latest_odds_column(columns: list[str], base: str, provider: str | None 
     for col in columns:
         if not _is_odds_column(col):
             continue
-        col_provider, col_base, status, time = col.split('__')
+        col_provider, col_base, status, time = col.split(COLUMN_SEPARATOR)
         if col_base != base or (provider is not None and col_provider != provider):
             continue
         key = (STATUS_RANK.get(status, -1), parse_event_time(time))
@@ -325,7 +325,6 @@ class BaseStaking(BaseEstimator, metaclass=ABCMeta):
             stakes:
                 The stake of each bet, in the same shape, zero wherever `value_bets` is false.
         """
-        return np.zeros(value_bets.shape, dtype=float)
 
 
 class FixedStaking(BaseStaking):
@@ -643,7 +642,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         _check_is_dataframe(X, 'X', date_index=True)
         _check_is_dataframe(Y, 'Y')
 
-        Y_cols = [col.split('__') for col in Y.columns]
+        Y_cols = [col.split(COLUMN_SEPARATOR) for col in Y.columns]
         error_msg = (
             "Output data column names should follow a naming "
             "convention of the form `f'{betting_market}__{event_status}__{event_time}'`"
@@ -665,7 +664,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         _check_is_dataframe(X, 'X', date_index=True)
         _check_is_dataframe(O, 'O')
 
-        O_cols = [col.split('__') for col in O.columns]
+        O_cols = [col.split(COLUMN_SEPARATOR) for col in O.columns]
         error_msg = (
             "Odds data column names should follow a naming "
             "convention of the form `f'{provider}__{betting_market}__{event_status}__{event_time}'`"
@@ -883,4 +882,4 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
             unit_returns,
             self.init_cash_,
         )
-        return _sharpe_ratio((stakes * unit_returns).sum(axis=1), X.index)
+        return _compute_sharpe_ratio((stakes * unit_returns).sum(axis=1), X.index)

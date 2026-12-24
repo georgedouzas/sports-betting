@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 from bs4 import BeautifulSoup
 
-from ...core import IDENTITY_COLS, ParamGrid
-from .._base import ENCODING, BaseSource, RawItem, RawPayload, read_csv_content
+from ...core import COLUMN_SEPARATOR, IDENTITY_COLS, ParamGrid
+from .._base import ENCODING, ROLLING_GAMES, BaseSource, RawItem, RawPayload, read_csv_content
 from .._utils import derive_market_outcomes
 
 URL = 'https://www.football-data.co.uk'
@@ -446,10 +446,9 @@ FEED_TIMEZONE = 'Europe/London'
 KEY_PARTS = 3
 DRAW_MARGIN = 0.25
 FIXTURES_KEY = 'fixtures'
-ROLLING_GAMES = 3
 
 
-def _preprocess_data(data: pd.DataFrame) -> pd.DataFrame:
+def _normalize_feed_columns(data: pd.DataFrame) -> pd.DataFrame:
     """Rename the raw columns, back-fill each odds column from its closing twin, and order by date."""
     data = data.drop(
         columns=[col for col in data.columns if 'Unnamed' in col or col in REMOVED_COLS],
@@ -511,7 +510,7 @@ def _rename_modelling_columns(data: pd.DataFrame) -> pd.DataFrame:
     mapping = {}
     for col in data.columns:
         if col.startswith('odds__') and col.endswith('__full_time_goals'):
-            _, provider, market, _ = col.split('__')
+            _, provider, market, _ = col.split(COLUMN_SEPARATOR)
             mapping[col] = f'{provider}__{market}'
         elif col.startswith('target__home_team__'):
             stat = col.removeprefix('target__home_team__')
@@ -520,7 +519,7 @@ def _rename_modelling_columns(data: pd.DataFrame) -> pd.DataFrame:
             stat = col.removeprefix('target__away_team__')
             mapping[col] = 'away_goals' if stat == 'full_time_goals' else f'away_{stat}'
         elif col.startswith(('home__', 'away__')):
-            mapping[col] = col.replace('__', '_')
+            mapping[col] = col.replace(COLUMN_SEPARATOR, '_')
     return data.rename(columns=mapping)
 
 
@@ -631,7 +630,7 @@ def _to_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Explode a wide modelling frame into long `stats` and `odds`, an unplayed match keeping only pre-play."""
     modelling = modelling.reset_index() if modelling.index.name == 'date' else modelling.copy()
     feature_cols = [col for col in modelling.columns if col.endswith('avg')]
-    odds_cols = [col for col in modelling.columns if col.count('__') == 1]
+    odds_cols = [col for col in modelling.columns if col.count(COLUMN_SEPARATOR) == 1]
 
     preplay = modelling[IDENTITY_COLS + feature_cols].assign(event_status='preplay', event_time=0)
 
@@ -729,8 +728,8 @@ def _derive_kickoff(data: pd.DataFrame, date_format: str) -> pd.Series:
     return date.dt.tz_convert('UTC').dt.tz_localize(None)
 
 
-def _process_training(payloads: list[RawPayload]) -> list[tuple[str, int, int, pd.DataFrame]]:
-    """Process the raw season payloads into typed, per-season frames."""
+def _read_season_frames(payloads: list[RawPayload]) -> list[tuple[str, int, int, pd.DataFrame]]:
+    """Read the raw season payloads into typed, per-season frames."""
     processed = []
     for payload in payloads:
         data = read_csv_content(payload.content)
@@ -739,13 +738,15 @@ def _process_training(payloads: list[RawPayload]) -> list[tuple[str, int, int, p
         league, division, year = _parse_key_params(payload.item.key)
         if year is not None:
             season = data.assign(league=league, division=division, year=year)
-            processed.append((league, division, year, _convert_data_types(_preprocess_data(season))))
+            processed.append((league, division, year, _convert_data_types(_normalize_feed_columns(season))))
         else:
             data = data.assign(league=league, division=division)
             data['year'] = _extract_season_years(data)
             for league_year in data['year'].unique():
                 season = data[data['year'] == league_year]
-                processed.append((league, division, int(league_year), _convert_data_types(_preprocess_data(season))))
+                processed.append(
+                    (league, division, int(league_year), _convert_data_types(_normalize_feed_columns(season))),
+                )
     return processed
 
 
@@ -756,8 +757,8 @@ def _find_latest_years(catalogue: list[tuple[str, int, int, str]], processed: li
     return pd.DataFrame(years).groupby(['league', 'division']).max().reset_index()
 
 
-def _process_fixtures(content: bytes, latest_years: pd.DataFrame) -> pd.DataFrame:
-    """Process the raw fixtures payload into a typed frame of upcoming matches."""
+def _read_fixtures_frame(content: bytes, latest_years: pd.DataFrame) -> pd.DataFrame:
+    """Read the raw fixtures payload into a typed frame of upcoming matches."""
     data = read_csv_content(content)
     data = data.rename(columns={'ï»¿Div': 'Div'}).copy()
     data['Date'] = _derive_kickoff(data, '%d/%m/%Y')
@@ -768,7 +769,7 @@ def _process_fixtures(content: bytes, latest_years: pd.DataFrame) -> pd.DataFram
         division=data['Div'].apply(lambda div: _derive_division(leagues_mapping[div[:-1]], div[-1])),
     )
     data = data.merge(latest_years, how='left')
-    data = _convert_data_types(_preprocess_data(data))
+    data = _convert_data_types(_normalize_feed_columns(data))
     today = pd.Timestamp(pd.to_datetime('today').date())
     return data.loc[data.index >= today, [col for col in data.columns if not col.startswith('target')]]
 
@@ -802,10 +803,10 @@ def _build_modelling_snapshots(payloads: list[RawPayload], catalogue: list) -> t
     """Run the feed transform and return the long `stats` and `odds` snapshots."""
     fixtures_payloads = [payload for payload in payloads if payload.item.key == FIXTURES_KEY]
     season_payloads = [payload for payload in payloads if payload.item.key != FIXTURES_KEY]
-    processed = _process_training(season_payloads)
+    processed = _read_season_frames(season_payloads)
     fixtures = pd.DataFrame()
     if fixtures_payloads:
-        fixtures = _process_fixtures(fixtures_payloads[0].content, _find_latest_years(catalogue, processed))
+        fixtures = _read_fixtures_frame(fixtures_payloads[0].content, _find_latest_years(catalogue, processed))
     modelling = _build_modelling_frames(processed, fixtures)
 
     train_stats, train_odds, upcoming_stats, upcoming_odds = [], [], [], []

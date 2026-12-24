@@ -6,7 +6,7 @@ import pytest
 
 from sportsbet.dataloaders import BaseDataLoader
 from sportsbet.sources import required_col
-from tests.conftest import SnapshotsDataLoader
+from tests import SnapshotsDataLoader
 
 
 class _TestDataLoader(BaseDataLoader):
@@ -30,7 +30,7 @@ def _from_components(stats, odds, stats_schema, odds_schema, targets):
     return loader
 
 
-def test_base_dataloader_initialization(stats, odds, stats_schema, odds_schema):
+def test_base_dataloader_keeps_components(stats, odds, stats_schema, odds_schema):
     """Test BaseDataLoader initialization."""
     targets = ['home_goals', 'away_goals']
     dataloader = _from_components(stats, odds, stats_schema, odds_schema, targets)
@@ -72,7 +72,7 @@ def test_extract_train_data_fails_on_mismatched_snapshot_cols(stats, odds, stats
 
     odds = odds.assign(extra_col='value')
     dataloader = _from_components(stats, odds, stats_schema, MismatchedOddsSchema, targets)
-    with pytest.raises(ValueError, match="Stats and odds snapshots columns do not match"):
+    with pytest.raises(ValueError, match='Stats and odds snapshots columns do not match'):
         dataloader.extract_train_data()
 
 
@@ -90,7 +90,7 @@ def test_extract_train_data_fails_on_invalid_event_status(stats, odds, stats_sch
     """Test extract_train_data fails on invalid event status."""
     targets = ['home_goals', 'away_goals']
     dataloader = _from_components(stats, odds, stats_schema, odds_schema, targets)
-    with pytest.raises(ValueError, match="Invalid target event status"):
+    with pytest.raises(ValueError, match='Invalid target event status'):
         dataloader.extract_train_data(target_event_status='invalid')
 
 
@@ -106,7 +106,7 @@ def test_extract_train_data_fails_on_negative_event_time(stats, odds, stats_sche
     """Test extract_train_data fails on negative event time."""
     targets = ['home_goals', 'away_goals']
     dataloader = _from_components(stats, odds, stats_schema, odds_schema, targets)
-    with pytest.raises(ValueError, match="The event time should be positive"):
+    with pytest.raises(ValueError, match='The event time should be positive'):
         dataloader.extract_train_data(target_event_time=pd.Timedelta('-10min'))
 
 
@@ -238,30 +238,21 @@ def _odds(moments):
     return pd.DataFrame(rows)
 
 
-def test_a_feature_is_never_later_than_the_odds_it_is_bet_against():
-    """Test the half-time score is not a feature of a bet placed before kick-off.
-
-    The odds a free soccer feed carries are the ones quoted before the match, and the statistics run all the way to the
-    whistle. Left alone, a model was handed the score at half time and asked to bet at the price offered before kick-
-    off, which is not a strategy but a way of travelling in time. It backtested at a yield no bookmaker would survive.
-    """
+def test_extract_train_data_drops_features_later_than_odds():
+    """Test the half-time score is not a feature of a bet placed before kick-off."""
     dataloader = SnapshotsDataLoader(_stats(), _odds([('preplay', KICK_OFF)]))
     X, _, _ = dataloader.extract_train_data(odds_type='book')
     assert not [col for col in X.columns if 'inplay' in col]
 
 
-def test_a_feature_from_the_moment_of_the_odds_is_kept():
-    """Test in-play betting still works, when the odds are quoted in play.
-
-    The rule is not that the half-time score is forbidden. It is that a bet cannot use what was not known when its price
-    was quoted. Buy a price at half time and the half-time score is yours to use.
-    """
+def test_extract_train_data_keeps_features_at_odds_moment():
+    """Test in-play betting still works, when the odds are quoted in play."""
     dataloader = SnapshotsDataLoader(_stats(), _odds([('preplay', KICK_OFF), ('inplay', HALF_TIME)]))
     X, _, _ = dataloader.extract_train_data(odds_type='book')
     assert [col for col in X.columns if 'inplay' in col]
 
 
-def test_asking_for_a_feature_later_than_the_odds_is_refused():
+def test_extract_train_data_rejects_input_after_odds():
     """Test asking for it on purpose is refused, and told why."""
     dataloader = SnapshotsDataLoader(_stats(), _odds([('preplay', KICK_OFF)]))
     with pytest.raises(ValueError, match='could not have had'):
@@ -272,12 +263,8 @@ def test_asking_for_a_feature_later_than_the_odds_is_refused():
         )
 
 
-def test_a_match_with_no_features_is_not_dropped():
-    """Test the first match of a season survives, though nothing has happened yet to describe it.
-
-    It has two teams, a date and a price, and it is perfectly bettable. A pivot drops a row it has nothing to put in, so
-    the match used to vanish with nothing said, and only the in-play columns had been keeping it alive.
-    """
+def test_extract_train_data_keeps_match_without_features():
+    """Test the first match of a season survives, though nothing has happened yet to describe it."""
     stats = _stats()
     formless = stats['event_status'].eq('preplay') & stats['date'].eq('2024-08-16')
     stats.loc[formless, 'home_form'] = None
@@ -291,12 +278,8 @@ def test_a_match_with_no_features_is_not_dropped():
     assert len(O) == matches
 
 
-def test_without_odds_there_is_nothing_to_predict_but_the_features_remain():
-    """Test a dataloader with no odds gives the features, and refuses to invent a target.
-
-    The markets a model learns are the ones its odds price, so with no odds there is no market and no target. The
-    features are still there, and exploring them, or learning from them without a target of ours, is still worth doing.
-    """
+def test_extract_train_data_refuses_without_odds():
+    """Test a dataloader with no odds gives the features, and refuses to invent a target."""
     dataloader = SnapshotsDataLoader(_stats())
 
     with pytest.raises(ValueError, match='no markets to predict'):
@@ -308,12 +291,8 @@ def test_without_odds_there_is_nothing_to_predict_but_the_features_remain():
     assert not X.empty
 
 
-def test_odds_that_carry_no_markets_say_so(basketball_snapshots):
-    """Test a dataloader whose odds carry no markets has nothing to predict, and says that.
-
-    The markets a model learns are the ones its odds price, so it used to fail inside schema validation complaining
-    about a column type, which said nothing about the fact that the odds were missing.
-    """
+def test_extract_train_data_refuses_odds_without_markets(basketball_snapshots):
+    """Test a dataloader whose odds carry no markets has nothing to predict, and says that."""
     stats, odds = basketball_snapshots
     empty = odds.iloc[0:0][['event_status', 'event_time', 'date', 'league', 'division', 'year']].assign(
         home_team=[],
@@ -324,7 +303,7 @@ def test_odds_that_carry_no_markets_say_so(basketball_snapshots):
         SnapshotsDataLoader(stats, empty).extract_train_data()
 
 
-def test_the_targets_of_a_game_that_cannot_be_drawn(basketball_snapshots):
+def test_extract_train_data_two_way_targets(basketball_snapshots):
     """Test basketball has no draw, and nothing is configured to make that so."""
     stats, odds = basketball_snapshots
     _, Y, _ = SnapshotsDataLoader(stats, odds).extract_train_data(odds_type='pinnacle')
@@ -333,7 +312,7 @@ def test_the_targets_of_a_game_that_cannot_be_drawn(basketball_snapshots):
     assert 'draw' not in markets
 
 
-def test_long_snapshots_are_consumed_without_downloading(long_snapshots):
+def test_extract_train_data_reads_snapshots_without_download(long_snapshots):
     """Test a dataloader of snapshots provided directly needs no store and no network."""
     stats, odds = long_snapshots
     loader = SnapshotsDataLoader(stats, odds)
@@ -343,7 +322,7 @@ def test_long_snapshots_are_consumed_without_downloading(long_snapshots):
     assert {col.split('__')[0] for col in O.columns} == {'market_average'}
 
 
-def test_input_event_status_caps_features(long_snapshots):
+def test_extract_train_data_input_event_status_caps_features(long_snapshots):
     """Test the input horizon restricts the features to snapshots up to that moment."""
     stats, odds = long_snapshots
     loader = SnapshotsDataLoader(stats, odds)
@@ -365,8 +344,13 @@ def test_input_event_status_caps_features(long_snapshots):
     assert any('__inplay__90min' in col for col in X_all.columns)
 
 
-def test_base_dataloader_requires_snapshots():
+def test_base_dataloader_abstract_without_snapshots():
     """Test the abstract base cannot be instantiated without a data source."""
     cls = BaseDataLoader
     with pytest.raises(TypeError, match='abstract'):
         cls()
+
+
+def test_sources_empty_for_own_data(stats, odds):
+    """Test a dataloader carrying its own data reports no sources, since it downloads nothing."""
+    assert SnapshotsDataLoader(stats, odds).sources_ == ()

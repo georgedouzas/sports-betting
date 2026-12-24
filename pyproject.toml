@@ -117,7 +117,7 @@ changelog = [
 
 [tool.black]
 line-length = 120
-extend-exclude = "(tests/fixtures|docs/generated)"
+extend-exclude = "docs/generated"
 skip-string-normalization = true
 target-version = ["py312"]
 
@@ -153,7 +153,7 @@ convention = "google"
 ignore_missing_imports = true
 # annotation-unchecked: test functions are intentionally untyped, so notes about their bodies are noise.
 disable_error_code = ["annotation-unchecked"]
-exclude = ["tests/fixtures/", "docs/examples/", "docs/generated/"]
+exclude = ["docs/examples/", "docs/generated/"]
 warn_unused_ignores = true
 show_error_codes = true
 

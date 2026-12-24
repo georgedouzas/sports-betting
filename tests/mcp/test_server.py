@@ -33,28 +33,18 @@ def _call(name, **arguments):
     return structured.get('result', structured) if isinstance(structured, dict) else structured
 
 
-def test_the_library_is_reachable_through_the_tools():
+def test_server_lists_every_tool():
     """Test an assistant can find every capability the Python API has."""
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == TOOLS
-
-
-def test_no_tool_places_bets():
-    """Test the server offers no execution or browser tool, since placing bets is the caller's job."""
-    names = [tool.name for tool in asyncio.run(server.list_tools())]
-    assert not [name for name in names if name.startswith(('execution_', 'browser_'))]
 
 
 SELECTS = {'available_params', 'odds_types', 'extract_train_data', 'extract_exploration_data'}
 READS = {'extract_fixtures_data', 'backtest', 'fit', 'bet'}
 
 
-def test_a_tool_is_told_what_to_do_in_its_arguments():
-    """Test a tool takes what it needs in its arguments, as the function it wraps does.
-
-    A tool that selects is told the selection. A tool that reads what an extract wrote is told where that file is, so
-    the seasons are downloaded once instead of once per call.
-    """
+def test_server_tools_take_selection_or_saved_file():
+    """Test a tool takes what it needs in its arguments, as the function it wraps does."""
     tools = asyncio.run(server.list_tools())
     for tool in tools:
         properties = tool.input_schema['properties']
@@ -66,12 +56,8 @@ def test_a_tool_is_told_what_to_do_in_its_arguments():
             assert 'dataloader' in properties
 
 
-def test_a_key_is_never_an_argument():
-    """Test what a tool is told is the name of the variable holding a secret, never the secret.
-
-    A secret passed as an argument is a secret written into a transcript. A data tool names the variable itself, so it
-    has nowhere to put one.
-    """
+def test_server_tools_take_no_secret():
+    """Test what a tool is told is the name of the variable holding a secret, never the secret."""
     forbidden = {'key', 'password', 'secret', 'token', 'app_key', 'username', 'credential'}
     tools = asyncio.run(server.list_tools())
     for tool in tools:
@@ -81,12 +67,8 @@ def test_a_key_is_never_an_argument():
             assert 'odds_key_env' in properties
 
 
-def test_a_tool_can_reach_a_source_that_fetches(monkeypatch):
-    """Test the library can open its own event loop while a tool is being answered.
-
-    A tool is answered inside an event loop, and the library opens one of its own to fetch, and a loop cannot be opened
-    inside a loop.
-    """
+def test_extract_train_data_opens_own_event_loop(monkeypatch):
+    """Test the library can open its own event loop while a tool is being answered."""
     opened = []
 
     class _Dataloader:
@@ -100,12 +82,8 @@ def test_a_tool_can_reach_a_source_that_fetches(monkeypatch):
     assert opened
 
 
-def test_an_assistant_can_go_from_nothing_to_value_bets(offline_dataloader, tmp_path):
-    """Test the whole journey works without a line of Python written by the user.
-
-    It is also the download-once story: the extract writes the dataloader, and everything after it reads that file, so
-    a metered odds feed is bought once rather than once per call.
-    """
+def test_server_journey_to_value_bets(offline_dataloader, tmp_path):
+    """Test the whole journey works without a line of Python written by the user."""
     assert _call('available_params', **SELECTION)
     assert _call('odds_types', **SELECTION)
 
@@ -127,12 +105,8 @@ def test_an_assistant_can_go_from_nothing_to_value_bets(offline_dataloader, tmp_
     assert isinstance(_call('bet', dataloader=saved, bettor=model), list)
 
 
-def test_the_seasons_are_downloaded_once(offline_dataloader, tmp_path):
-    """Test nothing after the extract goes back to the source.
-
-    An agent that backtests, fits and bets used to buy the same seasons three times. With a metered feed that is money,
-    and the agent doing the obvious thing is what spent it.
-    """
+def test_server_readers_never_rebuild_dataloader(offline_dataloader, tmp_path):
+    """Test nothing after the extract goes back to the source."""
     saved = str(tmp_path / 'dataloader.pkl')
     _call('extract_train_data', **SELECTION, odds_type='market_average', output=saved)
 
@@ -150,7 +124,7 @@ def test_the_seasons_are_downloaded_once(offline_dataloader, tmp_path):
     assert built == []
 
 
-def test_the_tools_can_be_told_the_model():
+def test_backtest_takes_model_and_cv():
     """Test an assistant can name the model and the cross-validation a backtest runs."""
     tools = {tool.name: set(tool.input_schema['properties']) for tool in asyncio.run(server.list_tools())}
     assert 'model' in tools['backtest']
@@ -158,7 +132,7 @@ def test_the_tools_can_be_told_the_model():
     assert 'cv' in tools['backtest']
 
 
-def test_the_model_expression_reaches_the_model(offline_dataloader, tmp_path):
+def test_backtest_passes_model_expression(offline_dataloader, tmp_path):
     """Test what a tool is told about the model is what the model is given."""
     saved = str(tmp_path / 'dataloader.pkl')
     _call('extract_train_data', **SELECTION, odds_type='market_average', output=saved)
@@ -201,40 +175,29 @@ def _parameters(callable_):
         ('backtest', backtest, {}),
     ],
 )
-def test_a_tool_reaches_what_the_api_reaches(tool, api, renamed):
+def test_server_tools_reach_api_parameters(tool, api, renamed):
     """Test every parameter of the Python API can be given to the tool that wraps it."""
     properties = _tools()[tool]
     wanted = {renamed.get(name, name) for name in _parameters(api)}
     assert not wanted - properties, f'`{tool}` cannot reach {sorted(wanted - properties)}'
 
 
-def test_the_sources_can_be_configured():
-    """Test a data source is chosen and configured from a tool, as it is from Python.
-
-    A source is where the data comes from and how it is bought, so a tool set that cannot configure one cannot reach
-    most of the library.
-    """
+def test_extract_train_data_configures_sources():
+    """Test a data source is chosen and configured from a tool, as it is from Python."""
     properties = _tools()['extract_train_data']
     assert {'stats', 'odds', 'odds_key_env', 'odds_markets', 'odds_regions', 'odds_moments', 'aliases'} <= properties
 
 
-def test_an_agent_can_choose_the_moment_it_bets_at():
-    """Test the event arguments are reachable, since they are what decide the moment a model bets at.
-
-    A tool set without them can only bet the one way, and the moment is most of what a betting model is about.
-    """
+def test_server_tools_take_event_moments():
+    """Test the event arguments are reachable, since they are what decide the moment a model bets at."""
     tools = _tools()
     moment = {'target_event_status', 'target_event_time', 'input_event_status', 'input_event_time', 'drop_na_thres'}
     assert moment <= tools['extract_train_data']
     assert moment <= tools['extract_exploration_data']
 
 
-def test_an_agent_downloads_once_and_reuses_it():
-    """Test the seasons are bought once.
-
-    Everything after the extract reads what it wrote. A tool set that rebuilt from the selection each time would buy the
-    same seasons again on every call, and a metered feed charges for each of them.
-    """
+def test_server_readers_take_saved_dataloader():
+    """Test the seasons are bought once."""
     tools = _tools()
     assert 'output' in tools['extract_train_data']
     for reader in ('extract_fixtures_data', 'backtest', 'fit', 'bet'):
@@ -243,7 +206,7 @@ def test_an_agent_downloads_once_and_reuses_it():
     assert 'stats' not in tools['bet']
 
 
-def test_an_agent_fits_once_and_reuses_it():
+def test_fit_writes_bettor_bet_reads():
     """Test a model is fitted once and read back, rather than fitted again for every bet."""
     tools = _tools()
     assert 'output' in tools['fit']
@@ -251,8 +214,6 @@ def test_an_agent_fits_once_and_reuses_it():
     assert 'model' not in tools['bet']
 
 
-def test_no_tool_takes_a_secret():
-    """Test a secret is never a tool argument, since a tool argument is written into a transcript."""
-    forbidden = {'key', 'password', 'secret', 'token', 'app_key', 'username', 'credential'}
-    for name, properties in _tools().items():
-        assert not properties & forbidden, f'`{name}` can be handed {sorted(properties & forbidden)}'
+def test_extract_exploration_data_takes_no_odds_type():
+    """Leave out the odds type, which the features alone do not use."""
+    assert 'odds_type' not in _tools()['extract_exploration_data']

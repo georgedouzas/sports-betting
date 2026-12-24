@@ -1,6 +1,21 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 15.1.0 -> 16.0.0
+Rationale: Put the text builders where their text arrives. `build_dataloader`, `build_extraction_settings` and
+`build_bettor` turn the strings a tool receives into library objects, and since the command line went the MCP server is
+their only caller, so they moved into `mcp`. The rule that a builder lives in the package owning what it builds, and the
+rule that a surface re-exports its entry point alone, now said the opposite of the code. The examples also still named
+the removed venues, `place_bet`, `sportsbet.cli`, `sportsbet.datasets` and `build_source`, and now use current names.
+MAJOR: the builder rule is redefined.
+
+Modified sections:
+  - Structure: a builder of text lives in the surface that receives the text, and its example module is the resolver.
+  - Surface: a surface package re-exports its entry point and its builders, and the example re-exports current names.
+  - Docstrings, Errors, Credentials, Documentation, Tests, Writing Style: the examples use current names.
+  - Project Profile: the builders include `build_extraction_settings`, in `mcp`, and the example imports `DataLoader`.
+
+---- history ----
 Version change: 15.0.0 -> 15.1.0
 Rationale: Say what mirroring the source tree means. A test file named for a sport, a concern or a surface, such as
 `test_soccer.py`, `test_leakage.py` or `test_parity_surfaces.py`, sat beside the module files and still read as a
@@ -774,10 +789,10 @@ A vague name, a private import, and a call that reaches the network.
 ```python
 def test_fixtures():
     """Test the fixtures."""
-    from sportsbet.sources._factory import _build_source
+    from sportsbet.sources._base import fetch_payloads
 
-    source = _build_source('soccer')
-    assert source.read_catalogue()
+    source = FootballDataStats()
+    assert source.read_catalogue(fetch_payloads(source.list_index_items(), str))
 ```
 
 Rationale:
@@ -843,10 +858,11 @@ A documentation page whose block the build executes, printing the output the rea
 Load a dataloader and extract the training data.
 
 ```python exec="true" source="material-block"
-from sportsbet.datasets import SoccerDataLoader
+from sportsbet.dataloaders import DataLoader
+from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 
-dataloader = SoccerDataLoader({'league': ['England']})
-X_train, Y_train, O_train = dataloader.extract_train_data()
+dataloader = DataLoader({'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
+X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
 print(X_train.head().to_markdown())
 ```
 ````
@@ -859,8 +875,8 @@ The same page with a block the build never runs, and an output pasted by hand un
 Load a dataloader and extract the training data.
 
 ```python
-dataloader = SoccerDataLoader(...)
-X_train, Y_train, O_train = dataloader.extract_train_data()
+dataloader = DataLoader(...)
+X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
 ```
 
 The output looks like this:
@@ -914,8 +930,8 @@ on one surface only.
 - Sentences MUST be of a natural length. Prose MUST NOT be chopped into short choppy sentences, and MUST NOT be padded
   into long winding ones. The length MUST vary the way it does when a person writes well, and sentences MUST join with
   commas and conjunctions where that reads better.
-- A sentence MUST say who does what in the normal order, subject then verb then object. It MUST read "The library places
-  the bet at the venue", not "A venue is placed at by the library".
+- A sentence MUST say who does what in the normal order, subject then verb then object. It MUST read "The dataloader
+  extracts the training data", not "The training data is extracted by the dataloader".
 - Word order MUST NOT be inverted for effect, and the passive voice MUST NOT be used unless the doer is unknown or does
   not matter.
 - Words MUST be plain, and an idiom, a metaphor, or a literary flourish MUST NOT appear. It MUST read as a person wrote
@@ -1043,7 +1059,8 @@ A name that tells the truth saves a comment, a docstring line, and a reading of 
 - The top level of a package MUST hold subpackages and its `__init__`, and MUST NOT hold loose implementation modules.
 - The shared leaves the whole tree imports, the type vocabulary, the shared constants, and the shared building
   primitives, MUST live in a `core` subpackage, and the rest of the tree MUST import them from there.
-- A builder MUST live in the package that owns what it builds, and MUST be re-exported from there.
+- A builder that turns text into library objects MUST live in the surface that receives the text, and MUST be
+  re-exported from there, since the domain packages take objects and never need it.
 - Every import MUST run downward, from `core` to domain packages to surfaces, so no cycle can form.
 - An import inside a function body MUST NOT paper over a cycle, and the cycle MUST be fixed instead.
 - The only lazy import MUST defer an optional dependency, and MUST carry a suppression with a reason.
@@ -1054,27 +1071,27 @@ Example:
 A module in the one order, its constants at the top and its imports running downward.
 
 ```python
-"""Resolve a venue from its name."""
+"""Pair the team names of the odds with the roster of the statistics."""
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
 from __future__ import annotations
 
-import json
+import difflib
 
 import pandas as pd
 
-from sportsbet.core import VENUE_SEPARATOR
+from sportsbet.core import IDENTITY_COLS
 
-DEFAULT_TIMEOUT = 30
+MIN_SIMILARITY = 0.6
 
 
-def _read_registry(path: Path) -> dict[str, str]:
+def _map_odds_names(stats: pd.DataFrame, odds: pd.DataFrame) -> dict[str, str]:
     ...
 
 
-def resolve_venue(name: str) -> Venue:
+def resolve_odds(stats: pd.DataFrame, odds: pd.DataFrame) -> pd.DataFrame:
     ...
 ```
 
@@ -1086,17 +1103,17 @@ Imports sorted by hand, an upward import, a constant mid-file, and an import ins
 """Utilities."""
 
 import pandas as pd
-import json
+import difflib
 
-from sportsbet.cli import run
+from sportsbet.mcp import server
 
-TIMEOUT_DEFAULT = 30
+SIMILARITY_MIN = 0.6
 
 
-def resolve_venue(name: str) -> Venue:
-    from sportsbet.sources import build_source
+def resolve_odds(stats: pd.DataFrame, odds: pd.DataFrame) -> pd.DataFrame:
+    from sportsbet.dataloaders import DataLoader
 
-    RETRIES = 3
+    MARGIN = 0.15
     ...
 ```
 
@@ -1131,9 +1148,9 @@ cycles.
   signature.
 - A name nothing uses at all MUST be removed rather than kept private. Code that no caller reaches is code a reader
   still has to read.
-- A surface package, one that exists to serve a runner rather than an importer, MUST re-export its entry point alone.
-  The names inside it are reached by the runner that discovers them, a command name or a tool name, so the rule above
-  MUST NOT reach them. The Project Profile names which packages these are.
+- A surface package, one that exists to serve a runner rather than an importer, MUST re-export its entry point and the
+  builders of the text it receives, and nothing else. The other names inside it are reached by the runner that
+  discovers them, a tool name, so the rule above MUST NOT reach them. The Project Profile names which packages these are.
 - The package `__init__` MUST be the only place a public name leaves a private module. That is the re-export, and
   everywhere else the name MUST be imported from the surface that re-exports it.
 
@@ -1149,10 +1166,10 @@ from ._sibling import _helper
 
 """Package __init__, the one place a public name leaves a private module."""
 
-from ._base import Source
-from ._factory import build_source
+from ._base import BaseSource
+from ._resolver import resolve_odds
 
-__all__ = ['Source', 'build_source']
+__all__ = ['BaseSource', 'resolve_odds']
 ```
 
 Counter-example:
@@ -1210,22 +1227,22 @@ Example:
 The blocks a public function carries, and the summary line a private helper carries alone.
 
 ```python
-def resolve_venue(name: str) -> Venue:
-    """Resolve a venue from its name.
+def build_bettor(model: str) -> BaseBettor:
+    """Build a betting model from a scikit-learn expression or a reference to your own.
 
     Args:
-        name: Name of the venue.
+        model: The model written as a Python expression, or a `path.py:name` reference.
 
     Returns:
-        The venue registered under the name.
+        The betting model, ready to fit.
 
     Raises:
-        SelectionError: If no venue matches the name.
+        BuildError: If the expression or the reference does not describe a bettor.
     """
 
 
-def _read_registry(path: Path) -> dict[str, str]:
-    """Read the venue registry from the path."""
+def _build_bettor_namespace() -> dict[str, object]:
+    """Return the estimators an inline model expression may name."""
 ```
 
 Counter-example:
@@ -1233,21 +1250,18 @@ Counter-example:
 Meta narration, a virtue, a semicolon, and a private helper carrying blocks it MUST NOT.
 
 ```python
-def resolve_venue(name: str) -> Venue:
-    """This function implements venue resolution; it is free and needs no key.
+def build_bettor(model: str) -> BaseBettor:
+    """This function implements bettor building; it is fast and needs no network.
 
-    Since the registry moved to JSON, the CLI builds its venue table from this.
+    Since the builders moved to the server, the tools build their bettors from this.
     """
 
 
-def _read_registry(path: Path) -> dict[str, str]:
-    """Read the venue registry from the path.
-
-    Args:
-        path: Path to the registry.
+def _build_bettor_namespace() -> dict[str, object]:
+    """Return the estimators an inline model expression may name.
 
     Returns:
-        The registry.
+        The namespace.
     """
 ```
 
@@ -1326,9 +1340,9 @@ Example:
 A named exception raised with the message built in a variable.
 
 ```python
-if venue is None:
-    message = f'No venue named {name!r}. Run `sportsbet venues` to list the registered ones.'
-    raise SelectionError(message)
+if stats not in STATS_SOURCES:
+    message = f'`{stats}` is not a statistics source. Available: {", ".join(sorted(STATS_SOURCES))}.'
+    raise BuildError(message)
 ```
 
 Counter-example:
@@ -1337,9 +1351,9 @@ A bare catch, swallowed, and re-raised as a generic error.
 
 ```python
 try:
-    venue = REGISTRY[name]
+    source = STATS_SOURCES[stats]
 except Exception:
-    raise ValueError(f'bad name {name}')
+    raise ValueError(f'bad name {stats}')
 ```
 
 Rationale:
@@ -1422,7 +1436,7 @@ One fact in one place means one edit. Two facts forced into one helper means a s
 ### Credentials
 
 - A credential MUST be named, and MUST NOT be passed.
-- A function, command flag, or tool argument MUST take the name of the variable holding the secret, and MUST read it
+- A function or tool argument MUST take the name of the variable holding the secret, and MUST read it
   where it is used.
 - A secret MUST NOT become an argument value, a log line, or a pickle.
 
@@ -1431,7 +1445,7 @@ Example:
 The name of the variable holding the token travels, and the code reads it where it is used.
 
 ```python
-place_bet(venue='betfair', token_var='BETFAIR_TOKEN')
+OddsApi(key_env='ODDS_API_KEY', markets=['h2h'])
 ```
 
 Counter-example:
@@ -1439,7 +1453,7 @@ Counter-example:
 The token itself travels as an argument value.
 
 ```python
-place_bet(venue='betfair', token='hunter2')
+OddsApi(key='hunter2', markets=['h2h'])
 ```
 
 Rationale:
@@ -1640,7 +1654,8 @@ A contributor reads the repository before they read this file, so what they find
 - Style: the line length MUST be 120, the docstrings MUST be Google style, and `black` MUST run with
   skip-string-normalization.
 - Package layering: the layers MUST be `core`, then the domain packages `sources`, `dataloaders` and `evaluation`, then
-  the surface `mcp`, and the builders MUST be `build_dataloader` and `build_bettor`.
+  the surface `mcp`, and the builders MUST be `build_dataloader`, `build_extraction_settings` and `build_bettor`, in
+  `mcp`.
 - Named exceptions: `core/_errors.py` MUST define `BuildError` and `NotExtractedError`, and `sportsbet.core` MUST be the
   one surface that offers them. The dataloaders and the evaluation package MUST raise the `ValueError` and `TypeError`
   the scikit-learn contract expects for invalid input, since the ecosystem contract wins where the two disagree. A state
@@ -1652,7 +1667,7 @@ Example:
 A user importing each surface from the package that re-exports it.
 
 ```python
-from sportsbet.datasets import SoccerDataLoader
+from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import ClassifierBettor
 ```
 
@@ -1661,7 +1676,7 @@ Counter-example:
 The same loader reached for inside a private module.
 
 ```python
-from sportsbet.datasets._soccer import SoccerDataLoader
+from sportsbet.dataloaders._sourced import DataLoader
 from sportsbet.evaluation import ClassifierBettor
 ```
 
@@ -1670,4 +1685,4 @@ Rationale:
 One repo-specific section keeps the body portable. A reader of another repository reads the same rules and a different
 profile.
 
-**Version**: 15.1.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-24
+**Version**: 16.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-24

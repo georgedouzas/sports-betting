@@ -69,7 +69,7 @@ HISTORICAL_START = pd.Timestamp('2020-06-06', tz='UTC')
 FIRST_YEAR = 2021
 SPORTS_KEY = 'sports'
 LIVE_KEY = 'live'
-DELIMITER = '__'
+KEY_SEPARATOR = '__'
 SNAPSHOT_MINUTES = 5
 
 
@@ -98,7 +98,7 @@ def _read_events(payload: RawPayload) -> tuple[list[dict], str]:
 
 def _parse_key(key: str) -> tuple[str, int, pd.Timestamp | None, str, int]:
     """Return the sport, the season, the instant and the moment an item key encodes."""
-    parts = key.split(DELIMITER)
+    parts = key.split(KEY_SEPARATOR)
     if parts[-1] == LIVE_KEY:
         sport, year, _ = parts
         return sport, int(year), None, 'preplay', 0
@@ -372,10 +372,10 @@ class OddsApi(BaseOddsSource):
                     query = urlencode({**self._build_query(), 'date': _format_timestamp(snapshot)})
                     url = f'{HISTORICAL_URL.format(sport=sport)}?{query}'
                     stamp = _format_key_timestamp(snapshot)
-                    key = DELIMITER.join([sport, str(year), stamp, event_status, str(minutes)])
+                    key = KEY_SEPARATOR.join([sport, str(year), stamp, event_status, str(minutes)])
                     items.append(RawItem(source=self.name, key=key, url=url))
             live = f'{LIVE_URL.format(sport=sport)}?{urlencode(self._build_query())}'
-            live_key = DELIMITER.join([sport, str(year), LIVE_KEY])
+            live_key = KEY_SEPARATOR.join([sport, str(year), LIVE_KEY])
             items.append(RawItem(source=self.name, key=live_key, url=live))
         return items
 

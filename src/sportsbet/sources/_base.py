@@ -26,6 +26,7 @@ from yarl import URL
 from ..core import STATUSES, ParamGrid
 
 CONNECTIONS_LIMIT = 20
+ROLLING_GAMES = 3
 ENCODING = 'ISO-8859-1'
 FILE_SCHEME = 'file://'
 

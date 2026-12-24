@@ -3,6 +3,7 @@
 from ._errors import BuildError, NotExtractedError
 from ._params import (
     ALIASES,
+    COLUMN_SEPARATOR,
     EVENT_COLS,
     GROUPS_COLS,
     IDENTITY_COLS,
@@ -26,6 +27,7 @@ from ._utils import format_event_time, load_object, parse_event_time
 
 __all__ = [
     'ALIASES',
+    'COLUMN_SEPARATOR',
     'EVENT_COLS',
     'GROUPS_COLS',
     'IDENTITY_COLS',

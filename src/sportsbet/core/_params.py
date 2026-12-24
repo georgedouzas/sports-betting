@@ -17,6 +17,7 @@ NON_PREPLAY_EVENT_STATUSES = ['inplay', 'postplay']
 STATUSES = PREPLAY_EVENT_STATUSES + NON_PREPLAY_EVENT_STATUSES
 STATUS_RANK = {status: rank for rank, status in enumerate(STATUSES)}
 EVENT_COLS = ['event_status', 'event_time']
+COLUMN_SEPARATOR = '__'
 IDENTITY_FIELDS = {
     'date': Annotated[pd.DatetimeTZDtype, 'ns', 'utc'],
     'league': str,

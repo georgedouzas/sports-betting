@@ -61,7 +61,7 @@ def test_backtest_returns_per_period_results(bettor):
     assert any(col.startswith('Yield percentage per bet') for col in results.columns)
 
 
-def test_bgscv_fit_raise_type_error_no_odds():
+def test_bettor_grid_search_cv_fit_raises_without_odds():
     """Test raising an error when no odds are provided to the default scoring."""
     bgscv = BettorGridSearchCV(OddsComparisonBettor(), {})
     with pytest.raises(TypeError, match='The default scoring method requires the odds data `O`'):
@@ -69,7 +69,7 @@ def test_bgscv_fit_raise_type_error_no_odds():
 
 
 @pytest.mark.parametrize('bettor', [DummyClassifier(), None, 'bettor'])
-def test_bgscv_fit_raise_type_error_wrong_estimator(bettor):
+def test_bettor_grid_search_cv_fit_raises_wrong_estimator(bettor):
     """Test raising an error on the wrong estimator type."""
     bgscv = BettorGridSearchCV(bettor, {})
     with pytest.raises(
@@ -80,7 +80,7 @@ def test_bgscv_fit_raise_type_error_wrong_estimator(bettor):
 
 
 @pytest.mark.parametrize('cv', [KFold(), None, 'cv'])
-def test_bgscv_fit_raise_type_error_wrong_cross_validator(cv):
+def test_bettor_grid_search_cv_fit_raises_wrong_cross_validator(cv):
     """Test raising an error on the wrong cross validator type."""
     bgscv = BettorGridSearchCV(OddsComparisonBettor(), {}, cv=cv)
     with pytest.raises(TypeError, match=CV_MSG):
@@ -88,8 +88,8 @@ def test_bgscv_fit_raise_type_error_wrong_cross_validator(cv):
 
 
 @pytest.mark.parametrize('n_splits', [2, 3])
-def test_bgscv_fit(n_splits):
-    """Test the fit of bettor grid search cross validation over moment-aware data (T016)."""
+def test_bettor_grid_search_cv_fit(n_splits):
+    """Test the fit of bettor grid search cross validation over moment-aware data."""
     bgscv = BettorGridSearchCV(
         estimator=TestBettor(),
         param_grid={'betting_markets': [None, ['draw'], ['home_win', 'away_win']]},
@@ -102,7 +102,7 @@ def test_bgscv_fit(n_splits):
     assert len(bgscv.cv_results_['params']) == len(bgscv.param_grid['betting_markets'])
 
 
-def test_bgscv_scores_odds_bettor():
+def test_bettor_grid_search_cv_scores_odds_bettor():
     """Test the grid search computes finite cross-validated scores for an odds-appending bettor."""
     bgscv = BettorGridSearchCV(
         estimator=OddsComparisonBettor(),
@@ -329,7 +329,7 @@ def test_backtest_results_schema_rejects_negative_total_staked():
         BACKTEST_RESULTS_SCHEMA.validate(results)
 
 
-def test_bgscv_fit_staking_of_best_bettor():
+def test_bettor_grid_search_cv_fit_exposes_best_staking():
     """Expose the staking strategy of the best bettor after a search over strategies."""
     assert Y_ENGLAND is not None
     bgscv = BettorGridSearchCV(
@@ -340,7 +340,7 @@ def test_bgscv_fit_staking_of_best_bettor():
     assert bgscv.staking_ is bgscv.best_estimator_.staking_
 
 
-def test_bgscv_fit_kelly_fraction():
+def test_bettor_grid_search_cv_fit_searches_kelly_fraction():
     """Search the fraction of a Kelly strategy as a nested parameter of the bettor."""
     assert Y_ENGLAND is not None
     fractions = [0.25, 0.5]
@@ -360,3 +360,12 @@ def test_backtest_search_over_markets_leaves_unbet_markets_empty():
     results = backtest(bgscv, X_train, Y_train, O_train, cv=TimeSeriesSplit(3), n_jobs=1)
     assert results[['Number of bets (draw)', 'Number of bets (home_win)']].isna().any().all()
     BACKTEST_RESULTS_SCHEMA.validate(results)
+
+
+@pytest.mark.parametrize('betting_markets', [['home_win'], ['home_win', 'draw'], None])
+def test_backtest_any_number_of_markets(betting_markets):
+    """Test a bettor betting on one market works, as one betting on all of them does."""
+    dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
+    X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+    bettor = OddsComparisonBettor(alpha=0.03, betting_markets=betting_markets)
+    assert not backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2)).empty

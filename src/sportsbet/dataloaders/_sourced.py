@@ -113,7 +113,9 @@ class DataLoader(BaseDataLoader):
         stats_source, odds_source = self._resolve_sources()
         if odds_source is None:
             return stats, self._build_empty_odds()
-        odds = self._finalize(odds_source.to_snapshots(fetch_payloads(odds_items, odds_source.request_url)))
+        odds = self._normalize_snapshot_dtypes(
+            odds_source.to_snapshots(fetch_payloads(odds_items, odds_source.request_url)),
+        )
         if stats_source.name != odds_source.name and not odds.empty:
             odds = resolve_odds(stats, odds, self.aliases)
         return stats, odds
@@ -127,7 +129,7 @@ class DataLoader(BaseDataLoader):
         """Download the training statistics and odds of the selection and return their long snapshots."""
         stats_source, odds_source = self._resolve_sources()
         params = self._filter_params(self._list_all_params())
-        stats = self._finalize(
+        stats = self._normalize_snapshot_dtypes(
             stats_source.to_snapshots(
                 fetch_payloads(stats_source.list_required_items(params), stats_source.request_url),
             ),
@@ -140,7 +142,7 @@ class DataLoader(BaseDataLoader):
         """Download the upcoming matches of the selection and return their long snapshots."""
         stats_source, odds_source = self._resolve_sources()
         params = self._filter_params(self._list_all_params())
-        stats = self._finalize(
+        stats = self._normalize_snapshot_dtypes(
             stats_source.to_snapshots(
                 fetch_payloads(stats_source.list_fixtures_items(params), stats_source.request_url),
             ),

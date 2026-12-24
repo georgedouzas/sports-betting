@@ -15,6 +15,7 @@ import pandas as pd
 from sklearn.utils import check_scalar
 
 from ..core import (
+    COLUMN_SEPARATOR,
     EVENT_COLS,
     GROUPS_COLS,
     IDENTITY_COLS,
@@ -30,23 +31,17 @@ from ..core import (
 )
 from ..sources import BaseOddsSchema, BaseStatsSchema, optional_col, required_col
 
-DELIMITER = '__'
 DAY = pd.Timedelta('1D')
 
 
-def _build_feature_column(col: str, event_status: str, event_time: pd.Timedelta) -> str:
-    """Build a time-varying feature column name."""
-    return DELIMITER.join([col, event_status, format_event_time(event_time)])
+def _build_moment_column(col: str, event_status: str, event_time: pd.Timedelta) -> str:
+    """Build the name of a feature or target column at a moment."""
+    return COLUMN_SEPARATOR.join([col, event_status, format_event_time(event_time)])
 
 
 def _build_odds_column(provider: str, col: str, event_status: str, event_time: pd.Timedelta) -> str:
     """Build an odds column name."""
-    return DELIMITER.join([provider, col, event_status, format_event_time(event_time)])
-
-
-def _build_target_column(col: str, target_event_status: str, target_event_time: pd.Timedelta) -> str:
-    """Build a target (Y) column name."""
-    return DELIMITER.join([col, target_event_status, format_event_time(target_event_time)])
+    return COLUMN_SEPARATOR.join([provider, col, event_status, format_event_time(event_time)])
 
 
 def _to_field_name(col: str) -> str:
@@ -66,12 +61,18 @@ def _build_value_namespace(metadata: dict[str, dict[str, Any]]) -> tuple[dict, d
     return annotations, namespace
 
 
-def _derive_metadata(
-    data: pd.DataFrame,
-    value_cols: list[str],
-    allow_fixed: bool = True,
-) -> dict[str, dict[str, Any]]:
-    """Derive per-column `include`/`fixed`/`type` metadata from a long snapshot frame."""
+def _derive_metadata(data: pd.DataFrame, value_cols: list[str]) -> dict[str, dict[str, Any]]:
+    """Derive per-column `include`/`fixed`/`type` metadata from a long snapshot frame, with no column fixed."""
+    metadata = {}
+    for col in value_cols:
+        include = [status for status in STATUSES if data.loc[data['event_status'] == status, col].notna().any()]
+        col_type = int if pd.api.types.is_integer_dtype(data[col]) else float
+        metadata[col] = {'type': col_type, 'include': include, 'fixed': False}
+    return metadata
+
+
+def _mark_fixed_cols(data: pd.DataFrame, metadata: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Mark the columns whose non-null values never change within a match as fixed."""
 
     def _is_constant(values: pd.Series) -> bool:
         """Return whether the non-null values are all the same."""
@@ -79,13 +80,7 @@ def _derive_metadata(
         return non_null.empty or bool(non_null.min() == non_null.max())
 
     grouped = data.groupby(IDENTITY_COLS, dropna=False)
-    metadata = {}
-    for col in value_cols:
-        include = [status for status in STATUSES if data.loc[data['event_status'] == status, col].notna().any()]
-        fixed = allow_fixed and bool(grouped[col].apply(_is_constant).all())
-        col_type = int if pd.api.types.is_integer_dtype(data[col]) else float
-        metadata[col] = {'type': col_type, 'include': include, 'fixed': fixed}
-    return metadata
+    return {col: {**meta, 'fixed': bool(grouped[col].apply(_is_constant).all())} for col, meta in metadata.items()}
 
 
 def _build_stats_schema(metadata: dict[str, dict[str, Any]]) -> type[BaseStatsSchema]:
@@ -274,7 +269,7 @@ class BaseDataLoader(ABC):
         return data['date'] >= pd.Timestamp.now(tz='UTC')
 
     @staticmethod
-    def _finalize(data: pd.DataFrame) -> pd.DataFrame:
+    def _normalize_snapshot_dtypes(data: pd.DataFrame) -> pd.DataFrame:
         """Normalize the `date` and `event_time` dtypes of a snapshot frame."""
         data = data.reset_index(drop=True)
         if data.empty:
@@ -301,10 +296,10 @@ class BaseDataLoader(ABC):
         if getattr(self, 'stats_', None) is not None and getattr(self, 'odds_type_', None) == odds_type:
             return
         stats, odds = self._load_snapshots()
-        stats = self._finalize(stats)
+        stats = self._normalize_snapshot_dtypes(stats)
         if not [col for col in odds.columns if col not in EVENT_COLS + IDENTITY_COLS + ['provider']]:
             odds = self._build_empty_odds()
-        odds = self._finalize(odds)
+        odds = self._normalize_snapshot_dtypes(odds)
         self._validate_snapshots(stats, odds)
         providers = sorted(odds['provider'].dropna().unique().tolist())
         if odds_type is not None and odds_type not in providers:
@@ -312,14 +307,14 @@ class BaseDataLoader(ABC):
             raise ValueError(msg)
         stats_value_cols = [col for col in stats.columns if col not in EVENT_COLS + IDENTITY_COLS]
         odds_value_cols = [col for col in odds.columns if col not in EVENT_COLS + IDENTITY_COLS + ['provider']]
-        stats_metadata = _derive_metadata(stats, stats_value_cols)
-        odds_metadata = _derive_metadata(odds, odds_value_cols, allow_fixed=False)
+        stats_metadata = _mark_fixed_cols(stats, _derive_metadata(stats, stats_value_cols))
+        odds_metadata = _derive_metadata(odds, odds_value_cols)
 
         odds = odds[odds['provider'] == odds_type] if odds_type is not None else odds.iloc[0:0]
-        self.stats_ = _build_stats_schema(stats_metadata).validate(stats)
-        self.odds_ = _build_odds_schema(odds_metadata).validate(odds)
         self.stats_schema_ = _build_stats_schema(stats_metadata)
         self.odds_schema_ = _build_odds_schema(odds_metadata)
+        self.stats_ = self.stats_schema_.validate(stats)
+        self.odds_ = self.odds_schema_.validate(odds)
         self.targets_ = odds_value_cols
         self.odds_type_ = odds_type
         self.param_grid_ = stats[GROUPS_COLS].drop_duplicates().to_dict('records')
@@ -391,7 +386,7 @@ class BaseDataLoader(ABC):
             (
                 col
                 if self.stats_schema_.get_col_metadata(col)['fixed']
-                else _build_feature_column(col, event_status, event_time)
+                else _build_moment_column(col, event_status, event_time)
             )
             for col, event_status, event_time in X.columns
         ]
@@ -411,21 +406,8 @@ class BaseDataLoader(ABC):
             if event_status in self.odds_schema_.get_col_metadata(col)['include']
         ]
         O = O[keep]
-        cols = pd.DataFrame(O.columns.tolist(), columns=['col', 'event_status', 'event_time', 'provider'])
-        cols = cols.groupby(['col', 'provider'], group_keys=False)[
-            ['col', 'event_status', 'event_time', 'provider']
-        ].apply(
-            lambda group: (
-                group.iloc[:1] if self.odds_schema_.get_col_metadata(group.iloc[0]['col'])['fixed'] else group
-            ),
-        )
-        O = O[list(cols.itertuples(index=False, name=None))]
         O.columns = [
-            (
-                col
-                if self.odds_schema_.get_col_metadata(col)['fixed']
-                else _build_odds_column(provider, col, event_status, event_time)
-            )
+            _build_odds_column(provider, col, event_status, event_time)
             for col, event_status, event_time, provider in O.columns
         ]
         return O
@@ -489,7 +471,7 @@ class BaseDataLoader(ABC):
         targets = stats.loc[mask, self._list_identity_cols() + self.targets_].set_index(self._list_identity_cols())
         targets = targets.reindex(index)
         columns_mapping = {
-            target: _build_target_column(target, target_event_status, target_event_time) for target in self.targets_
+            target: _build_moment_column(target, target_event_status, target_event_time) for target in self.targets_
         }
         return targets.rename(columns=columns_mapping)
 
@@ -768,8 +750,8 @@ class BaseDataLoader(ABC):
             msg = 'Call `extract_train_data` before `extract_fixtures_data`, since it fixes the columns to match.'
             raise NotExtractedError(msg)
         stats, odds = self._load_fixtures_snapshots()
-        stats = self._finalize(stats)
-        odds = self._finalize(odds)
+        stats = self._normalize_snapshot_dtypes(stats)
+        odds = self._normalize_snapshot_dtypes(odds)
         odds = odds[odds['provider'] == self.odds_type_] if self.odds_type_ is not None else odds.iloc[0:0]
 
         index_cols = self._list_identity_cols()

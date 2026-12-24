@@ -58,5 +58,5 @@ def test_derive_market_outcomes_wrong_types():
     home_points = [1, 2, 1]
     away_points = ['point', '1', '3']
     markets = ['home_win', 'draw', 'away_win', 'over_2.5']
-    with pytest.raises(ValueError, match=re.escape('invalid literal for int() with base 10: np.str_(\'point\')')):
+    with pytest.raises(ValueError, match=re.escape("invalid literal for int() with base 10: np.str_('point')")):
         derive_market_outcomes(home_points, away_points, markets)

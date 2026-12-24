@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from sklearn.utils import check_scalar
 
-from ..core import Data
+from ..core import COLUMN_SEPARATOR, Data
 from ._base import BaseBettor, BaseStaking, _is_odds_column, derive_market_base, find_latest_odds_column
 
 
@@ -83,7 +83,7 @@ class OddsComparisonBettor(BaseBettor):
 
     def _check_odds_types(self: Self, X: pd.DataFrame) -> Self:
         """Validate that the input data carries the odds types the bettor needs."""
-        available_odds_types = {col.split('__', maxsplit=1)[0] for col in X.columns if _is_odds_column(col)}
+        available_odds_types = {col.split(COLUMN_SEPARATOR, maxsplit=1)[0] for col in X.columns if _is_odds_column(col)}
         if not available_odds_types:
             error_msg = 'Input data do not include any odds columns.'
             raise ValueError(error_msg)

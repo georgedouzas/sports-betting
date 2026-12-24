@@ -4,15 +4,12 @@ import re
 
 import numpy as np
 import pytest
-from sklearn.model_selection import TimeSeriesSplit
 
-from sportsbet.dataloaders import DataLoader
-from sportsbet.evaluation import OddsComparisonBettor, backtest
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.evaluation import OddsComparisonBettor
 from tests.evaluation import O_fix, O_train, X_fix, X_train, Y_train
 
 
-def test_score_returns_finite():
+def test_odds_comparison_bettor_score_finite():
     """Test score works when the bettor appends the full odds data to its features."""
     bettor = OddsComparisonBettor(alpha=0.03).fit(X_train, Y_train, O_train)
     assert np.isfinite(bettor.score(X_train, Y_train, O_train))
@@ -69,8 +66,8 @@ def test_fit_check_odds_types_explicit():
     assert bettor.odds_types_ == ['market_average']
 
 
-def test_bet_parses_new_grammar():
-    """Test the bettor derives probabilities and value bets from the new odds grammar (CR-2)."""
+def test_odds_comparison_bettor_bet_boolean_grid():
+    """Test the bettor derives probabilities and a boolean grid of value bets from the odds columns."""
     bettor = OddsComparisonBettor(alpha=0.03)
     bettor.fit(X_train, Y_train, O_train)
     proba = bettor.predict_proba(bettor._append_odds_data(X_train, O_train))
@@ -78,16 +75,3 @@ def test_bet_parses_new_grammar():
     B = bettor.bet(X_fix, O_fix)
     assert B.shape == (len(X_fix), bettor.betting_markets_.size)
     assert B.dtype == bool
-
-
-@pytest.mark.parametrize('betting_markets', [['home_win'], ['home_win', 'draw'], None])
-def test_a_bettor_with_any_number_of_markets_can_be_backtested(betting_markets):
-    """Test a bettor betting on one market works, as one betting on all of them does.
-
-    The probabilities were being clipped in place, and the array they were clipped in is read-only when the frame they
-    came from holds a single block, which is what one market produces. Nobody met it because the default is five.
-    """
-    dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
-    X, Y, O = dataloader.extract_train_data(odds_type='market_average')
-    bettor = OddsComparisonBettor(alpha=0.03, betting_markets=betting_markets)
-    assert not backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2)).empty

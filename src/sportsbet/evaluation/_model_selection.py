@@ -20,7 +20,7 @@ from sklearn.utils import check_consistent_length
 from sklearn.utils.validation import check_is_fitted
 
 from ..core import BoolData, Data, Indices
-from ._base import BaseBettor, _check_is_dataframe, _run_bankroll, _sharpe_ratio
+from ._base import BaseBettor, _check_is_dataframe, _compute_sharpe_ratio, _run_bankroll
 
 TSCV = TimeSeriesSplit(n_splits=3)
 COUNT_COLUMN = Column(int, Check.ge(0), coerce=True)
@@ -102,8 +102,8 @@ def _fit_bet(
         'ROI percentage': round(100 * (final_cash - bettor.init_cash_) / bettor.init_cash_, 1),
         'Final cash': final_cash,
         'Max drawdown percentage': round(float(drawdowns.max()) if drawdowns.size > 0 else 0.0, 1),
-        'Sharpe ratio': round(_sharpe_ratio(profits, X_test.index), 2),
-        'Sharpe ratio (unit stakes)': round(_sharpe_ratio(returns.sum(axis=1), X_test.index), 2),
+        'Sharpe ratio': round(_compute_sharpe_ratio(profits, X_test.index), 2),
+        'Sharpe ratio (unit stakes)': round(_compute_sharpe_ratio(returns.sum(axis=1), X_test.index), 2),
     }
     results = {
         **results,
