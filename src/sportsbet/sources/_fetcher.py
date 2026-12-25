@@ -20,18 +20,13 @@ ENCODING = 'ISO-8859-1'
 FILE_SCHEME = 'file://'
 
 
-def _remove_query(url: str) -> str:
-    """Return a URL without its query string, so a credential in the query never reaches an error."""
-    return urlunparse(urlparse(url)._replace(query=''))
-
-
 async def _download_remote_content(client: aiohttp.ClientSession, url: str) -> str:
     """Return the text of a URL, read over the network, naming it without its query if the server answers an error."""
     try:
         async with client.get(url) as response:
             return await response.text(encoding=ENCODING)
     except aiohttp.ClientResponseError as error:
-        shown = URL(_remove_query(url))
+        shown = URL(urlunparse(urlparse(url)._replace(query='')))
         request_info = aiohttp.RequestInfo(
             url=shown,
             method=error.request_info.method,

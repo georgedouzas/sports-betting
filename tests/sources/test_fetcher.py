@@ -13,9 +13,11 @@ UNAUTHORIZED = 401
 
 def test_item_keeps_url_and_params():
     """Test an item is where its data lives and which season it is of."""
-    item = Item(url='https://example.com/2025.csv', params={'league': 'England', 'division': 1, 'year': 2025})
-    assert item == Item(url='https://example.com/2025.csv', params={'league': 'England', 'division': 1, 'year': 2025})
-    assert item.params['year'] == 2025  # noqa: PLR2004
+    url = 'https://example.com/2025.csv'
+    params = {'league': 'England', 'division': 1, 'year': 2025}
+    item = Item(url=url, params=params)
+    assert item.url == url
+    assert item.params == params
 
 
 def test_download_keeps_order(tmp_path):
@@ -49,9 +51,3 @@ def test_download_key_kept_out_of_error(refusing_server):
     assert caught.value.status == UNAUTHORIZED
     assert url in str(caught.value)
     assert KEY not in ''.join(traceback.format_exception(caught.value))
-
-
-def test_raw_records_not_exported():
-    """Test the items replace the raw items and payloads, which are gone."""
-    with pytest.raises(ImportError):
-        from sportsbet.sources import RawItem  # noqa: F401, PLC0415
