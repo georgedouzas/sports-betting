@@ -34,7 +34,8 @@ dataloader = DataLoader(
 X_train, Y_train, O_train = dataloader.extract_train_data()
 
 # %%
-# The targets are the five markets, one boolean column each:
+# The targets are seven markets. The moneyline and the totals settle won or lost, as 1 or 0. The Asian handicap spreads
+# settle in quarters, since a quarter line can be half won or half lost:
 Y_train
 
 # %%
@@ -48,10 +49,12 @@ X_train = X_train[num_cols]
 # ----------
 #
 # A bettor is a classifier. It has `fit`, `predict` and `predict_proba`, so the pipeline goes straight in and the
-# usual scikit-learn tooling works on it. Here is its cross-validated accuracy:
+# usual scikit-learn tooling works on it. Accuracy only makes sense for a market that is won or lost, so here is the
+# cross-validated accuracy on the moneyline and the totals:
 
 bettor = ClassifierBettor(make_pipeline(SimpleImputer(), KNeighborsClassifier()))
-cross_val_score(bettor, X_train, Y_train, cv=TimeSeriesSplit(), scoring='accuracy').mean()
+won_or_lost = [col for col in Y_train.columns if not col.startswith('spread_')]
+cross_val_score(bettor, X_train, Y_train[won_or_lost], cv=TimeSeriesSplit(), scoring='accuracy').mean()
 
 # %%
 # Backtesting
