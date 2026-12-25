@@ -79,8 +79,9 @@ dataloader = DataLoader(
     param_grid={'league': ['England']},
     stats=SampleSoccerStats(),
     odds=SampleSoccerOdds(),
+    odds_type='market_average',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 ```
 
 It is a real Premier League season, frozen, read from the bundled files on your disk. The season is finished, so it has
@@ -348,8 +349,8 @@ class EdgeStaking(BaseStaking):
         return (value_bets * 1000 * (probabilities * odds - 1)).clip(min=0)
 
 
-dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(), odds_type='market_average')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 columns = ['Number of bets', 'Total staked', 'Yield percentage', 'Final cash', 'Max drawdown percentage', 'Sharpe ratio']
 for stake in (FixedStaking(amount=50.0), KellyStaking(fraction=0.5), EdgeStaking()):
     bettor = OddsComparisonBettor(alpha=0.03, stake=stake)

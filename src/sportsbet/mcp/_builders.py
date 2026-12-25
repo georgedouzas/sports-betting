@@ -1,11 +1,10 @@
-"""Build the dataloader, the extraction settings and the bettor from the text a tool is given."""
+"""Build the dataloader and the bettor from the text a tool is given."""
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
 
 import os
-from typing import Any
 
 import pandas as pd
 from sklearn.compose import make_column_transformer
@@ -104,6 +103,11 @@ def build_dataloader(
     odds_regions: list[str] | None = None,
     odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
+    odds_type: str | None = None,
+    target_event_status: str | None = None,
+    target_event_time: str | None = None,
+    input_event_status: str | None = None,
+    input_event_time: str | None = None,
 ) -> DataLoader:
     """Build a dataloader from the names of its sources and the seasons to select.
 
@@ -128,6 +132,16 @@ def build_dataloader(
             The moments the odds source should price, each as `status:minute`, or `None` for its default.
         aliases:
             The teams the sources spell differently, each as `odds name=stats name`.
+        odds_type:
+            The provider whose odds to extract, or `None` for no odds.
+        target_event_status:
+            Where the targets are taken from, or `None` for the end of the match.
+        target_event_time:
+            The moment of the targets when they are in-play, as `45min`, or `None`.
+        input_event_status:
+            The latest snapshot kept as a feature, or `None` to keep every one before the target.
+        input_event_time:
+            The moment of the input horizon, as `45min`, or `None`.
 
     Returns:
         dataloader:
@@ -144,6 +158,8 @@ def build_dataloader(
         ... )
         >>> type(dataloader.stats).__name__, type(dataloader.odds).__name__
         ('FootballDataStats', 'FootballDataOdds')
+        >>> build_dataloader(stats='football-data', target_event_time='45min').target_event_time
+        Timedelta('0 days 00:45:00')
     """
     if stats not in STATS_SOURCES:
         msg = f'`{stats}` is not a statistics source. Available: {", ".join(sorted(STATS_SOURCES))}.'
@@ -156,54 +172,12 @@ def build_dataloader(
         stats=STATS_SOURCES[stats](),
         odds=_build_odds_source(odds, odds_key_env, odds_markets, odds_regions, odds_moments) if odds else None,
         aliases=_parse_aliases(aliases),
+        odds_type=odds_type,
+        target_event_status=target_event_status,
+        target_event_time=pd.Timedelta(target_event_time) if target_event_time is not None else None,
+        input_event_status=input_event_status,
+        input_event_time=pd.Timedelta(input_event_time) if input_event_time is not None else None,
     )
-
-
-def build_extraction_settings(
-    odds_type: str | None = None,
-    drop_na_thres: float | None = None,
-    target_event_status: str | None = None,
-    target_event_time: str | None = None,
-    input_event_status: str | None = None,
-    input_event_time: str | None = None,
-) -> dict[str, Any]:
-    """Turn the extraction arguments into keyword arguments for `extract_train_data`.
-
-    Args:
-        odds_type:
-            The odds to extract, or `None` to leave it to the method.
-        drop_na_thres:
-            The threshold to drop missing columns, or `None` to leave it to the method.
-        target_event_status:
-            Where the targets are taken from, or `None` to leave it to the method.
-        target_event_time:
-            The moment of the targets when they are in-play, as `45min`, or `None`.
-        input_event_status:
-            The latest snapshot kept as a feature, or `None` to keep every one before the target.
-        input_event_time:
-            The moment of the input horizon, as `45min`, or `None`.
-
-    Returns:
-        settings:
-            The keyword arguments, with the times as `Timedelta` and the `None` values dropped.
-
-    Examples:
-        >>> from sportsbet.mcp import build_extraction_settings
-        >>> build_extraction_settings(odds_type='market_average', target_event_time='45min')
-        {'odds_type': 'market_average', 'target_event_time': Timedelta('0 days 00:45:00')}
-    """
-    settings: dict[str, Any] = {
-        'odds_type': odds_type,
-        'drop_na_thres': drop_na_thres,
-        'target_event_status': target_event_status,
-        'input_event_status': input_event_status,
-        'target_event_time': target_event_time,
-        'input_event_time': input_event_time,
-    }
-    for name in ('target_event_time', 'input_event_time'):
-        if settings.get(name) is not None:
-            settings[name] = pd.Timedelta(settings[name])
-    return {name: value for name, value in settings.items() if value is not None}
 
 
 def _build_bettor_namespace() -> dict[str, object]:

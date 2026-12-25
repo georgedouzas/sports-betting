@@ -116,8 +116,8 @@ odds_source.get_data(odds_source.get_items())
 # ```python
 # from sportsbet.dataloaders import DataLoader
 #
-# dataloader = DataLoader(stats=MyStats(), odds=MyOdds())
-# X, Y, O = dataloader.extract_train_data(odds_type='acme')
+# dataloader = DataLoader(stats=MyStats(), odds=MyOdds(), odds_type='acme')
+# X, Y, O = dataloader.extract_train_data()
 # ```
 #
 # Four rules matter here:

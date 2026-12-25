@@ -7,7 +7,7 @@ from sklearn.exceptions import NotFittedError
 from sklearn.utils.validation import check_is_fitted
 
 from sportsbet.evaluation import ClassifierBettor
-from tests import SnapshotsDataLoader
+from tests import build_snapshots_dataloader
 from tests.evaluation import O_fix, O_train, X_fix, X_train, Y_train, build_totals_data
 
 
@@ -55,7 +55,7 @@ def test_classifier_bettor_classes_per_market():
 def test_classifier_bettor_two_way_probabilities_sum_to_one(basketball_snapshots):
     """Test a home win and an away win are complementary in a sport that cannot be drawn."""
     stats, odds = basketball_snapshots
-    X, Y, O = SnapshotsDataLoader(stats, odds).extract_train_data(odds_type='pinnacle')
+    X, Y, O = build_snapshots_dataloader(stats, odds, odds_type='pinnacle').extract_train_data()
     numeric = X.select_dtypes(float).columns
     bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X[numeric], Y, O)
     assert bettor.predict_proba(X[numeric]).sum(axis=1) == pytest.approx(1.0)

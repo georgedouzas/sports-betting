@@ -213,9 +213,10 @@ def save_bettor(bettor: BaseBettor, path: str) -> None:
         >>> from sportsbet.evaluation import OddsComparisonBettor, load_bettor, save_bettor
         >>> path = str(Path(tempfile.mkdtemp()) / 'bettor.pkl')
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> markets = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
         >>> bettor = OddsComparisonBettor(betting_markets=markets).fit(X, Y, O)
         >>> save_bettor(bettor, path)
@@ -246,9 +247,10 @@ def load_bettor(path: str) -> BaseBettor:
         >>> from sportsbet.evaluation import OddsComparisonBettor, load_bettor, save_bettor
         >>> path = str(Path(tempfile.mkdtemp()) / 'bettor.pkl')
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> save_bettor(OddsComparisonBettor(betting_markets=['moneyline_home_regulation']).fit(X, Y, O), path)
         >>> bettor = load_bettor(path)
         >>> # It is ready to bet without being fitted again: one row per match, one column per market.
@@ -281,9 +283,10 @@ class BaseStaking(BaseEstimator, metaclass=ABCMeta):
         ...         return value_bets.astype(float)
         >>>
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> results = backtest(OddsComparisonBettor(stake=OneUnit()), X, Y, O, cv=TimeSeriesSplit(2))
         >>> (results['Total staked'] == results['Number of bets']).all()
         np.True_
@@ -525,9 +528,10 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         ...         return rates / rates.sum(axis=1, keepdims=True)
         >>>
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> markets = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
         >>> bettor = BaseRateBettor(betting_markets=markets)
         >>> results = backtest(bettor, X, Y, O)

@@ -9,7 +9,7 @@ import inspect
 import pandas as pd
 import pytest
 
-from sportsbet.dataloaders import BaseDataLoader, DataLoader
+from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import backtest
 from sportsbet.mcp import server
 from sportsbet.sources import OddsApi
@@ -72,7 +72,7 @@ def test_extract_train_data_opens_own_event_loop(monkeypatch):
     opened = []
 
     class _Dataloader:
-        def extract_train_data(self, **rest):
+        def extract_train_data(self):
             asyncio.run(asyncio.sleep(0))
             opened.append(True)
             return pd.DataFrame([{'a': 1}]), pd.DataFrame([{'b': 1}]), pd.DataFrame([{'c': 1}])
@@ -171,19 +171,18 @@ def _parameters(callable_):
 
 
 @pytest.mark.parametrize(
-    ('tool', 'api', 'renamed'),
+    ('tool', 'api', 'renamed', 'skipped'),
     [
-        ('extract_train_data', BaseDataLoader.extract_train_data, {}),
-        ('extract_train_data', DataLoader.__init__, {}),
-        ('extract_train_data', OddsApi.__init__, ODDS_RENAMED),
-        ('extract_exploration_data', BaseDataLoader.extract_exploration_data, {}),
-        ('backtest', backtest, {}),
+        ('extract_train_data', DataLoader.__init__, {}, set()),
+        ('extract_train_data', OddsApi.__init__, ODDS_RENAMED, set()),
+        ('extract_exploration_data', DataLoader.__init__, {}, {'odds_type'}),
+        ('backtest', backtest, {}, set()),
     ],
 )
-def test_server_tools_reach_api_parameters(tool, api, renamed):
+def test_server_tools_reach_api_parameters(tool, api, renamed, skipped):
     """Test every parameter of the Python API can be given to the tool that wraps it."""
     properties = _tools()[tool]
-    wanted = {renamed.get(name, name) for name in _parameters(api)}
+    wanted = {renamed.get(name, name) for name in _parameters(api) - skipped}
     assert not wanted - properties, f'`{tool}` cannot reach {sorted(wanted - properties)}'
 
 
@@ -196,9 +195,10 @@ def test_extract_train_data_configures_sources():
 def test_server_tools_take_event_moments():
     """Test the event arguments are reachable, since they are what decide the moment a model bets at."""
     tools = _tools()
-    moment = {'target_event_status', 'target_event_time', 'input_event_status', 'input_event_time', 'drop_na_thres'}
+    moment = {'target_event_status', 'target_event_time', 'input_event_status', 'input_event_time'}
     assert moment <= tools['extract_train_data']
     assert moment <= tools['extract_exploration_data']
+    assert 'drop_na_thres' not in tools['extract_train_data'] | tools['extract_exploration_data']
 
 
 def test_server_readers_take_saved_dataloader():

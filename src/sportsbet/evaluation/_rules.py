@@ -58,9 +58,10 @@ class OddsComparisonBettor(BaseBettor):
         >>> from sportsbet.dataloaders import DataLoader
         >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> bettor = OddsComparisonBettor(alpha=0.03)
         >>> results = backtest(bettor, X, Y, O)
         >>> 'Number of bets' in results.columns

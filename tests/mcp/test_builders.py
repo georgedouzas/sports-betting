@@ -5,7 +5,7 @@ import pytest
 
 from sportsbet.core import BuildError
 from sportsbet.evaluation import KellyStaking, OddsComparisonBettor
-from sportsbet.mcp import build_bettor, build_dataloader, build_extraction_settings
+from sportsbet.mcp import build_bettor, build_dataloader
 from sportsbet.sources import FootballDataOdds, NBAStats, OddsApi
 
 
@@ -80,13 +80,18 @@ def test_build_dataloader_malformed_alias_raise_build_error(alias: str):
         build_dataloader(stats='football-data', aliases=[alias])
 
 
-def test_build_extraction_settings_text_times_become_timedeltas():
-    """Turn text times into timedeltas and drop arguments left unset."""
-    assert build_extraction_settings(drop_na_thres=0.5, target_event_status='inplay', input_event_time='30min') == {
-        'drop_na_thres': 0.5,
-        'target_event_status': 'inplay',
-        'input_event_time': pd.Timedelta('30min'),
-    }
+def test_build_dataloader_text_times_become_timedeltas():
+    """Turn the text times of the moments into timedeltas, and keep the other settings as given."""
+    dataloader = build_dataloader(
+        stats='football-data',
+        odds_type='market_average',
+        target_event_status='inplay',
+        input_event_time='30min',
+    )
+    assert dataloader.odds_type == 'market_average'
+    assert dataloader.target_event_status == 'inplay'
+    assert dataloader.input_event_time == pd.Timedelta('30min')
+    assert dataloader.target_event_time is None
 
 
 def test_build_bettor_staking_strategy_in_scope():

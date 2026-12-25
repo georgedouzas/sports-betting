@@ -53,14 +53,13 @@ def offline_dataloader(monkeypatch: pytest.MonkeyPatch) -> None:
     feed rather than the one the library brought with it.
     """
 
-    def build(stats: str, leagues: list[str] | None = None, **rest: object) -> DataLoader:
-        dataloader = DataLoader(
+    def build(stats: str, leagues: list[str] | None = None, odds_type: str | None = None, **rest: object) -> DataLoader:
+        return DataLoader(
             param_grid={'league': list(leagues)} if leagues else None,
             stats=SampleSoccerStats(),
             odds=SampleSoccerOdds(),
+            odds_type=odds_type,
         )
-        dataloader.extract_train_data(odds_type='market_average')
-        return dataloader
 
     monkeypatch.setattr('sportsbet.mcp._server.build_dataloader', build)
 

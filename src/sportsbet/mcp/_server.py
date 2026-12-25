@@ -6,17 +6,19 @@
 
 import asyncio
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+import cloudpickle
 import pandas as pd
 from mcp.server.mcpserver import MCPServer
 from sklearn.model_selection import TimeSeriesSplit
 
 from ..core import GROUPS_COLS
-from ..dataloaders import load_dataloader
+from ..dataloaders import DataLoader
 from ..evaluation import backtest as run_backtest
 from ..evaluation import load_bettor, save_bettor
-from ._builders import DEFAULT_KEY_ENV, build_bettor, build_dataloader, build_extraction_settings
+from ._builders import DEFAULT_KEY_ENV, build_bettor, build_dataloader
 
 server: MCPServer = MCPServer('sportsbet')
 
@@ -65,61 +67,76 @@ def _build_selection(
     }
 
 
+def _save_extraction(path: str, dataloader: DataLoader, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame) -> None:
+    """Write the dataloader and the training data it extracted, so the other tools need not download again."""
+    with Path(path).open('wb') as file:
+        cloudpickle.dump({'dataloader': dataloader, 'X': X, 'Y': Y, 'O': O}, file)
+
+
+def _load_extraction(path: str) -> dict[str, Any]:
+    """Read the dataloader and the training data `extract_train_data` wrote."""
+    with Path(path).open('rb') as file:
+        extraction: dict[str, Any] = cloudpickle.load(file)
+    return extraction
+
+
 def _read_available_params(selection: Selection) -> list[dict]:
     """Return what can be selected."""
-    stats_source, *_ = build_dataloader(**selection).sources_
-    seasons = {tuple(item.params[col] for col in GROUPS_COLS) for item in stats_source.get_items()}
+    stats_source = build_dataloader(**selection).stats
+    items = stats_source.get_items() if stats_source is not None else []
+    seasons = {tuple(item.params[col] for col in GROUPS_COLS) for item in items}
     return [dict(zip(GROUPS_COLS, season, strict=True)) for season in sorted(seasons)]
 
 
 def _read_odds_types(selection: Selection) -> list[str]:
     """Return the odds types a selection carries."""
-    return list(build_dataloader(**selection).get_odds_types())
-
-
-def _extract_train_data(selection: Selection, extraction: dict[str, Any], output: str | None) -> dict[str, Any]:
-    """Download the training data, and write the dataloader where the other tools can read it."""
     dataloader = build_dataloader(**selection)
-    X, Y, O = dataloader.extract_train_data(**extraction)
+    dataloader.extract_exploration_data()
+    return list(dataloader.odds_types_)
+
+
+def _extract_train_data(selection: Selection, output: str | None) -> dict[str, Any]:
+    """Download the training data, and write it with the dataloader where the other tools can read them."""
+    dataloader = build_dataloader(**selection)
+    X, Y, O = dataloader.extract_train_data()
     if output is not None:
-        dataloader.save(output)
+        _save_extraction(output, dataloader, X, Y, O)
     return {'X': _to_records(X), 'Y': _to_records(Y), 'O': _to_records(O), 'output': output}
 
 
-def _extract_exploration_data(selection: Selection, extraction: dict[str, Any]) -> dict[str, Any]:
+def _extract_exploration_data(selection: Selection) -> dict[str, Any]:
     """Return the features on their own, with no targets and no odds."""
-    X = build_dataloader(**selection).extract_exploration_data(**extraction)
+    X = build_dataloader(**selection).extract_exploration_data()
     return {'X': _to_records(X)}
 
 
 def _extract_fixtures_data(dataloader: str) -> dict[str, Any]:
     """Return the games that have not been played yet, from a saved dataloader."""
-    loader = load_dataloader(dataloader)
-    X, _, O = loader.extract_fixtures_data()
+    X, _, O = _load_extraction(dataloader)['dataloader'].extract_fixtures_data()
     return {'X': _to_records(X), 'O': _to_records(O)}
 
 
 def _backtest(dataloader: str, model: str, cv: int, n_jobs: int, verbose: int) -> list[dict[str, Any]]:
-    """Return the backtesting results of a model on a saved dataloader."""
-    X, Y, O = load_dataloader(dataloader).extract_train_data()
+    """Return the backtesting results of a model on the saved training data."""
+    extraction = _load_extraction(dataloader)
+    X, Y, O = extraction['X'], extraction['Y'], extraction['O']
     bettor = build_bettor(model)
     return _to_records(run_backtest(bettor, X, Y, O, cv=TimeSeriesSplit(cv), n_jobs=n_jobs, verbose=verbose))
 
 
 def _fit(dataloader: str, model: str, output: str) -> dict[str, Any]:
-    """Fit a model on a saved dataloader and save it."""
-    X, Y, O = load_dataloader(dataloader).extract_train_data()
+    """Fit a model on the saved training data and save it."""
+    extraction = _load_extraction(dataloader)
     bettor = build_bettor(model)
-    bettor.fit(X, Y, O)
+    bettor.fit(extraction['X'], extraction['Y'], extraction['O'])
     save_bettor(bettor, output)
     return {'output': output, 'betting_markets': list(bettor.betting_markets_)}
 
 
 def _bet(dataloader: str, bettor: str) -> list[dict[str, Any]]:
     """Return the value bets of the games that have not been played yet."""
-    loader = load_dataloader(dataloader)
     fitted = load_bettor(bettor)
-    X_fix, _, O_fix = loader.extract_fixtures_data()
+    X_fix, _, O_fix = _load_extraction(dataloader)['dataloader'].extract_fixtures_data()
     if X_fix.empty or O_fix is None or O_fix.empty:
         return []
     value_bets = pd.DataFrame(fitted.bet(X_fix, O_fix), columns=list(fitted.betting_markets_))
@@ -200,7 +217,6 @@ async def extract_train_data(
     odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
     odds_type: str | None = None,
-    drop_na_thres: float | None = None,
     target_event_status: str | None = None,
     target_event_time: str | None = None,
     input_event_status: str | None = None,
@@ -223,15 +239,14 @@ async def extract_train_data(
         odds_moments,
         aliases,
     )
-    extraction = build_extraction_settings(
+    selection.update(
         odds_type=odds_type,
-        drop_na_thres=drop_na_thres,
         target_event_status=target_event_status,
         target_event_time=target_event_time,
         input_event_status=input_event_status,
         input_event_time=input_event_time,
     )
-    result: dict[str, Any] = await _offload(_extract_train_data, selection, extraction, output)
+    result: dict[str, Any] = await _offload(_extract_train_data, selection, output)
     return result
 
 
@@ -247,7 +262,6 @@ async def extract_exploration_data(
     odds_regions: list[str] | None = None,
     odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
-    drop_na_thres: float | None = None,
     target_event_status: str | None = None,
     target_event_time: str | None = None,
     input_event_status: str | None = None,
@@ -266,14 +280,13 @@ async def extract_exploration_data(
         odds_moments,
         aliases,
     )
-    extraction = build_extraction_settings(
-        drop_na_thres=drop_na_thres,
+    selection.update(
         target_event_status=target_event_status,
         target_event_time=target_event_time,
         input_event_status=input_event_status,
         input_event_time=input_event_time,
     )
-    result: dict[str, Any] = await _offload(_extract_exploration_data, selection, extraction)
+    result: dict[str, Any] = await _offload(_extract_exploration_data, selection)
     return result
 
 

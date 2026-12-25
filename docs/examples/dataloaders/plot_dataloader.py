@@ -19,38 +19,29 @@ from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 # -------------------------------
 #
 # The same `DataLoader` works for every sport. The sport comes from the sources you give it, not from anything you
-# configure, and `sport_` reports what it found.
+# configure. Every setting, the provider of the odds included, is a constructor argument.
 
 dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2024]},
     stats=SampleSoccerStats(),
     odds=SampleSoccerOdds(),
+    odds_type='market_average',
 )
-dataloader.sport_
-
-# %%
-# Selecting the data
-# ------------------
-#
-# `param_grid` selects what to train on. Any dimension you leave out takes all of its available values. The dataloader
-# never requests a combination the sources do not publish.
-
-dataloader.sources_
-
-# %%
-# The available odds types are the providers the data carries. The dataloader reads them from the data rather than from
-# a registry.
-
-dataloader.get_odds_types()
 
 # %%
 # Extracting the training data
 # ----------------------------
 #
-# This is where the download happens. It pulls the selected seasons and returns three frames. The dataloader keeps
-# them, so once you have extracted, `save` carries the data with it and nothing has to be fetched twice.
+# This is where the download happens. `param_grid` selects what to train on, and any dimension you leave out takes all
+# of its available values. The extraction pulls the selected seasons and returns three frames. Every extraction
+# downloads again, as a fit fits again, so keep the frames it returns.
 
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+X_train, Y_train, O_train = dataloader.extract_train_data()
+
+# %%
+# The extraction learned the sport from the sources and the providers from the odds.
+
+{'sport': dataloader.sport_, 'odds types': dataloader.odds_types_}
 
 # %%
 # The input data:

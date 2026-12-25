@@ -48,8 +48,9 @@ dataloader = DataLoader(
     param_grid={'league': ['England']},
     stats=SampleSoccerStats(),
     odds=SampleSoccerOdds(),
+    odds_type='market_average',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 
 # The odds are pre-match, so no in-play snapshot reaches the features.
 assert not [col for col in X_train.columns if '__inplay__' in col]
@@ -62,9 +63,14 @@ Ask for a later moment on purpose and it says no.
 
 ```python
 import pandas as pd
-dataloader.extract_train_data(
-    odds_type='market_average', input_event_status='inplay', input_event_time=pd.Timedelta('45min'),
-)
+DataLoader(
+    param_grid={'league': ['England']},
+    stats=SampleSoccerStats(),
+    odds=SampleSoccerOdds(),
+    odds_type='market_average',
+    input_event_status='inplay',
+    input_event_time=pd.Timedelta('45min'),
+).extract_train_data()
 # ValueError: the features would be taken at inplay 45min, and the odds are pre-match.
 ```
 
@@ -99,41 +105,65 @@ This needs odds that were quoted in play, and no free feed has them, because nob
 minute 45. The sample above cannot do it, and neither can football-data. A source with time stamped prices can, and
 [`OddsApi`][sportsbet.sources.OddsApi] is one, a paid one.
 
-To show the mechanism without buying anything, here is a dataloader carrying its own snapshots, with a price quoted at
-half time.
+To show the mechanism without buying anything, here are two sources of their own snapshots, with a price quoted at half
+time.
 
 ```python
 import pandas as pd
-from sportsbet.dataloaders import BaseDataLoader
+from sportsbet.dataloaders import DataLoader
+from sportsbet.sources import BaseOddsSource, BaseStatsSource, Item
 
 MATCHES = [('2024-08-16', 'Arsenal', 'Chelsea', 2, 0), ('2024-08-23', 'Everton', 'Spurs', 1, 2)]
+SEASON = Item(url='file:///live', params={'league': 'England', 'division': 1, 'year': 2025})
 
 
-class LiveDataLoader(BaseDataLoader):
+def build_snapshots():
     """Two matches, each priced before kick-off and again at half time."""
-
-    def _load_snapshots(self):
-        stats, odds = [], []
-        for date, home, away, home_goals, away_goals in MATCHES:
-            identity = dict(date=date, league='England', division=1, year=2025, home_team=home, away_team=away)
-            stats += [
-                dict(**identity, event_status='preplay', event_time=pd.Timedelta('0min'), home_points_avg=2.1),
-                dict(**identity, event_status='inplay', event_time=pd.Timedelta('45min'), home_goals=1),
-                dict(**identity, event_status='postplay', event_time=pd.Timedelta('0min'), home_goals=home_goals,
-                     home_score=home_goals, away_score=away_goals,
-                     home_score_regulation=home_goals, away_score_regulation=away_goals),
-            ]
-            for status, minutes, price in (('preplay', '0min', 1.7), ('inplay', '45min', 2.4)):
-                odds.append(dict(**identity, event_status=status, event_time=pd.Timedelta(minutes),
-                                 provider='live', moneyline_home_regulation=price, moneyline_draw_regulation=3.6,
-                                 moneyline_away_regulation=4.8))
-        return pd.DataFrame(stats), pd.DataFrame(odds)
+    stats, odds = [], []
+    for date, home, away, home_goals, away_goals in MATCHES:
+        identity = dict(date=date, league='England', division=1, year=2025, home_team=home, away_team=away)
+        stats += [
+            dict(**identity, event_status='preplay', event_time=pd.Timedelta('0min'), home_points_avg=2.1),
+            dict(**identity, event_status='inplay', event_time=pd.Timedelta('45min'), home_goals=1),
+            dict(**identity, event_status='postplay', event_time=pd.Timedelta('0min'), home_goals=home_goals,
+                 home_score=home_goals, away_score=away_goals,
+                 home_score_regulation=home_goals, away_score_regulation=away_goals),
+        ]
+        for status, minutes, price in (('preplay', '0min', 1.7), ('inplay', '45min', 2.4)):
+            odds.append(dict(**identity, event_status=status, event_time=pd.Timedelta(minutes),
+                             provider='live', moneyline_home_regulation=price, moneyline_draw_regulation=3.6,
+                             moneyline_away_regulation=4.8))
+    return pd.DataFrame(stats), pd.DataFrame(odds)
 
 
-dataloader = LiveDataLoader()
-X, Y, O = dataloader.extract_train_data(
-    odds_type='live', input_event_status='inplay', input_event_time=pd.Timedelta('45min'),
+class LiveStats(BaseStatsSource):
+    name, sport = 'live', 'soccer'
+
+    def get_items(self):
+        return [SEASON]
+
+    def get_data(self, items):
+        return build_snapshots()[0] if items else pd.DataFrame()
+
+
+class LiveOdds(BaseOddsSource):
+    name, sport = 'live', None
+
+    def get_items(self, schedule=None):
+        return [SEASON]
+
+    def get_data(self, items):
+        return build_snapshots()[1] if items else pd.DataFrame()
+
+
+dataloader = DataLoader(
+    stats=LiveStats(),
+    odds=LiveOdds(),
+    odds_type='live',
+    input_event_status='inplay',
+    input_event_time=pd.Timedelta('45min'),
 )
+X, Y, O = dataloader.extract_train_data()
 
 # Buy a price at half time and the half-time score is yours to use.
 assert [col for col in X.columns if '__inplay__45min' in col]
@@ -158,8 +188,9 @@ dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2025]},
     stats=FootballDataStats(),
     odds=FootballDataOdds(),
+    odds_type='market_average',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 X_fix, _, O_fix = dataloader.extract_fixtures_data()
 ```
 

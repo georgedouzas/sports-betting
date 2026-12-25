@@ -129,8 +129,9 @@ dataloader = DataLoader(
     param_grid={'league': ['Germany', 'Italy', 'France'], 'division': [1, 2], 'year': [2021, 2022, 2023, 2024]},
     stats=FootballDataStats(),
     odds=FootballDataOdds(),
+    odds_type='market_maximum',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_maximum')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 X_fix, _, O_fix = dataloader.extract_fixtures_data()
 ```
 

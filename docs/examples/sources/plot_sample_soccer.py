@@ -35,8 +35,13 @@ stats.name, stats.sport
 # It is an ordinary source, so you use it like any other. Give it to a dataloader beside an odds source. Extracting
 # reads the bundled files off your disk. That costs nothing and touches no network.
 
-dataloader = DataLoader(param_grid={'league': ['England']}, stats=stats, odds=SampleSoccerOdds())
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+dataloader = DataLoader(
+    param_grid={'league': ['England']},
+    stats=stats,
+    odds=SampleSoccerOdds(),
+    odds_type='market_average',
+)
+X_train, Y_train, O_train = dataloader.extract_train_data()
 
 # %%
 # The input data:

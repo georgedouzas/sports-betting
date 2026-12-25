@@ -29,8 +29,9 @@ dataloader = DataLoader(
     param_grid={'league': ['England']},
     stats=SampleSoccerStats(),
     odds=SampleSoccerOdds(),
+    odds_type='market_average',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 
 bettor = OddsComparisonBettor(
     alpha=0.03,

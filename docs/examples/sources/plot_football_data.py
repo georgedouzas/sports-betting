@@ -48,8 +48,9 @@ dataloader = DataLoader(
     param_grid={'league': ['Spain'], 'division': [1], 'year': [2024]},
     stats=stats,
     odds=odds,
+    odds_type='market_maximum',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_maximum')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 
 # %%
 # The input data:
@@ -58,7 +59,7 @@ X_train
 # %%
 # The available odds types are the providers the data carries:
 
-dataloader.get_odds_types()
+dataloader.odds_types_
 
 # %%
 # A picture of it

@@ -31,8 +31,9 @@ dataloader = DataLoader(
     param_grid={'league': ['England', 'Spain']},
     stats=SampleSoccerStats(),
     odds=SampleSoccerOdds(),
+    odds_type='market_maximum',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_maximum')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 
 # %%
 # The model

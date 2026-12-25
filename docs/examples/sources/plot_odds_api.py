@@ -78,8 +78,9 @@ items = odds.get_items(schedule)
 #     param_grid={'league': ['NBA'], 'year': [2026]},
 #     stats=NBAStats(),
 #     odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h']),
+#     odds_type='pinnacle',
 # )
-# X, Y, O = dataloader.extract_train_data(odds_type='pinnacle')
+# X, Y, O = dataloader.extract_train_data()
 # ```
 #
 # Extracting is what spends money. Every market, region and moment is its own request, and the vendor sets what those

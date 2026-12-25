@@ -187,9 +187,10 @@ def backtest(
         >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
         >>> from sportsbet.evaluation import OddsComparisonBettor, backtest
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> markets = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
         >>> bettor = OddsComparisonBettor(betting_markets=markets)
         >>> results = backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2))
@@ -401,9 +402,10 @@ class BettorGridSearchCV(GridSearchCV, BaseBettor):
         >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
         >>> from sklearn.model_selection import TimeSeriesSplit
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> bettor = BettorGridSearchCV(
         ...     estimator=OddsComparisonBettor(),
         ...     param_grid={'alpha': [0.02, 0.05, 0.1]},

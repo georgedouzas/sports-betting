@@ -2,7 +2,7 @@
 Saving and loading a dataloader
 ===============================
 
-This example shows save and load_dataloader.
+This example shows save_dataloader and load_dataloader.
 """
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from sportsbet.dataloaders import DataLoader, load_dataloader
+from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
 from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 
 # %%
@@ -28,11 +28,12 @@ dataloader = DataLoader(
     param_grid={'league': ['England']},
     stats=SampleSoccerStats(),
     odds=SampleSoccerOdds(),
+    odds_type='market_average',
 )
-X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
+X_train, Y_train, O_train = dataloader.extract_train_data()
 
 path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')
-_ = dataloader.save(path)
+save_dataloader(dataloader, path)
 
 # %%
 # It comes back knowing its selection and its columns.

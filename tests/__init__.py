@@ -1,29 +1,71 @@
 """Tests suite for `sportsbet`."""
 
+from typing import Any, ClassVar
+
 import pandas as pd
 
-from sportsbet.dataloaders import BaseDataLoader
+from sportsbet.dataloaders import DataLoader
+from sportsbet.sources import BaseOddsSource, BaseStatsSource, Item
+
+SEASON_COLS = ['league', 'division', 'year']
 
 
-class SnapshotsDataLoader(BaseDataLoader):
-    """A dataloader of snapshots a test built itself.
+def _list_frame_items(frame: pd.DataFrame) -> list[Item]:
+    """Return one item per season of the frame."""
+    seasons = frame[SEASON_COLS].drop_duplicates().to_dict('records') if not frame.empty else []
+    return [Item(url=f'file:///{season["league"]}/{season["year"]}', params=season) for season in seasons]
 
-    The library ships no way of doing this on purpose: data comes from sources, so that a user always knows where theirs
-    came from. A test is the one place a bespoke moment has to be arranged, and the way to arrange it is the way anyone
-    else would, by implementing `_load_snapshots`.
+
+def _select_frame_rows(frame: pd.DataFrame, items: list[Item]) -> pd.DataFrame:
+    """Return the rows of the frame that belong to the seasons of the items."""
+    wanted = {tuple(item.params[col] for col in SEASON_COLS) for item in items}
+    if frame.empty:
+        return frame
+    keys = pd.Series(list(zip(*(frame[col] for col in SEASON_COLS), strict=True)), index=frame.index)
+    return frame[keys.isin(wanted)]
+
+
+class _FrameStats(BaseStatsSource):
+    """The statistics a test built itself, served as a source."""
+
+    name: ClassVar[str] = 'frames'
+    sport: ClassVar[str | None] = 'test'
+
+    def __init__(self: '_FrameStats', frame: pd.DataFrame) -> None:
+        self.frame = frame
+
+    def get_items(self: '_FrameStats') -> list[Item]:
+        return _list_frame_items(self.frame)
+
+    def get_data(self: '_FrameStats', items: list[Item]) -> pd.DataFrame:
+        return _select_frame_rows(self.frame, items)
+
+
+class _FrameOdds(BaseOddsSource):
+    """The odds a test built itself, served as a source that prices the matches of the statistics."""
+
+    name: ClassVar[str] = 'frames'
+    sport: ClassVar[str | None] = None
+    needs_schedule: ClassVar[bool] = True
+
+    def __init__(self: '_FrameOdds', frame: pd.DataFrame) -> None:
+        self.frame = frame
+
+    def get_items(self: '_FrameOdds', schedule: pd.DataFrame | None = None) -> list[Item]:
+        return _list_frame_items(self.frame)
+
+    def get_data(self: '_FrameOdds', items: list[Item]) -> pd.DataFrame:
+        return _select_frame_rows(self.frame, items)
+
+
+def build_snapshots_dataloader(
+    stats: pd.DataFrame,
+    odds: pd.DataFrame | None = None,
+    **settings: Any,  # noqa: ANN401  # the settings of a DataLoader
+) -> DataLoader:
+    """Build a dataloader of snapshots a test built itself.
+
+    Data comes from sources, so that a user always knows where theirs came from. A test that arranges a bespoke moment
+    does it the way anyone else would, by serving its snapshots through a source of its own.
     """
-
-    def __init__(
-        self: 'SnapshotsDataLoader',
-        stats: pd.DataFrame,
-        odds: pd.DataFrame | None = None,
-        param_grid: dict | None = None,
-    ) -> None:
-        """Keep the snapshots the test provided."""
-        super().__init__(param_grid)
-        self.stats = stats
-        self.odds = BaseDataLoader._build_empty_odds() if odds is None else odds
-
-    def _load_snapshots(self: 'SnapshotsDataLoader') -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Return the snapshots the test provided."""
-        return self.stats, self.odds
+    return DataLoader(stats=_FrameStats(stats), odds=None if odds is None else _FrameOdds(odds), **settings)

@@ -119,8 +119,13 @@ def test_bettor_grid_search_cv_scores_odds_bettor():
     assert np.isfinite(bgscv.best_score_)
 
 
-ENGLAND = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
-X_ENGLAND, Y_ENGLAND, O_ENGLAND = ENGLAND.extract_train_data(odds_type='market_average')
+ENGLAND = DataLoader(
+    param_grid={'league': ['England']},
+    stats=SampleSoccerStats(),
+    odds=SampleSoccerOdds(),
+    odds_type='market_average',
+)
+X_ENGLAND, Y_ENGLAND, O_ENGLAND = ENGLAND.extract_train_data()
 RECORDED_BACKTEST = {
     'Number of bets': [43, 43],
     'Yield percentage per bet': [-0.3, 10.1],
@@ -391,8 +396,13 @@ def test_backtest_search_over_markets_leaves_unbet_markets_empty():
 )
 def test_backtest_any_number_of_markets(betting_markets):
     """Test a bettor betting on one market works, as one betting on all of them does."""
-    dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
-    X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+    dataloader = DataLoader(
+        param_grid={'league': ['England']},
+        stats=SampleSoccerStats(),
+        odds=SampleSoccerOdds(),
+        odds_type='market_average',
+    )
+    X, Y, O = dataloader.extract_train_data()
     bettor = OddsComparisonBettor(alpha=0.03, betting_markets=betting_markets)
     assert not backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2)).empty
 

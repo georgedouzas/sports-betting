@@ -51,9 +51,10 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
         >>> from sportsbet.dataloaders import DataLoader
         >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
         ... )
-        >>> X, Y, O = dataloader.extract_train_data(odds_type='market_average')
+        >>> X, Y, O = dataloader.extract_train_data()
         >>> # Create a pipeline to handle categorical features and missing values
         >>> clf_pipeline = make_pipeline(
         ...     make_column_transformer(

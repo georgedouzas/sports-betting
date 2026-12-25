@@ -85,16 +85,16 @@ type names the selection carries.
 - **THEN** the result is a non-empty list of names
 
 ### Requirement: extract_train_data
-`extract_train_data` SHALL take the data selection arguments, `odds_type`, `drop_na_thres`, `target_event_status`,
-`target_event_time`, `input_event_status`, `input_event_time` and an optional `output` file path. It SHALL return an
-object with the records `X`, `Y` and `O` and the `output` it was given. With `output` it SHALL save the dataloader
-there.
+`extract_train_data` SHALL take the data selection arguments, `odds_type`, `target_event_status`, `target_event_time`,
+`input_event_status`, `input_event_time` and an optional `output` file path. It SHALL return an object with the records
+`X`, `Y` and `O` and the `output` it was given. With `output` it SHALL save there the dataloader and the `X`, `Y` and
+`O` it extracted, so `backtest` and `fit` read the training data without downloading it again.
 
 #### Scenario: The training data is extracted and saved
 - **WHEN** a client calls `extract_train_data` with a football-data selection, `odds_type='market_average'` and
   `output='loader.pkl'`
 - **THEN** `X`, `Y` and `O` are non-empty
-- **AND** `output` is `loader.pkl` and the file holds the saved dataloader
+- **AND** `output` is `loader.pkl` and the file holds the saved dataloader and its training data
 
 ### Requirement: extract_exploration_data
 `extract_exploration_data` SHALL take the same arguments as `extract_train_data` except `output` and `odds_type`, and
@@ -102,8 +102,8 @@ return an object with the records `X` of the features alone, with no targets and
 
 #### Scenario: The moment arguments are reachable
 - **WHEN** a client reads the input schema of `extract_exploration_data`
-- **THEN** it has `target_event_status`, `target_event_time`, `input_event_status`, `input_event_time` and
-  `drop_na_thres`
+- **THEN** it has `target_event_status`, `target_event_time`, `input_event_status` and `input_event_time`
+- **AND** it has no `drop_na_thres`
 
 #### Scenario: No odds type
 - **WHEN** a client reads the input schema of `extract_exploration_data`
@@ -174,23 +174,22 @@ fail with a tool error that names the invalid argument.
 
 ### Requirement: An agent chooses the moment
 `extract_train_data` and `extract_exploration_data` SHALL take `target_event_status`, `target_event_time`,
-`input_event_status`, `input_event_time` and `drop_na_thres`, so an agent chooses the moment a model bets at.
-`extract_train_data` and `fit` SHALL take `output`, so that their results are saved once and read back.
+`input_event_status` and `input_event_time`, so an agent chooses the moment a model bets at. `extract_train_data` and
+`fit` SHALL take `output`, so that their results are saved once and read back.
 
 #### Scenario: The moment and output arguments
 - **WHEN** a client reads the input schemas
-- **THEN** `extract_train_data` has the five moment arguments and `output`
+- **THEN** `extract_train_data` has the four moment arguments and `output`
 - **AND** `fit` has `output`
 
 ### Requirement: Surface parity with the Python API
 Each data and model tool SHALL accept every parameter of the Python API it wraps, except `self`, `param_grid`, `key`,
 `classifier`, `X`, `Y`, `O` and `bettor`. `extract_train_data` wraps `extract_train_data`, `DataLoader` and `OddsApi`,
-and `extract_exploration_data` wraps `extract_exploration_data`. `backtest` wraps `backtest`. The `OddsApi` parameters
-`key_env`, `markets`, `regions` and `moments` SHALL be reached as `odds_key_env`, `odds_markets`, `odds_regions` and
-`odds_moments`.
+`extract_exploration_data` wraps `DataLoader` except `odds_type`, and `backtest` wraps `backtest`. The `OddsApi` parameters SHALL be
+reached with the prefix `odds_`, as `odds_key_env`, `odds_markets`, `odds_regions` and `odds_moments`.
 
 #### Scenario: A new API parameter
-- **WHEN** a parameter is added to `BaseDataLoader.extract_train_data` and not to the `extract_train_data` tool
+- **WHEN** a parameter is added to `DataLoader.extract_train_data` and not to the `extract_train_data` tool
 - **THEN** the parity test fails and names the missing parameter
 
 #### Scenario: Sources are configurable
@@ -198,15 +197,19 @@ and `extract_exploration_data` wraps `extract_exploration_data`. `backtest` wrap
 - **THEN** it includes `stats`, `odds`, `odds_key_env`, `odds_markets`, `odds_regions`, `odds_moments` and `aliases`
 
 ### Requirement: Build a dataloader from source names
-`sportsbet.mcp.build_dataloader(stats, odds=None, leagues=None, divisions=None, years=None, odds_key_env='ODDS_API_KEY',
-odds_markets=None, odds_regions=None, odds_moments=None, aliases=None)` SHALL return a `DataLoader`. `stats` SHALL be
-one of `football-data`, `euroleague` and `nba`. `odds` SHALL be `None`, `football-data` or `odds-api`. The non-empty
-lists among `leagues`, `divisions` and `years` SHALL form the `param_grid`.
+`sportsbet.mcp.build_dataloader` SHALL return a `DataLoader` from `stats`, `odds=None`, the lists `leagues`,
+`divisions` and `years`, the `odds_` settings of `OddsApi`, `aliases`, `odds_type` and the four moments. `stats` SHALL be one of
+`football-data`, `euroleague` and `nba`, and `odds` SHALL be `None`, `football-data` or `odds-api`. The non-empty lists
+SHALL form the `param_grid`, and the two times SHALL be read from text such as `45min`.
 
 #### Scenario: Sources by name
 - **WHEN** the user calls `build_dataloader(stats='football-data', odds='football-data', leagues=['England'],
   divisions=[1], years=[2025])`
 - **THEN** the dataloader's `stats` is a `FootballDataStats` and its `odds` is a `FootballDataOdds`
+
+#### Scenario: A moment from text
+- **WHEN** the user calls `build_dataloader(stats='football-data', target_event_time='45min')`
+- **THEN** the dataloader's `target_event_time` is `pd.Timedelta('45min')`
 
 ### Requirement: Build errors
 `build_dataloader` SHALL raise `BuildError`, a subclass of `ValueError`, when `stats` or `odds` names no known source,
@@ -221,15 +224,6 @@ not `status:minutes` with a known status, or when an `aliases` entry is not two 
 - **GIVEN** the variable `ODDS_API_KEY` is unset
 - **WHEN** the user calls `build_dataloader(stats='football-data', odds='odds-api')`
 - **THEN** a `BuildError` is raised whose message names `ODDS_API_KEY`
-
-### Requirement: Build extraction settings from text
-`sportsbet.mcp.build_extraction_settings(odds_type=None, drop_na_thres=None, target_event_status=None, target_event_time=None,
-input_event_status=None, input_event_time=None)` SHALL return the keyword arguments for `extract_train_data`. It SHALL
-convert the two times from text such as `45min` to `pd.Timedelta`, and it SHALL drop every argument that is `None`.
-
-#### Scenario: Text times become Timedeltas
-- **WHEN** the user calls `build_extraction_settings(odds_type='market_average', target_event_time='45min')`
-- **THEN** it returns `{'odds_type': 'market_average', 'target_event_time': pd.Timedelta('45min')}`
 
 ### Requirement: Build a bettor from text
 `sportsbet.mcp.build_bettor(model)` SHALL return a bettor from a Python expression, evaluated with every scikit-learn estimator,

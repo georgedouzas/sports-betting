@@ -1,0 +1,766 @@
+"""Define the dataloader that shapes the source data into moment-aware modelling data."""
+
+# Author: Georgios Douzas <gdouzas@icloud.com>
+# License: MIT
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import NoneType
+from typing import Any, Self
+
+import cloudpickle
+import pandas as pd
+from sklearn.utils import check_scalar
+
+from ..core import (
+    COLUMN_SEPARATOR,
+    EVENT_COLS,
+    GROUPS_COLS,
+    IDENTITY_COLS,
+    IDENTITY_FIELDS,
+    NON_PREPLAY_EVENT_STATUSES,
+    ODDS_FORMATS,
+    STATUS_RANK,
+    STATUSES,
+    FixturesData,
+    NotExtractedError,
+    ParamGrid,
+    TrainData,
+    convert_odds,
+    format_event_time,
+    is_line,
+    is_market,
+    parse_market,
+    settle_markets,
+)
+from ..sources import BaseOddsSource, BaseStatsSource, Item, resolve_odds
+from ._schemas import BaseOddsSchema, BaseSchema, BaseStatsSchema, optional_col, required_col
+
+DAY = pd.Timedelta('1D')
+IN_PLAY_PERIODS = ('regulation', 'game')
+ZERO_MINUTES = pd.Timedelta('0min')
+
+
+class DataLoader:
+    """Download source data and shape it into moment-aware modelling data.
+
+    Read more in the [user guide][user-guide].
+
+    There is one dataloader for every sport. It reads the sport off the statistics source and pairs it only with odds
+    about the same sport. Data of your own comes in through a source of your own.
+
+    Every extraction downloads what it needs, as `fit` fits again. Keep what you have with `save_dataloader`, and read
+    it back with `load_dataloader`.
+
+    Args:
+        param_grid:
+            Selects the seasons to train on. Keys are `'league'`, `'division'`
+            and `'year'`, and values are the allowed values, mirroring
+            scikit-learn's `ParameterGrid`. The default `None` selects everything
+            the sources publish. It bounds only the training data. The fixtures
+            are whatever is upcoming in the selected leagues.
+
+        stats:
+            The source of the statistics.
+
+        odds:
+            The source of the odds, which may differ from the statistics source.
+            The default `None` gives a dataloader with no markets, for
+            `extract_exploration_data`.
+
+        aliases:
+            The team names of the odds source, mapped to the names of the
+            statistics source, for the clubs the two feeds name differently. They
+            are added to the ones the library already knows.
+
+        odds_type:
+            The provider whose odds make `O`, one of `odds_types_`. `None`
+            returns no odds.
+
+        target_event_status:
+            `'inplay'` or `'postplay'` (default `'postplay'`), the moment the
+            targets are read at.
+
+        target_event_time:
+            The time of the target moment (e.g. `pd.Timedelta('60min')`).
+            Defaults to 0.
+
+        input_event_status:
+            The latest snapshot status to keep as a feature, one of `'preplay'`,
+            `'inplay'` and `'postplay'`. `None` (default) keeps every snapshot
+            before the target that the odds allow.
+
+        input_event_time:
+            The time of the input horizon (e.g. `pd.Timedelta('45min')`), used
+            with `input_event_status`. Defaults to 0.
+
+    Attributes:
+        sport_ (str | None):
+            The sport of the statistics source.
+
+        param_grid_ (list[dict]):
+            The league, division and year combinations of the loaded data.
+
+        odds_types_ (list[str]):
+            The providers the odds carry, sorted.
+
+        stats_ (pd.DataFrame):
+            The validated long `stats` snapshots.
+
+        odds_ (pd.DataFrame):
+            The validated long `odds` snapshots of the selected provider.
+
+        stats_schema_ (Schema):
+            The schema derived from the `stats` snapshots.
+
+        odds_schema_ (Schema):
+            The schema derived from the `odds` snapshots.
+
+        targets_ (list[str]):
+            The market columns the targets are built from.
+
+        target_event_status_ (str):
+            The resolved status of the target moment.
+
+        target_event_time_ (pd.Timedelta):
+            The resolved time of the target moment.
+
+        input_event_status_ (str | None):
+            The resolved status of the input horizon.
+
+        input_event_time_ (pd.Timedelta):
+            The resolved time of the input horizon.
+
+        input_cols_ (pd.Index):
+            The columns of `X` for training and fixtures data.
+
+        output_cols_ (pd.Index | None):
+            The columns of `Y` for training data, `None` after an exploration.
+
+        odds_cols_ (pd.Index):
+            The columns of `O` for training and fixtures data.
+
+    Examples:
+        >>> from sportsbet.dataloaders import DataLoader
+        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> dataloader = DataLoader(
+        ...     param_grid={'league': ['England']},
+        ...     stats=SampleSoccerStats(),
+        ...     odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
+        ... )
+        >>> X, Y, O = dataloader.extract_train_data()
+        >>> # The sources say what sport it is, and the odds which providers there are.
+        >>> dataloader.sport_
+        'soccer'
+        >>> dataloader.odds_types_
+        ['market_average', 'market_maximum']
+    """
+
+    def __init__(
+        self: Self,
+        param_grid: ParamGrid | None = None,
+        stats: BaseStatsSource | None = None,
+        odds: BaseOddsSource | None = None,
+        aliases: dict[str, str] | None = None,
+        odds_type: str | None = None,
+        target_event_status: str | None = None,
+        target_event_time: pd.Timedelta | None = None,
+        input_event_status: str | None = None,
+        input_event_time: pd.Timedelta | None = None,
+    ) -> None:
+        self.param_grid = param_grid
+        self.stats = stats
+        self.odds = odds
+        self.aliases = aliases
+        self.odds_type = odds_type
+        self.target_event_status = target_event_status
+        self.target_event_time = target_event_time
+        self.input_event_status = input_event_status
+        self.input_event_time = input_event_time
+
+    @staticmethod
+    def _get_season(params: dict) -> tuple:
+        """Return the league, division and year of a season's params."""
+        return tuple(params[col] for col in GROUPS_COLS)
+
+    @staticmethod
+    def _select_items(items: list[Item], seasons: list[dict]) -> list[Item]:
+        """Return the items of the given seasons."""
+        wanted = {DataLoader._get_season(season) for season in seasons}
+        return [item for item in items if DataLoader._get_season(item.params) in wanted]
+
+    @staticmethod
+    def _select_latest_seasons(seasons: list[dict], catalogue: list[dict]) -> list[dict]:
+        """Return the latest season of the catalogue for each league and division the seasons name."""
+        wanted = {(season['league'], season['division']) for season in seasons}
+        latest: dict[tuple, int] = {}
+        for season in catalogue:
+            key = (season['league'], season['division'])
+            if key in wanted:
+                latest[key] = max(season['year'], latest.get(key, season['year']))
+        return [
+            {'league': league, 'division': division, 'year': year}
+            for (league, division), year in sorted(latest.items())
+        ]
+
+    @staticmethod
+    def _convert_prices(odds: pd.DataFrame, odds_format: str) -> pd.DataFrame:
+        """Return the odds with their prices converted from `odds_format` to decimal, and their lines unchanged."""
+        if odds_format not in ODDS_FORMATS:
+            msg = f'Odds format `{odds_format}` is not one of {list(ODDS_FORMATS)}.'
+            raise ValueError(msg)
+        prices = [
+            col for col in odds.columns if col not in [*EVENT_COLS, *IDENTITY_COLS, 'provider'] and not is_line(col)
+        ]
+        if odds_format == 'decimal' or not prices:
+            return odds
+        converted = odds.copy()
+        for col in prices:
+            converted[col] = convert_odds(converted[col], odds_format)
+        return converted
+
+    @staticmethod
+    def _check_columns(name: str, data: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+        """Return the snapshots, checked to carry the columns every snapshot of their kind must."""
+        missing = [col for col in cols if col not in data.columns]
+        if missing:
+            msg = f'The {name} data is missing the required columns: {missing}.'
+            raise ValueError(msg)
+        return data
+
+    @staticmethod
+    def _is_upcoming(data: pd.DataFrame) -> pd.Series:
+        """Return which snapshots belong to a match dated in the future."""
+        return data['date'] >= pd.Timestamp.now(tz='UTC')
+
+    @staticmethod
+    def _normalize_dtypes(data: pd.DataFrame) -> pd.DataFrame:
+        """Normalize the `date` and `event_time` dtypes of a snapshot frame."""
+        data = data.reset_index(drop=True)
+        if data.empty:
+            return data
+        data['date'] = pd.to_datetime(data['date'], utc=True).astype('datetime64[ns, UTC]')
+        if not pd.api.types.is_timedelta64_dtype(data['event_time']):
+            data['event_time'] = pd.to_timedelta(data['event_time'], unit='m')
+        data['event_time'] = data['event_time'].astype('timedelta64[ns]')
+        return data
+
+    @staticmethod
+    def _build_empty_odds() -> pd.DataFrame:
+        """Build the empty odds of a dataloader that has none, shaped like real odds."""
+        odds = pd.DataFrame(columns=[*EVENT_COLS, *IDENTITY_COLS, 'provider'])
+        odds['date'] = pd.to_datetime(odds['date'], utc=True).astype('datetime64[ns, UTC]')
+        odds['event_time'] = pd.to_timedelta(odds['event_time']).astype('timedelta64[ns]')
+        for col in ('event_status', 'league', 'home_team', 'away_team', 'provider'):
+            odds[col] = odds[col].astype('string[pyarrow]')
+        for col in ('division', 'year'):
+            odds[col] = odds[col].astype('int64')
+        return odds
+
+    @staticmethod
+    def _derive_metadata(data: pd.DataFrame, value_cols: list[str], *, fixed: bool) -> dict[str, dict[str, Any]]:
+        """Derive the `include`, `fixed` and `type` metadata of the value columns of a long snapshot frame.
+
+        A column is fixed when `fixed` is set and its non-null values never change within a match.
+        """
+
+        def _is_constant(values: pd.Series) -> bool:
+            """Return whether the non-null values are all the same."""
+            non_null = values.dropna()
+            return non_null.empty or bool(non_null.min() == non_null.max())
+
+        grouped = data.groupby(IDENTITY_COLS, dropna=False)
+        metadata = {}
+        for col in value_cols:
+            include = [status for status in STATUSES if data.loc[data['event_status'] == status, col].notna().any()]
+            col_type = int if pd.api.types.is_integer_dtype(data[col]) else float
+            is_fixed = fixed and bool(grouped[col].apply(_is_constant).all())
+            metadata[col] = {'type': col_type, 'include': include, 'fixed': is_fixed}
+        return metadata
+
+    @staticmethod
+    def _build_schema(base: type[BaseSchema], metadata: dict[str, dict[str, Any]]) -> type[BaseSchema]:
+        """Build a schema of the given base from the identity fields and the derived value-column metadata."""
+        annotations: dict = dict(IDENTITY_FIELDS)
+        namespace: dict = {col: required_col() for col in IDENTITY_FIELDS}
+        if issubclass(base, BaseOddsSchema):
+            annotations['provider'] = str
+            namespace['provider'] = optional_col(['preplay'], fixed=True)
+        for col, meta in metadata.items():
+            field = col.replace('.', '_')
+            annotations[field] = meta['type']
+            namespace[field] = optional_col(meta['include'], fixed=meta['fixed'], alias=col if field != col else None)
+        namespace['__annotations__'] = annotations
+        return type(base.__name__.removeprefix('Base'), (base,), namespace)
+
+    @staticmethod
+    def _build_column_name(*names: str, event_status: str, event_time: pd.Timedelta) -> str:
+        """Build the name of a column at a moment, from its names and the moment."""
+        return COLUMN_SEPARATOR.join([*names, event_status, format_event_time(event_time)])
+
+    def _check_sources(self: Self) -> tuple[BaseStatsSource, BaseOddsSource | None]:
+        """Return the statistics and odds sources, checked to be about the same sport, and learn the sport."""
+        if self.stats is None:
+            msg = 'No `stats` source. A dataloader does not choose where its data comes from; you do.'
+            raise ValueError(msg)
+        if self.odds is not None and self.stats.sport != (self.odds.sport or self.stats.sport):
+            msg = (
+                f'The statistics are {self.stats.sport} and the odds are {self.odds.sport}. They are about different '
+                f'sports, so nothing could pair them.'
+            )
+            raise ValueError(msg)
+        self.sport_ = self.stats.sport
+        return self.stats, self.odds
+
+    def _check_moments(self: Self) -> None:
+        """Check the target moment and the input horizon, and learn their resolved values."""
+        check_scalar(self.target_event_status, 'target_event_status', (NoneType, str))
+        if self.target_event_status is not None and self.target_event_status not in NON_PREPLAY_EVENT_STATUSES:
+            msg = (
+                f'Invalid target event status. It should be one of {NON_PREPLAY_EVENT_STATUSES}. '
+                f'Got {self.target_event_status} instead.'
+            )
+            raise ValueError(msg)
+        check_scalar(self.input_event_status, 'input_event_status', (NoneType, str))
+        if self.input_event_status is not None and self.input_event_status not in STATUSES:
+            msg = f'Invalid input event status. It should be one of {STATUSES}. Got {self.input_event_status} instead.'
+            raise ValueError(msg)
+        for name in ('target_event_time', 'input_event_time'):
+            value = getattr(self, name)
+            check_scalar(value, name, (NoneType, pd.Timedelta))
+            if value is not None and value < ZERO_MINUTES:
+                msg = 'The event time should be positive.'
+                raise ValueError(msg)
+        self.target_event_status_ = self.target_event_status if self.target_event_status is not None else 'postplay'
+        self.target_event_time_ = self.target_event_time if self.target_event_time is not None else ZERO_MINUTES
+        self.input_event_status_ = self.input_event_status
+        self.input_event_time_ = self.input_event_time if self.input_event_time is not None else ZERO_MINUTES
+
+    def _select_seasons(
+        self: Self,
+        stats_items: list[Item],
+        odds_items: list[Item] | None,
+        upcoming: bool,
+    ) -> list[dict]:
+        """Return the selected seasons both sources hold, or each selected league's latest one when `upcoming`."""
+        seasons = sorted({self._get_season(item.params) for item in stats_items})
+        if odds_items is not None:
+            priced = {self._get_season(item.params) for item in odds_items}
+            seasons = [season for season in seasons if season in priced]
+        catalogue = [dict(zip(GROUPS_COLS, season, strict=True)) for season in seasons]
+        selected = catalogue
+        if self.param_grid is not None:
+            grids = self.param_grid if isinstance(self.param_grid, list) else [self.param_grid]
+            selected = [
+                season
+                for season in catalogue
+                if any(all(season[key] in values for key, values in grid.items()) for grid in grids)
+            ]
+        return self._select_latest_seasons(selected, catalogue) if upcoming else selected
+
+    def _download(self: Self, upcoming: bool) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Download the selected seasons, or each selected league's latest one when `upcoming`, and pair their odds."""
+        stats_source, odds_source = self._check_sources()
+        stats_items = stats_source.get_items()
+        odds_items = None if odds_source is None or odds_source.needs_schedule else odds_source.get_items()
+        seasons = self._select_seasons(stats_items, odds_items, upcoming)
+        stats = stats_source.get_data(self._select_items(stats_items, seasons))
+        stats = self._normalize_dtypes(self._check_columns('stats', stats, [*EVENT_COLS, *IDENTITY_COLS]))
+        if odds_source is None:
+            return stats, self._build_empty_odds()
+        if odds_items is None:
+            matches = stats.loc[self._is_upcoming(stats)] if upcoming and not stats.empty else stats
+            schedule = matches[[*IDENTITY_COLS, *EVENT_COLS]].drop_duplicates() if not matches.empty else None
+            odds_items = odds_source.get_items(schedule)
+        odds = odds_source.get_data(self._select_items(odds_items, seasons))
+        odds = self._check_columns('odds', odds, [*EVENT_COLS, *IDENTITY_COLS, 'provider'])
+        odds = self._normalize_dtypes(self._convert_prices(odds, odds_source.odds_format))
+        if stats_source.name != odds_source.name and not odds.empty:
+            odds = resolve_odds(stats, odds, self.aliases)
+        if not [col for col in odds.columns if col not in [*EVENT_COLS, *IDENTITY_COLS, 'provider']]:
+            return stats, self._build_empty_odds()
+        return stats, odds
+
+    def _validate(self: Self, stats: pd.DataFrame, odds: pd.DataFrame, odds_type: str | None) -> None:
+        """Validate the snapshots against the schemas derived from them, and keep the odds of `odds_type`."""
+        self.odds_types_ = sorted(odds['provider'].dropna().unique().tolist())
+        if odds_type is not None and odds_type not in self.odds_types_:
+            msg = f'Invalid odds type. It should be one of {self.odds_types_}. Got {odds_type} instead.'
+            raise ValueError(msg)
+        stats_cols = [col for col in stats.columns if col not in EVENT_COLS + IDENTITY_COLS]
+        odds_cols = [col for col in odds.columns if col not in EVENT_COLS + IDENTITY_COLS + ['provider']]
+        self.stats_schema_ = self._build_schema(BaseStatsSchema, self._derive_metadata(stats, stats_cols, fixed=True))
+        self.odds_schema_ = self._build_schema(BaseOddsSchema, self._derive_metadata(odds, odds_cols, fixed=False))
+        odds = odds[odds['provider'] == odds_type] if odds_type is not None else odds.iloc[0:0]
+        self.stats_ = self.stats_schema_.validate(stats)
+        self.odds_ = self.odds_schema_.validate(odds)
+        self.targets_ = [col for col in odds_cols if not is_line(col)]
+        self.param_grid_ = stats[GROUPS_COLS].drop_duplicates().to_dict('records')
+        if not [status for status in self.stats_['event_status'].unique() if status != 'preplay']:
+            msg = 'No `inplay` or `postplay` events were found.'
+            raise ValueError(msg)
+
+    def _list_identity_cols(self: Self) -> list[str]:
+        """Return the snapshot columns that identify a match, all snapshot columns but the event ones."""
+        return [col for col in self.stats_schema_.list_snapshot_cols() if col not in EVENT_COLS]
+
+    def _mask_moments(
+        self: Self,
+        data: pd.DataFrame,
+        input_event_status: str | None,
+        input_event_time: pd.Timedelta | None,
+    ) -> pd.Series:
+        """Return the mask of snapshots strictly before the target moment, capped at an input horizon if given."""
+        rank = data['event_status'].map(STATUS_RANK)
+        time = data['event_time']
+        target_rank = STATUS_RANK[self.target_event_status_]
+        before_target = (rank < target_rank) | ((rank == target_rank) & (time < self.target_event_time_))
+        if input_event_status is None:
+            return before_target
+        input_rank = STATUS_RANK[input_event_status]
+        up_to_input = (rank < input_rank) | ((rank == input_rank) & (time <= input_event_time))
+        return before_target & up_to_input
+
+    def _find_bet_moment(self: Self, odds: pd.DataFrame) -> tuple[str, pd.Timedelta] | None:
+        """Return the latest moment before the target the odds price, which is the moment a bet is placed."""
+        priced = odds.loc[self._mask_moments(odds, None, None), list(EVENT_COLS)].drop_duplicates()
+        if priced.empty:
+            return None
+        latest = priced.loc[priced['event_status'].map(STATUS_RANK).mul(DAY).add(priced['event_time']).idxmax()]
+        return str(latest['event_status']), pd.Timedelta(latest['event_time'])
+
+    def _pivot_features(self: Self, stats: pd.DataFrame) -> pd.DataFrame:
+        """Pivot long snapshots into wide, moment-aware feature columns, keeping every match."""
+        index_cols = self._list_identity_cols()
+        feature_cols = [col for col in stats.columns if col not in self.stats_schema_.list_snapshot_cols()]
+        X = stats.pivot_table(values=feature_cols, index=index_cols, columns=EVENT_COLS, aggfunc='first')
+        keep = [
+            (col, event_status, event_time)
+            for col, event_status, event_time in X.columns
+            if event_status in self.stats_schema_.get_col_metadata(col)['include']
+        ]
+        X = X[keep]
+        cols = pd.DataFrame(X.columns.tolist(), columns=['col', 'event_status', 'event_time'])
+        cols = cols.groupby(['col'], group_keys=False)[['col', 'event_status', 'event_time']].apply(
+            lambda group: (
+                group.iloc[:1] if self.stats_schema_.get_col_metadata(group.iloc[0]['col'])['fixed'] else group
+            ),
+        )
+        X = X[list(cols.itertuples(index=False, name=None))]
+        X.columns = [
+            (
+                col
+                if self.stats_schema_.get_col_metadata(col)['fixed']
+                else self._build_column_name(col, event_status=event_status, event_time=event_time)
+            )
+            for col, event_status, event_time in X.columns
+        ]
+        matches = stats[index_cols].drop_duplicates().sort_values(index_cols).set_index(index_cols).index
+        return X.reindex(matches)
+
+    def _pivot_odds(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
+        """Pivot long odds snapshots into wide, per-provider odds columns."""
+        index_cols = self._list_identity_cols()
+        odds_cols = [
+            col
+            for col in odds.columns
+            if col not in self.odds_schema_.list_snapshot_cols() and col != 'provider' and not is_line(col)
+        ]
+        O = odds.pivot_table(values=odds_cols, index=index_cols, columns=[*EVENT_COLS, 'provider'], aggfunc='first')
+        keep = [
+            (col, event_status, event_time, provider)
+            for col, event_status, event_time, provider in O.columns
+            if event_status in self.odds_schema_.get_col_metadata(col)['include']
+        ]
+        O = O[keep]
+        O.columns = [
+            self._build_column_name(provider, col, event_status=event_status, event_time=event_time)
+            for col, event_status, event_time, provider in O.columns
+        ]
+        return O
+
+    def _pivot_lines(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
+        """Pivot the lines of the selected odds into moment-aware feature columns, one per line and moment."""
+        index_cols = self._list_identity_cols()
+        line_cols = [col for col in odds.columns if is_line(col)]
+        if not line_cols or odds.empty:
+            return pd.DataFrame(index=pd.MultiIndex.from_tuples([], names=index_cols))
+        lines = odds.pivot_table(values=line_cols, index=index_cols, columns=EVENT_COLS, aggfunc='first')
+        lines = lines[
+            [
+                (col, event_status, event_time)
+                for col, event_status, event_time in lines.columns
+                if event_status in self.odds_schema_.get_col_metadata(col)['include']
+            ]
+        ]
+        lines.columns = [
+            self._build_column_name(col, event_status=event_status, event_time=event_time)
+            for col, event_status, event_time in lines.columns
+        ]
+        return lines
+
+    def _find_latest_lines(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
+        """Return the line of each line market at the latest moment the odds quote it, one row per match."""
+        index_cols = self._list_identity_cols()
+        line_cols = [col for col in odds.columns if is_line(col)]
+        if not line_cols or odds.empty:
+            return pd.DataFrame(index=pd.MultiIndex.from_tuples([], names=index_cols))
+        order = odds['event_status'].map(STATUS_RANK).mul(DAY).add(odds['event_time'])
+        ordered = odds.assign(_order=order).sort_values('_order')
+        return ordered.groupby(index_cols, dropna=False)[line_cols].last()
+
+    def _select_resolved_matches(self: Self) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return the statistics and odds of the matches that have a snapshot at the target moment."""
+        index_cols = self._list_identity_cols()
+        target_mask = (self.stats_['event_status'] == self.target_event_status_) & (
+            self.stats_['event_time'] == self.target_event_time_
+        )
+        resolved = pd.MultiIndex.from_frame(self.stats_.loc[target_mask, index_cols])
+        if resolved.empty:
+            msg = 'No resolvable events were found for the requested target moment.'
+            raise ValueError(msg)
+        stats = self.stats_[pd.MultiIndex.from_frame(self.stats_[index_cols]).isin(resolved)]
+        odds = self.odds_[pd.MultiIndex.from_frame(self.odds_[index_cols]).isin(resolved)]
+        return stats, odds
+
+    def _build_inputs(
+        self: Self,
+        stats: pd.DataFrame,
+        odds: pd.DataFrame,
+    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        """Build aligned, date-indexed `X` and `O`, and the latest lines, taking features no later than the odds."""
+        input_event_status, input_event_time = self.input_event_status_, self.input_event_time_
+        bet = self._find_bet_moment(odds)
+        if bet is not None and input_event_status is None:
+            input_event_status, input_event_time = bet
+        elif bet is not None and input_event_status is not None:
+            wanted, quoted = (STATUS_RANK[input_event_status], input_event_time), (STATUS_RANK[bet[0]], bet[1])
+            if wanted > quoted:
+                msg = (
+                    f'The features would be taken at {input_event_status} {input_event_time}, and the odds are '
+                    f'quoted at {bet[0]} {bet[1]}. A bet is placed when its odds are quoted, so a feature from any '
+                    f'later moment is one the bettor could not have had. Use odds that are quoted at that moment, or '
+                    f'take the features no later than the odds.'
+                )
+                raise ValueError(msg)
+        X = self._pivot_features(stats[self._mask_moments(stats, input_event_status, input_event_time)])
+        priced = odds[self._mask_moments(odds, input_event_status, input_event_time)]
+        O = self._pivot_odds(priced).reindex(X.index)
+        X = X.join(self._pivot_lines(priced))
+        lines = self._find_latest_lines(priced).reindex(X.index)
+        X = X.reset_index().set_index('date')
+        O.index = X.index
+        return X, O, lines
+
+    def _settle_markets(self: Self, stats: pd.DataFrame, lines: pd.DataFrame, markets: list[str]) -> pd.DataFrame:
+        """Settle the markets of the model from the scores at the target moment and the latest lines."""
+        if self.target_event_status_ == 'postplay':
+            scores = stats[[col for col in stats.columns if col.startswith(('home_score_', 'away_score_'))]]
+        else:
+            refused = [market for market in markets if parse_market(market).period not in IN_PLAY_PERIODS]
+            if refused:
+                msg = (
+                    f'The markets {refused} settle on a period that has not ended at an in-play target, and only '
+                    f'the markets of {list(IN_PLAY_PERIODS)} can be taken in play, on the running score.'
+                )
+                raise ValueError(msg)
+            running = stats.reindex(columns=['home_score', 'away_score'])
+            scores = pd.DataFrame(
+                {
+                    f'{side}_score_{period}': running[f'{side}_score']
+                    for side in ('home', 'away')
+                    for period in IN_PLAY_PERIODS
+                },
+                index=stats.index,
+            )
+        return settle_markets(scores, lines.reindex(stats.index), markets)
+
+    def _build_targets(self: Self, stats: pd.DataFrame, index: pd.MultiIndex, lines: pd.DataFrame) -> pd.DataFrame:
+        """Build the targets at the target moment, aligned to `index`.
+
+        A target the statistics carry is taken as it is. A market of the market model is settled.
+        """
+        mask = (stats['event_status'] == self.target_event_status_) & (stats['event_time'] == self.target_event_time_)
+        moment = stats.loc[mask].set_index(self._list_identity_cols()).reindex(index)
+        copied = [target for target in self.targets_ if target in moment.columns]
+        settled = [target for target in self.targets_ if target not in moment.columns and is_market(target)]
+        unknown = [target for target in self.targets_ if target not in copied and target not in settled]
+        if unknown:
+            msg = f'The markets {unknown} are neither statistics columns nor markets the market model can settle.'
+            raise ValueError(msg)
+        targets = moment[copied]
+        if settled:
+            targets = targets.join(self._settle_markets(moment, lines, settled))
+        return targets[self.targets_].rename(
+            columns={
+                target: self._build_column_name(
+                    target,
+                    event_status=self.target_event_status_,
+                    event_time=self.target_event_time_,
+                )
+                for target in self.targets_
+            },
+        )
+
+    def extract_train_data(self: Self) -> TrainData:
+        """Extract the moment-aware training data.
+
+        Read more in the [user guide][user-guide].
+
+        It downloads the selected seasons. It returns the historical data you build and backtest a betting strategy
+        on. Every snapshot before the target moment becomes a feature in `X`, capped by the input horizon if one is set.
+        The outcomes at the target moment become the labels `Y`. The odds of `odds_type` become `O`. When the odds
+        source carries no markets, there is nothing to predict. Use `extract_exploration_data` to get the features on
+        their own.
+
+        Returns:
+            (X, Y, O):
+                Moment-aware features `X`, target outcomes `Y` and odds `O`. The
+                three components share the same date index and rows.
+
+        Raises:
+            ValueError:
+                If the selection yields no betting markets, so there is nothing
+                to predict. Pass an `odds` source, or call
+                `extract_exploration_data` for the features on their own.
+        """
+        self._check_moments()
+        self._validate(*self._download(upcoming=False), self.odds_type)
+        stats, odds = self._select_resolved_matches()
+        X, O, lines = self._build_inputs(stats, odds)
+        if not self.targets_:
+            msg = (
+                'There are no odds, so there are no markets to predict: the markets a model learns are the ones its '
+                'odds price. Pass an `odds` source, or call `extract_exploration_data` to get the features on their '
+                'own.'
+            )
+            raise ValueError(msg)
+        Y = self._build_targets(stats, pd.MultiIndex.from_frame(X.reset_index()[self._list_identity_cols()]), lines)
+        Y.index = X.index
+        self.input_cols_, self.output_cols_, self.odds_cols_ = X.columns, Y.columns, O.columns
+        labelled = Y.notna().all(axis=1)
+        return X[labelled], Y[labelled], O[labelled]
+
+    def extract_exploration_data(self: Self) -> pd.DataFrame:
+        """Extract the moment-aware features on their own, for exploration.
+
+        Read more in the [user guide][user-guide].
+
+        It downloads the selected seasons. It returns the features `X`, with no targets and no odds. Use it to look at
+        a sport before you choose a `param_grid` or a model. Use it too when the source carries no odds and has nothing
+        to predict. The features follow the dataloader's target moment and input horizon.
+
+        Returns:
+            X:
+                The moment-aware features of the selected matches.
+        """
+        self._check_moments()
+        self._validate(*self._download(upcoming=False), None)
+        X, O, _ = self._build_inputs(*self._select_resolved_matches())
+        self.input_cols_, self.output_cols_, self.odds_cols_ = X.columns, None, O.columns
+        return X
+
+    def extract_fixtures_data(self: Self) -> FixturesData:
+        """Extract the fixtures data.
+
+        Read more in the [user guide][user-guide].
+
+        A fixture is a match that has not been played yet. This downloads the upcoming matches of the selected leagues.
+        It returns them shaped exactly like the training data, so a model trained on the history can bet on the
+        fixtures. The two share their columns, not their contents. `param_grid` chose the seasons to train on, and a
+        match still to be played is in none of them.
+
+        Call `extract_train_data` first, because it fixes those columns. The multi-output targets `Y` are always
+        `None`.
+
+        Returns:
+            (X, None, O):
+                The fixtures input data `X`, `Y` equal to `None`, and the
+                corresponding odds `O`, matching the training columns.
+
+        Raises:
+            NotExtractedError:
+                If it is called before `extract_train_data`, which fixes the
+                columns the fixtures data must match.
+        """
+        if not hasattr(self, 'input_cols_'):
+            msg = 'Call `extract_train_data` before `extract_fixtures_data`, since it fixes the columns to match.'
+            raise NotExtractedError(msg)
+        stats, odds = self._download(upcoming=True)
+        odds = odds[odds['provider'] == self.odds_type] if self.odds_type is not None else odds.iloc[0:0]
+        index_cols = self._list_identity_cols()
+        played = pd.MultiIndex.from_frame(
+            stats.loc[
+                (stats['event_status'] == self.target_event_status_) & (stats['event_time'] == self.target_event_time_),
+                index_cols,
+            ],
+        )
+        fixtures_mask = ~pd.MultiIndex.from_frame(stats[index_cols]).isin(played) & self._is_upcoming(stats)
+        fixtures_odds_mask = ~pd.MultiIndex.from_frame(odds[index_cols]).isin(played) & self._is_upcoming(odds)
+        if not fixtures_mask.any():
+            X = pd.DataFrame(columns=self.input_cols_, index=pd.DatetimeIndex([], name='date'))
+            O = pd.DataFrame(columns=self.odds_cols_, index=pd.DatetimeIndex([], name='date'))
+            return X, None, O
+        X, O, _ = self._build_inputs(stats[fixtures_mask], odds[fixtures_odds_mask])
+        return X.reindex(columns=self.input_cols_), None, O.reindex(columns=self.odds_cols_)
+
+
+def save_dataloader(dataloader: DataLoader, path: str) -> None:
+    """Save the dataloader object.
+
+    Args:
+        dataloader:
+            The dataloader object.
+
+        path:
+            The path to save the object.
+
+    Examples:
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
+        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')
+        >>> dataloader = DataLoader(
+        ...     param_grid={'league': ['England']},
+        ...     stats=SampleSoccerStats(),
+        ...     odds=SampleSoccerOdds(),
+        ...     odds_type='market_average',
+        ... )
+        >>> X, Y, O = dataloader.extract_train_data()
+        >>> save_dataloader(dataloader, path)
+        >>> # It comes back knowing what it learned, so the fixtures take the shape the training data took.
+        >>> X_fix, _, O_fix = load_dataloader(path).extract_fixtures_data()
+        >>> list(X_fix.columns) == list(X.columns)
+        True
+    """
+    with Path(path).open('wb') as file:
+        cloudpickle.dump(dataloader, file)
+
+
+def load_dataloader(path: str) -> DataLoader:
+    """Load the dataloader object.
+
+    Args:
+        path:
+            The path of the dataloader pickled file.
+
+    Returns:
+        dataloader:
+            The dataloader object.
+
+    Examples:
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
+        >>> from sportsbet.sources import SampleSoccerStats
+        >>> path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')
+        >>> save_dataloader(DataLoader(param_grid={'league': ['Spain']}, stats=SampleSoccerStats()), path)
+        >>> load_dataloader(path).param_grid
+        {'league': ['Spain']}
+    """
+    with Path(path).open('rb') as file:
+        dataloader = cloudpickle.load(file)
+    return dataloader

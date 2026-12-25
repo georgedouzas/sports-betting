@@ -1,0 +1,427 @@
+"""Tests for the dataloader module."""
+
+import re
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+import pandera.pandas as pa
+import pytest
+
+from sportsbet.core import NotExtractedError
+from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
+from sportsbet.sources import FootballDataOdds, FootballDataStats, NBAStats, SampleSoccerOdds, SampleSoccerStats
+from tests import build_snapshots_dataloader
+
+VOID = 0.5
+TOTAL_LINE = 2.5
+PUSH_GOALS = 3
+AMERICAN_PRICE = -200
+DECIMAL_PRICE = 1.5
+MATCHES = 2
+SAMPLE = {'league': ['England'], 'division': [1], 'year': [2024]}
+PROVIDERS = ['market_average', 'market_maximum']
+IDENTITY = {'league': 'England', 'division': 1, 'year': 2025, 'home_team': 'A', 'away_team': 'B'}
+LATER = {'league': 'England', 'division': 1, 'year': 2025, 'home_team': 'C', 'away_team': 'D'}
+HALF_TIME = pd.Timedelta('45min')
+KICK_OFF = pd.Timedelta('0min')
+
+
+class _AmericanOdds(SampleSoccerOdds):
+    """The sample odds quoted in American odds, every price at -200."""
+
+    odds_format = 'american'
+
+    def get_data(self, items):
+        odds = super().get_data(items)
+        prices = [col for col in odds.columns if col.startswith('moneyline_')]
+        odds[prices] = odds[prices].where(odds[prices].isna(), AMERICAN_PRICE)
+        return odds
+
+
+class _UnknownFormatOdds(SampleSoccerOdds):
+    """The sample odds in a format the library does not read."""
+
+    odds_format = 'hongkong'
+
+
+def _stats():
+    """The statistics of two matches, each of them seen before, during and after."""
+    rows = []
+    for date, identity, goals in (('2024-08-16', IDENTITY, 2), ('2024-08-23', LATER, 1)):
+        rows += [
+            {'date': date, **identity, 'event_status': 'preplay', 'event_time': KICK_OFF, 'home_form': 1.0},
+            {'date': date, **identity, 'event_status': 'inplay', 'event_time': HALF_TIME, 'home_goals': goals},
+            {
+                'date': date,
+                **identity,
+                'event_status': 'postplay',
+                'event_time': KICK_OFF,
+                'home_goals': goals + 1,
+                'home_win': 1,
+            },
+        ]
+    return pd.DataFrame(rows)
+
+
+def _odds(moments):
+    """The odds of the two matches, quoted at each of the given moments."""
+    rows = [
+        {'date': date, **identity, 'event_status': status, 'event_time': time, 'provider': 'book', 'home_win': 2.0}
+        for date, identity in (('2024-08-16', IDENTITY), ('2024-08-23', LATER))
+        for status, time in moments
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_dataloader_refuses_without_stats():
+    """Test a dataloader with no statistics says so, rather than reading a feed nobody asked for."""
+    with pytest.raises(ValueError, match='does not choose where its data comes from'):
+        DataLoader().extract_train_data()
+
+
+def test_dataloader_keeps_settings_unmodified():
+    """Test the sources and the settings are constructor parameters, kept as given."""
+    stats, odds = FootballDataStats(), FootballDataOdds()
+    dataloader = DataLoader(stats=stats, odds=odds, odds_type='market_average', target_event_time=HALF_TIME)
+    assert dataloader.stats is stats
+    assert dataloader.odds is odds
+    assert dataloader.odds_type == 'market_average'
+    assert dataloader.target_event_time == HALF_TIME
+
+
+def test_dataloader_has_no_hooks_or_discovery():
+    """Test the dataloader is one class, with no hooks to fill and no discovery of its own."""
+    for name in ('get_all_params', 'get_odds_types', 'save', 'sources_', '_load_snapshots', '_list_all_params'):
+        assert not hasattr(DataLoader, name)
+
+
+def test_sport_learned_from_stats_source():
+    """Test a feed of soccer is a feed of soccer, learned when the data is extracted."""
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
+    assert not hasattr(dataloader, 'sport_')
+    dataloader.extract_exploration_data()
+    assert dataloader.sport_ == 'soccer'
+
+
+def test_sport_of_multi_sport_odds_follows_stats(basketball_snapshots):
+    """Test an odds source covering several sports is not a sport of its own."""
+    dataloader = build_snapshots_dataloader(*basketball_snapshots, odds_type='pinnacle')
+    assert dataloader.odds.sport is None
+    dataloader.extract_train_data()
+    assert dataloader.sport_ == dataloader.stats.sport
+
+
+def test_extract_exploration_data_rejects_mismatched_sports():
+    """Test the statistics of one sport and the odds of another are not about the same matches."""
+    with pytest.raises(ValueError, match='about different sports'):
+        DataLoader(stats=NBAStats(), odds=FootballDataOdds()).extract_exploration_data()
+
+
+def test_extract_exploration_data_fetches_selected_seasons_only(dataloader, fetched):
+    """Test extracting the training data downloads the selected seasons and nothing of the fixtures."""
+    dataloader.extract_exploration_data()
+    assert fetched == ['train_2024']
+
+
+def test_extract_exploration_data_downloads_every_time(dataloader, fetched):
+    """Test every extraction downloads again, as a fit fits again."""
+    dataloader.extract_exploration_data()
+    dataloader.extract_exploration_data()
+    assert fetched == ['train_2024', 'train_2024']
+
+
+def test_extract_fixtures_data_fetches_current_season(dataloader, fetched):
+    """Test extracting the fixtures downloads the current data, separately from the training seasons."""
+    dataloader.extract_exploration_data()
+    fetched.clear()
+    dataloader.extract_fixtures_data()
+    assert 'current' in fetched
+    assert 'train_2024' not in fetched
+
+
+def test_extract_train_data_records_loaded_seasons(long_snapshots):
+    """Test the extraction records the seasons it loaded."""
+    dataloader = build_snapshots_dataloader(*long_snapshots, odds_type='market_average')
+    dataloader.extract_train_data()
+    assert sorted(season['league'] for season in dataloader.param_grid_) == ['England', 'Spain']
+
+
+def test_extract_train_data_learns_odds_types(long_snapshots):
+    """Test the providers are learned from the odds `provider` column."""
+    dataloader = build_snapshots_dataloader(*long_snapshots, odds_type='market_average')
+    dataloader.extract_train_data()
+    assert dataloader.odds_types_ == PROVIDERS
+
+
+def test_extract_train_data_returns_aligned_x_y_o(long_snapshots):
+    """Test the long snapshots map to aligned, moment-aware X, Y, O with market targets."""
+    X, Y, O = build_snapshots_dataloader(*long_snapshots, odds_type='market_average').extract_train_data()
+    assert isinstance(X.index, pd.DatetimeIndex)
+    assert len(X) == len(Y) == len(O)
+    assert X.index.equals(Y.index)
+    assert X.index.equals(O.index)
+    assert 'moneyline_home_regulation__postplay__0min' in Y.columns
+    assert {col.split('__')[0] for col in O.columns} == {'market_average'}
+    assert {'home_points_avg', 'away_points_avg'}.issubset(X.columns)
+
+
+def test_extract_train_data_resolves_default_moments(long_snapshots):
+    """Test a dataloader with no moments targets the end of the match."""
+    dataloader = build_snapshots_dataloader(*long_snapshots, odds_type='market_average')
+    dataloader.extract_train_data()
+    assert dataloader.target_event_status_ == 'postplay'
+    assert dataloader.target_event_time_ == KICK_OFF
+
+
+def test_extract_train_data_odds_type_selects_provider(long_snapshots):
+    """Test odds_type selects a single provider's odds."""
+    _, _, O = build_snapshots_dataloader(*long_snapshots, odds_type='market_maximum').extract_train_data()
+    assert {col.split('__')[0] for col in O.columns} == {'market_maximum'}
+
+
+def test_extract_train_data_without_odds_type(long_snapshots):
+    """Test odds_type None returns no odds columns."""
+    _, _, O = build_snapshots_dataloader(*long_snapshots).extract_train_data()
+    assert O.shape[1] == 0
+
+
+def test_extract_train_data_rejects_unknown_odds_type(long_snapshots):
+    """Test an invalid odds type is rejected, naming the providers there are."""
+    with pytest.raises(ValueError, match=re.escape("It should be one of ['market_average', 'market_maximum']")):
+        build_snapshots_dataloader(*long_snapshots, odds_type='bet365').extract_train_data()
+
+
+def test_extract_train_data_inplay_target(long_snapshots):
+    """Test an in-play target resolves outcomes at the requested minute, with no later feature."""
+    dataloader = build_snapshots_dataloader(
+        *long_snapshots,
+        odds_type='market_average',
+        target_event_status='inplay',
+        target_event_time=pd.Timedelta('60min'),
+    )
+    X, Y, _ = dataloader.extract_train_data()
+    assert 'moneyline_home_regulation__inplay__60min' in Y.columns
+    assert not [col for col in X.columns if '__inplay__60min' in col or '__inplay__90min' in col]
+
+
+@pytest.mark.parametrize(
+    ('settings', 'error', 'match'),
+    [
+        ({'target_event_status': 'invalid'}, ValueError, 'Invalid target event status'),
+        ({'target_event_status': 123}, TypeError, 'target_event_status'),
+        ({'target_event_time': pd.Timedelta('-10min')}, ValueError, 'The event time should be positive'),
+        ({'target_event_time': '10min'}, TypeError, 'target_event_time'),
+        ({'input_event_status': 'invalid'}, ValueError, 'Invalid input event status'),
+        ({'input_event_time': pd.Timedelta('-10min')}, ValueError, 'The event time should be positive'),
+    ],
+)
+def test_extract_train_data_rejects_invalid_moments(long_snapshots, settings, error, match):
+    """Test a moment outside its vocabulary or of the wrong type is refused."""
+    with pytest.raises(error, match=match):
+        build_snapshots_dataloader(*long_snapshots, odds_type='market_average', **settings).extract_train_data()
+
+
+def test_extract_train_data_input_event_status_caps_features(long_snapshots):
+    """Test the input horizon restricts the features to snapshots up to that moment."""
+    settings = {'odds_type': 'market_average', 'input_event_status': 'preplay', 'input_event_time': KICK_OFF}
+    X_pre, *_ = build_snapshots_dataloader(*long_snapshots, **settings).extract_train_data()
+    assert not [col for col in X_pre.columns if '__inplay__' in col]
+    settings = {**settings, 'input_event_status': 'inplay', 'input_event_time': pd.Timedelta('30min')}
+    X_30, *_ = build_snapshots_dataloader(*long_snapshots, **settings).extract_train_data()
+    assert any('__inplay__30min' in col for col in X_30.columns)
+    assert not any('__inplay__60min' in col or '__inplay__90min' in col for col in X_30.columns)
+    X_all, *_ = build_snapshots_dataloader(*long_snapshots, odds_type='market_average').extract_train_data()
+    assert any('__inplay__90min' in col for col in X_all.columns)
+
+
+def test_extract_train_data_rejects_invalid_statistics(long_snapshots):
+    """Test statistics outside the schema derived from them are refused."""
+    stats, odds = long_snapshots
+    stats.loc[0, 'event_status'] = 'halftime'
+    with pytest.raises(pa.errors.SchemaError):
+        build_snapshots_dataloader(stats, odds, odds_type='market_average').extract_train_data()
+
+
+def test_extract_train_data_rejects_snapshots_missing_columns(long_snapshots):
+    """Test the dataloader rejects snapshots missing required identity columns."""
+    stats, odds = long_snapshots
+    with pytest.raises(ValueError, match='missing the required columns'):
+        build_snapshots_dataloader(stats.drop(columns=['home_team']), odds).extract_train_data()
+
+
+def test_extract_train_data_rejects_preplay_only_statistics(long_snapshots):
+    """Test statistics with nothing after kick-off have nothing to learn from."""
+    stats, odds = long_snapshots
+    stats = stats[stats['event_status'] == 'preplay']
+    with pytest.raises(ValueError, match='No `inplay` or `postplay` events were found'):
+        build_snapshots_dataloader(stats, odds, odds_type='market_average').extract_train_data()
+
+
+def test_extract_train_data_drops_features_later_than_odds():
+    """Test the half-time score is not a feature of a bet placed before kick-off."""
+    dataloader = build_snapshots_dataloader(_stats(), _odds([('preplay', KICK_OFF)]), odds_type='book')
+    X, _, _ = dataloader.extract_train_data()
+    assert not [col for col in X.columns if 'inplay' in col]
+
+
+def test_extract_train_data_keeps_features_at_odds_moment():
+    """Test in-play betting still works, when the odds are quoted in play."""
+    odds = _odds([('preplay', KICK_OFF), ('inplay', HALF_TIME)])
+    X, _, _ = build_snapshots_dataloader(_stats(), odds, odds_type='book').extract_train_data()
+    assert [col for col in X.columns if 'inplay' in col]
+
+
+def test_extract_train_data_rejects_input_after_odds():
+    """Test asking for features later than the odds on purpose is refused, and told why."""
+    dataloader = build_snapshots_dataloader(
+        _stats(),
+        _odds([('preplay', KICK_OFF)]),
+        odds_type='book',
+        input_event_status='inplay',
+        input_event_time=HALF_TIME,
+    )
+    with pytest.raises(ValueError, match='could not have had'):
+        dataloader.extract_train_data()
+
+
+def test_extract_train_data_keeps_match_without_features():
+    """Test the first match of a season survives, and its sparse feature column is kept."""
+    stats = _stats()
+    formless = stats['event_status'].eq('preplay') & stats['date'].eq('2024-08-16')
+    stats.loc[formless, 'home_form'] = None
+    X, Y, O = build_snapshots_dataloader(stats, _odds([('preplay', KICK_OFF)]), odds_type='book').extract_train_data()
+    assert len(X) == len(Y) == len(O) == MATCHES
+    assert 'home_form' in X.columns
+
+
+def test_extract_train_data_refuses_without_odds():
+    """Test a dataloader with no odds gives the features, and refuses to invent a target."""
+    dataloader = build_snapshots_dataloader(_stats())
+    with pytest.raises(ValueError, match='no markets to predict'):
+        dataloader.extract_train_data()
+    X = dataloader.extract_exploration_data()
+    assert len(X) == MATCHES
+    assert dataloader.output_cols_ is None
+
+
+def test_extract_train_data_refuses_odds_without_markets(basketball_snapshots):
+    """Test a dataloader whose odds carry no markets has nothing to predict, and says that."""
+    stats, odds = basketball_snapshots
+    empty = odds.iloc[0:0][['event_status', 'event_time', 'date', 'league', 'division', 'year']].assign(
+        home_team=[],
+        away_team=[],
+        provider=[],
+    )
+    with pytest.raises(ValueError, match='no markets to predict'):
+        build_snapshots_dataloader(stats, empty).extract_train_data()
+
+
+def test_extract_train_data_two_way_targets(basketball_snapshots):
+    """Test basketball has no draw, and nothing is configured to make that so."""
+    _, Y, _ = build_snapshots_dataloader(*basketball_snapshots, odds_type='pinnacle').extract_train_data()
+    assert Y.columns.tolist() == ['moneyline_home_game__postplay__0min', 'moneyline_away_game__postplay__0min']
+    assert Y.to_numpy().tolist() == [[0.0, 1.0], [1.0, 0.0]]
+
+
+def test_extract_train_data_push_is_void(long_snapshots):
+    """Test a match won 2 to 1 against a totals line of 3 is void on the over."""
+    stats, odds = long_snapshots
+    odds = odds.assign(total_line_regulation=3.0)
+    _, Y, _ = build_snapshots_dataloader(stats, odds, odds_type='market_average').extract_train_data()
+    scores = stats[stats['event_status'] == 'postplay'].set_index('date')[['home_score', 'away_score']]
+    three_goals = scores.index[scores.sum(axis=1) == PUSH_GOALS]
+    total = Y.loc[Y.index.isin(pd.to_datetime(three_goals, utc=True)), 'total_over_regulation__postplay__0min']
+    assert not total.empty
+    assert (total == VOID).all()
+
+
+def test_extract_train_data_lines_are_features(long_snapshots):
+    """Test the totals line of the selected odds is a feature, at each odds moment the horizon keeps."""
+    X, _, O = build_snapshots_dataloader(*long_snapshots, odds_type='market_average').extract_train_data()
+    assert (X['total_line_regulation__preplay__0min'] == TOTAL_LINE).all()
+    assert not [col for col in O.columns if '_line_' in col]
+
+
+def test_extract_train_data_refuses_quarter_market_in_play(long_snapshots):
+    """Test a market whose period has not ended in play is refused by name."""
+    stats, odds = long_snapshots
+    odds = odds.rename(columns={'moneyline_home_regulation': 'moneyline_home_1q'})
+    dataloader = build_snapshots_dataloader(
+        stats,
+        odds,
+        odds_type='market_average',
+        target_event_status='inplay',
+        target_event_time=pd.Timedelta('60min'),
+    )
+    with pytest.raises(ValueError, match='moneyline_home_1q'):
+        dataloader.extract_train_data()
+
+
+def test_extract_train_data_refuses_unknown_market_without_statistics(long_snapshots):
+    """Test a market the statistics do not carry and the model cannot settle is refused by name."""
+    stats, odds = long_snapshots
+    odds = odds.rename(columns={'moneyline_home_regulation': 'btts_yes'})
+    with pytest.raises(ValueError, match='btts_yes'):
+        build_snapshots_dataloader(stats, odds, odds_type='market_average').extract_train_data()
+
+
+def test_extract_train_data_american_prices_become_decimal():
+    """Test an odds source quoting American prices is read as decimal, so every source is modelled alike."""
+    dataloader = DataLoader(
+        param_grid=SAMPLE,
+        stats=SampleSoccerStats(),
+        odds=_AmericanOdds(),
+        odds_type='market_average',
+    )
+    _, _, odds = dataloader.extract_train_data()
+    moneyline = odds[[col for col in odds.columns if 'moneyline' in col]]
+    assert set(moneyline.melt()['value'].dropna()) == {DECIMAL_PRICE}
+
+
+def test_extract_train_data_unknown_odds_format_value_error():
+    """Test an odds format outside the vocabulary is refused by name."""
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=_UnknownFormatOdds())
+    with pytest.raises(ValueError, match='hongkong'):
+        dataloader.extract_train_data()
+
+
+def test_extract_exploration_data_returns_features(long_snapshots):
+    """Test exploration extraction returns the features on their own, as a single frame."""
+    X = build_snapshots_dataloader(*long_snapshots, odds_type='market_average').extract_exploration_data()
+    assert isinstance(X, pd.DataFrame)
+    assert not X.empty
+
+
+def test_extract_fixtures_data_before_train_data_not_extracted_error(long_snapshots):
+    """Test the fixtures need a prior extraction, which fixes their columns."""
+    with pytest.raises(NotExtractedError, match='extract_train_data'):
+        build_snapshots_dataloader(*long_snapshots).extract_fixtures_data()
+
+
+def test_extract_fixtures_data_matches_columns(long_snapshots):
+    """Test the fixtures reproduce the training columns and carry the upcoming match."""
+    dataloader = build_snapshots_dataloader(*long_snapshots, odds_type='market_average')
+    X_train, _, O_train = dataloader.extract_train_data()
+    X_fix, Y_fix, O_fix = dataloader.extract_fixtures_data()
+    assert Y_fix is None
+    assert list(zip(X_fix['home_team'], X_fix['away_team'], strict=True)) == [('Arsenal', 'Chelsea')]
+    pd.testing.assert_index_equal(X_train.columns, X_fix.columns)
+    pd.testing.assert_index_equal(O_train.columns, O_fix.columns)
+
+
+def test_save_dataloader_round_trip():
+    """Test a saved dataloader comes back with what it learned, so its fixtures take the training columns."""
+    path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')
+    dataloader = DataLoader(
+        param_grid=SAMPLE,
+        stats=SampleSoccerStats(),
+        odds=SampleSoccerOdds(),
+        odds_type='market_average',
+    )
+    X, _, _ = dataloader.extract_train_data()
+    save_dataloader(dataloader, path)
+    loaded = load_dataloader(path)
+    assert loaded.param_grid_ == dataloader.param_grid_
+    X_fix, _, _ = loaded.extract_fixtures_data()
+    pd.testing.assert_index_equal(X_fix.columns, X.columns)
