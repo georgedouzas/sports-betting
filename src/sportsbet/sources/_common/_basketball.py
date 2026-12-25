@@ -7,13 +7,12 @@
 import pandas as pd
 
 from ...core import IDENTITY_COLS
-from .._base import ROLLING_GAMES
 
 DIVISION = 1
-SEASONS_KEY = 'seasons'
 PERIODS = ['1q', '2q', '3q', '4q', 'ot']
 PERIOD_SCORES = [f'{side}_score_{period}' for side in ('home', 'away') for period in PERIODS]
 FEATURES = ['points_for', 'points_against', 'wins']
+ROLLING_GAMES = 3
 
 
 def _build_form(games: pd.DataFrame) -> pd.DataFrame:

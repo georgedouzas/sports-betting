@@ -21,12 +21,13 @@ from sportsbet.sources import EuroLeagueStats
 # because this source is basketball.
 
 stats = EuroLeagueStats()
-stats.name, stats.kind, stats.sport
+stats.name, stats.sport
 
 # %%
-# These are the seasons it publishes. A whole season arrives in a single request. It needs no key.
+# These are the seasons it holds, one item each, as the competition lists them. A whole season arrives in a single
+# request. It needs no key.
 
-params = stats.list_available_params()
+params = [item.params for item in stats.get_items()]
 sorted({param['year'] for param in params})[-5:]
 
 # %%

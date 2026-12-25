@@ -8,9 +8,55 @@ from typing import Self
 
 import pandas as pd
 
-from ..core import EVENT_COLS, IDENTITY_COLS, ParamGrid
-from ..sources import BaseOddsSource, BaseStatsSource, RawItem, fetch_payloads, resolve_odds
+from ..core import EVENT_COLS, GROUPS_COLS, IDENTITY_COLS, ODDS_FORMATS, ParamGrid, convert_odds, is_line
+from ..sources import BaseOddsSource, BaseStatsSource, Item, resolve_odds
 from ._base import BaseDataLoader
+
+
+def _identify_season(params: dict) -> tuple:
+    """Return the league, division and year of an item's params."""
+    return tuple(params[col] for col in GROUPS_COLS)
+
+
+def _list_seasons(items: list[Item]) -> list[dict]:
+    """Return the seasons the items belong to, each once and in order."""
+    seasons = sorted({_identify_season(item.params) for item in items})
+    return [dict(zip(GROUPS_COLS, season, strict=True)) for season in seasons]
+
+
+def _select_items(items: list[Item], params: list[dict]) -> list[Item]:
+    """Return the items of the selected seasons."""
+    seasons = {_identify_season(param) for param in params}
+    return [item for item in items if _identify_season(item.params) in seasons]
+
+
+def _select_current_seasons(params: list[dict], catalogue: list[dict]) -> list[dict]:
+    """Return the latest season of each league and division the selection names."""
+    wanted = {(param['league'], param['division']) for param in params}
+    latest: dict[tuple, int] = {}
+    for season in catalogue:
+        key = (season['league'], season['division'])
+        if key in wanted:
+            latest[key] = max(season['year'], latest.get(key, season['year']))
+    return [
+        {'league': league, 'division': division, 'year': year} for (league, division), year in sorted(latest.items())
+    ]
+
+
+def _convert_prices(snapshots: pd.DataFrame, odds_format: str) -> pd.DataFrame:
+    """Return the snapshots with their prices converted from `odds_format` to decimal, and their lines unchanged."""
+    if odds_format not in ODDS_FORMATS:
+        msg = f'Odds format `{odds_format}` is not one of {list(ODDS_FORMATS)}.'
+        raise ValueError(msg)
+    prices = [
+        col for col in snapshots.columns if col not in [*EVENT_COLS, *IDENTITY_COLS, 'provider'] and not is_line(col)
+    ]
+    if odds_format == 'decimal' or not prices:
+        return snapshots
+    converted = snapshots.copy()
+    for col in prices:
+        converted[col] = convert_odds(converted[col], odds_format)
+    return converted
 
 
 class DataLoader(BaseDataLoader):
@@ -90,67 +136,49 @@ class DataLoader(BaseDataLoader):
             raise ValueError(msg)
         return self.stats, self.odds
 
-    def _read_catalogue(self: Self, source: BaseStatsSource | BaseOddsSource) -> list[dict]:
-        """Return the combinations a source publishes for the selection."""
-        payloads = fetch_payloads(source.list_index_items(self.param_grid), source.request_url)
-        return source.read_catalogue(payloads)
+    def _get_catalogue(self: Self) -> tuple[list[Item], list[Item] | None, list[dict]]:
+        """Return the items of both sources and the seasons both hold, an odds source priced by kick-off holding all."""
+        stats_source, odds_source = self._resolve_sources()
+        stats_items = stats_source.get_items()
+        catalogue = _list_seasons(stats_items)
+        if odds_source is None or odds_source.needs_schedule:
+            return stats_items, None, catalogue
+        odds_items = odds_source.get_items()
+        priced = {_identify_season(season) for season in _list_seasons(odds_items)}
+        return stats_items, odds_items, [season for season in catalogue if _identify_season(season) in priced]
 
     def _list_all_params(self: Self) -> list[dict]:
-        """Return the combinations both sources publish for the selection."""
-        stats_source, odds_source = self._resolve_sources()
-        stats_params = self._read_catalogue(stats_source)
-        if odds_source is None:
-            return stats_params
-        priced = {tuple(sorted(params.items())) for params in self._read_catalogue(odds_source)}
-        return [params for params in stats_params if tuple(sorted(params.items())) in priced]
+        """Return the seasons both sources hold."""
+        *_, catalogue = self._get_catalogue()
+        return catalogue
 
-    def _fetch_paired_odds(
-        self: Self,
-        stats: pd.DataFrame,
-        odds_items: list[RawItem],
-    ) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Return the statistics and the odds fetched for them, paired when the two feeds differ."""
+    def _load_seasons(self: Self, upcoming: bool) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Download the selected seasons, or the season in progress of each selected league, and pair their odds."""
         stats_source, odds_source = self._resolve_sources()
+        stats_items, odds_items, catalogue = self._get_catalogue()
+        params = self._filter_params(catalogue)
+        if upcoming:
+            params = _select_current_seasons(params, catalogue)
+        stats = self._normalize_snapshot_dtypes(stats_source.get_data(_select_items(stats_items, params)))
         if odds_source is None:
             return stats, self._build_empty_odds()
-        odds = self._normalize_snapshot_dtypes(
-            odds_source.convert_prices(odds_source.to_snapshots(fetch_payloads(odds_items, odds_source.request_url))),
-        )
+        if odds_items is None:
+            matches = stats.loc[self._is_upcoming(stats)] if upcoming and not stats.empty else stats
+            schedule = matches[[*IDENTITY_COLS, *EVENT_COLS]].drop_duplicates() if not matches.empty else None
+            odds_items = odds_source.get_items(schedule)
+        odds = odds_source.get_data(_select_items(odds_items, params))
+        odds = self._normalize_snapshot_dtypes(_convert_prices(odds, odds_source.odds_format))
         if stats_source.name != odds_source.name and not odds.empty:
             odds = resolve_odds(stats, odds, self.aliases)
         return stats, odds
 
-    @staticmethod
-    def _select_moments(matches: pd.DataFrame) -> pd.DataFrame:
-        """Return the matches an odds source has to price, as identity and moment rows."""
-        return matches[[*IDENTITY_COLS, *EVENT_COLS]].drop_duplicates()
-
     def _load_snapshots(self: Self) -> tuple[pd.DataFrame, pd.DataFrame]:
         """Download the training statistics and odds of the selection and return their long snapshots."""
-        stats_source, odds_source = self._resolve_sources()
-        params = self._filter_params(self._list_all_params())
-        stats = self._normalize_snapshot_dtypes(
-            stats_source.to_snapshots(
-                fetch_payloads(stats_source.list_required_items(params), stats_source.request_url),
-            ),
-        )
-        schedule = self._select_moments(stats) if odds_source is not None and odds_source.needs_schedule() else None
-        odds_items = odds_source.list_required_items(params, schedule) if odds_source is not None else []
-        return self._fetch_paired_odds(stats, odds_items)
+        return self._load_seasons(upcoming=False)
 
     def _load_fixtures_snapshots(self: Self) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Download the upcoming matches of the selection and return their long snapshots."""
-        stats_source, odds_source = self._resolve_sources()
-        params = self._filter_params(self._list_all_params())
-        stats = self._normalize_snapshot_dtypes(
-            stats_source.to_snapshots(
-                fetch_payloads(stats_source.list_fixtures_items(params), stats_source.request_url),
-            ),
-        )
-        upcoming = stats.loc[self._is_upcoming(stats)] if not stats.empty else stats
-        schedule = self._select_moments(upcoming) if odds_source is not None and odds_source.needs_schedule() else None
-        odds_items = odds_source.list_fixtures_items(params, schedule) if odds_source is not None else []
-        return self._fetch_paired_odds(stats, odds_items)
+        """Download the season in progress of each selected league and return its long snapshots."""
+        return self._load_seasons(upcoming=True)
 
     @property
     def sport_(self: Self) -> str | None:

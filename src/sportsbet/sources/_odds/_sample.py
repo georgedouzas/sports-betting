@@ -4,29 +4,42 @@
 # License: MIT
 
 
-from typing import ClassVar
+from typing import Self
+
+import pandas as pd
 
 from .._base import BaseOddsSource
 from .._common._sample import SampleSource
+from .._fetcher import Item
 
 
 class SampleSoccerOdds(SampleSource, BaseOddsSource):
     """The market average and market maximum pre-match odds of the bundled soccer sample season.
 
     Examples:
-        >>> from sportsbet.sources import SampleSoccerOdds, fetch_payloads
+        >>> from sportsbet.sources import SampleSoccerOdds
         >>> source = SampleSoccerOdds()
-        >>> source.name, source.kind, source.sport
-        ('sample_soccer', 'odds', 'soccer')
-        >>> # The bundled seasons are known up front, so nothing is read to learn them.
-        >>> params = source.list_available_params()
-        >>> items = source.list_required_items(params[:1])
-        >>> [item.key for item in items]
-        ['England_1_2024_odds']
-        >>> # Reading the bundled file and shaping it gives the long snapshots.
-        >>> snapshots = source.to_snapshots(fetch_payloads(items, source.request_url))
+        >>> source.name, source.sport
+        ('sample_soccer', 'soccer')
+        >>> # It holds one bundled file per season, known up front.
+        >>> items = source.get_items()
+        >>> items[0].url.endswith('England_1_2024_odds.csv.gz')
+        True
+        >>> # The data is the long odds snapshots.
+        >>> snapshots = source.get_data(items[:1])
         >>> sorted(snapshots['provider'].unique())
         ['market_average', 'market_maximum']
     """
 
-    kind: ClassVar[str] = 'odds'
+    def get_items(self: Self, schedule: pd.DataFrame | None = None) -> list[Item]:
+        """Get the bundled odds file of every sample season.
+
+        Args:
+            schedule:
+                Ignored, since the bundled files carry their own schedule.
+
+        Returns:
+            items:
+                The items, one per season.
+        """
+        return self._get_bundled_items('odds')

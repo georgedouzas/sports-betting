@@ -33,7 +33,7 @@ from ..core import (
     parse_market,
     settle_markets,
 )
-from ..sources import BaseOddsSchema, BaseStatsSchema, optional_col, required_col
+from ._schemas import BaseOddsSchema, BaseStatsSchema, optional_col, required_col
 
 DAY = pd.Timedelta('1D')
 IN_PLAY_PERIODS = ('regulation', 'game')

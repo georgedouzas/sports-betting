@@ -13,7 +13,9 @@ your key. You want to understand both before you spend anything.
 
 import os
 
-from sportsbet.sources import NBAStats, OddsApi, RawItem
+import pandas as pd
+
+from sportsbet.sources import NBAStats, OddsApi
 
 # The source reads the key from the named variable. Set a placeholder, so the example runs without a real key and never
 # writes yours into the docs.
@@ -29,7 +31,7 @@ os.environ['ODDS_API_KEY'] = 'your-key'
 # Every market, region and moment is a separate request. Each one adds to the work.
 
 odds = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
-odds.name, odds.kind
+odds.name, odds.needs_schedule
 
 # %%
 # It sells every sport, so it carries no sport of its own and takes the sport of the statistics you pair it with.
@@ -40,14 +42,24 @@ odds.name, odds.kind
 # Your key never reaches the data
 # -------------------------------
 #
-# The source adds the key to a request at the moment it makes the request. The key is never part of a `RawItem`, so it
-# is never written to disk.
+# It holds items only for the matches of a schedule, one per snapshot it would buy. The source adds the key to a
+# request at the moment it makes it, so the key is never part of an item and is never written to disk.
 
-item = RawItem(source='odds_api', key='snapshot', url='https://api.the-odds-api.com/v4/sports?all=true')
-{'key in the item': 'your-key' in item.url}
+schedule = pd.DataFrame(
+    {
+        'date': [pd.Timestamp('2024-11-15 00:30', tz='UTC')],
+        'league': ['NBA'],
+        'division': [1],
+        'year': [2025],
+        'event_status': ['preplay'],
+        'event_time': [pd.Timedelta(0)],
+    },
+)
+items = odds.get_items(schedule)
+[item.params for item in items]
 
 # %%
-odds.request_url(item)
+{'key in an item': any('your-key' in item.url for item in items)}
 
 # %%
 # Using it

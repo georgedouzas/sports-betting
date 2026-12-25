@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from sportsbet.core import is_market
-from sportsbet.sources import RawPayload
+from sportsbet.sources import Item
 
 
 def _game(code, utc, home, away, home_points, away_points, *, played, partials=None):
@@ -60,77 +60,85 @@ GAMES = json.dumps(
 ).encode()
 
 
-def _payloads(euroleague, content=GAMES):
-    """Build the payload of a season the source declared."""
-    item = euroleague.list_required_items([{'league': 'Euroleague', 'division': 1, 'year': 2025}])[0]
-    return [RawPayload(item=item, content=content)]
+MODULE = 'sportsbet.sources._stats._euroleague'
 
 
-def test_read_catalogue_from_api(euroleague):
+def _get_items(euroleague, serve):
+    """Return the items of the source, its list of seasons answered from the recorded one."""
+    serve(MODULE, lambda url: SEASONS)
+    return euroleague.get_items()
+
+
+def _read(euroleague, serve, content=GAMES, year=2025):
+    """Return the data of a season, answered with the given games."""
+    item = next(item for item in _get_items(euroleague, serve) if item.params['year'] == year)
+    serve(MODULE, lambda url: content)
+    return euroleague.get_data([item])
+
+
+def test_get_items_seasons_from_api(euroleague, serve):
     """Test the seasons are read from the competition, never fabricated from a range of years."""
-    payloads = [RawPayload(item=euroleague.list_index_items()[0], content=SEASONS)]
-    assert euroleague.read_catalogue(payloads) == [
+    assert [item.params for item in _get_items(euroleague, serve)] == [
         {'league': 'Euroleague', 'division': 1, 'year': 2024},
         {'league': 'Euroleague', 'division': 1, 'year': 2025},
     ]
 
 
-def test_read_catalogue_names_season_by_end_year(euroleague):
+def test_get_items_names_season_by_end_year(euroleague, serve):
     """Test the API's `E2024` is the 2024-25 season, so the library calls it 2025."""
-    payloads = [RawPayload(item=euroleague.list_index_items()[0], content=SEASONS)]
-    assert {params['year'] for params in euroleague.read_catalogue(payloads)} == {2024, 2025}
+    item = next(item for item in _get_items(euroleague, serve) if item.params['year'] == 2025)  # noqa: PLR2004
+    assert 'seasons/E2024/games' in item.url
 
 
-def test_list_required_items_one_request_per_season(euroleague):
+def test_get_items_one_request_per_season(euroleague, serve):
     """Test a season comes back in a single response, so it costs one request rather than one per round."""
-    items = euroleague.list_required_items([{'league': 'Euroleague', 'division': 1, 'year': 2025}])
+    items = [item for item in _get_items(euroleague, serve) if item.params['year'] == 2025]  # noqa: PLR2004
     assert len(items) == 1
-    assert 'seasons/E2024/games' in items[0].url
 
 
-def test_to_snapshots_tipoff_in_utc(euroleague):
+def test_get_data_tipoff_in_utc(euroleague, serve):
     """Test the tip-off is the instant the API gives in UTC, not the one it gives in its own time."""
-    snapshots = euroleague.to_snapshots(_payloads(euroleague))
+    snapshots = _read(euroleague, serve)
     tipoffs = snapshots.set_index('home_team')['date']
     assert tipoffs['Anadolu Efes Istanbul'].iloc[0] == pd.Timestamp('2024-10-03 16:30')
     assert tipoffs['Alba Berlin'].iloc[0] == pd.Timestamp('2024-10-03 16:45')
 
 
-def test_to_snapshots_played_game_carries_result(euroleague):
+def test_get_data_played_game_carries_result(euroleague, serve):
     """Test a played game becomes a post-play snapshot with its final score."""
-    snapshots = euroleague.to_snapshots(_payloads(euroleague))
+    snapshots = _read(euroleague, serve)
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
     assert postplay.loc['Alba Berlin', 'home_score'] == HOME_POINTS
     assert postplay.loc['Alba Berlin', 'away_score'] == AWAY_POINTS
     assert postplay.loc['Alba Berlin', ['home_score_4q', 'home_score_ot']].tolist() == [14, 0]
 
 
-def test_to_snapshots_sums_extra_periods(euroleague):
+def test_get_data_sums_extra_periods(euroleague, serve):
     """Test the extra periods are summed as overtime."""
     game = _game(1, '2024-10-03T16:45:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 98, 96, played=True)
     game['local']['partials'] = _partials([20, 20, 20, 20], {'1': 8, '2': 10})
     game['road']['partials'] = _partials([20, 20, 20, 20], {'1': 8, '2': 8})
-    snapshots = euroleague.to_snapshots(_payloads(euroleague, json.dumps({'data': [game]}).encode()))
+    snapshots = _read(euroleague, serve, json.dumps({'data': [game]}).encode())
     postplay = snapshots.query('event_status == "postplay"')
     assert postplay[['home_score_ot', 'away_score_ot']].iloc[0].tolist() == [OVERTIME_POINTS, 16]
 
 
-def test_to_snapshots_unplayed_game_only_preplay(euroleague):
+def test_get_data_unplayed_game_only_preplay(euroleague, serve):
     """Test an unplayed game gets a pre-play snapshot and nothing else, so it never becomes a training row."""
-    snapshots = euroleague.to_snapshots(_payloads(euroleague))
+    snapshots = _read(euroleague, serve)
     assert len(snapshots) == SNAPSHOTS
     unplayed = snapshots[(snapshots['home_team'] == 'Alba Berlin') & (snapshots['away_team'] == 'Zalgiris Kaunas')]
     assert set(unplayed['event_status']) == {'preplay'}
 
 
-def test_to_snapshots_carries_no_market_column(euroleague):
+def test_get_data_carries_no_market_column(euroleague, serve):
     """Test the statistics carry scores and no market, which the dataloader settles."""
-    assert not [col for col in euroleague.to_snapshots(_payloads(euroleague)).columns if is_market(col)]
+    assert not [col for col in _read(euroleague, serve).columns if is_market(col)]
 
 
-def test_to_snapshots_form_excludes_own_game(euroleague):
+def test_get_data_form_excludes_own_game(euroleague, serve):
     """Test the form is what a team had done before a game, shifted so it can never contain the game's own result."""
-    snapshots = euroleague.to_snapshots(_payloads(euroleague))
+    snapshots = _read(euroleague, serve)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date')
     first = preplay.iloc[0]
     assert pd.isna(first['home_points_for_avg'])
@@ -143,12 +151,14 @@ def test_to_snapshots_form_excludes_own_game(euroleague):
 SAMPLE = Path(__file__).parents[1] / 'samples' / 'euroleague_2026.json'
 SAMPLE_GAMES = 21
 SAMPLE_TEAMS = 20
+SEASON_2026 = {'league': 'Euroleague', 'division': 1, 'year': 2026}
 
 
-def test_to_snapshots_recorded_season_offline(euroleague):
+def test_get_data_recorded_season_offline(euroleague, serve):
     """Test the first two rounds and the final of the 2025-26 season, as the API returned them, become snapshots."""
-    item = euroleague.list_required_items([{'league': 'Euroleague', 'division': 1, 'year': 2026}])[0]
-    snapshots = euroleague.to_snapshots([RawPayload(item=item, content=SAMPLE.read_bytes())])
+    serve(MODULE, lambda url: SAMPLE.read_bytes())
+    item = Item(url='https://api-live.euroleague.net/v2/competitions/E/seasons/E2025/games', params=SEASON_2026)
+    snapshots = euroleague.get_data([item])
     assert snapshots['event_status'].value_counts().to_dict() == {'preplay': SAMPLE_GAMES, 'postplay': SAMPLE_GAMES}
     assert len(set(snapshots['home_team']) | set(snapshots['away_team'])) == SAMPLE_TEAMS
     postplay = snapshots[snapshots['event_status'] == 'postplay']

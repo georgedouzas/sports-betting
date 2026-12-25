@@ -9,47 +9,29 @@ from the competition's official API and turns them into pre-play and post-play s
 
 ### Requirement: EuroLeague source identity
 
-`EuroLeagueStats` SHALL have the name `euroleague`, the kind `stats` and the sport `basketball`. It publishes the league
-`Euroleague` with the single division 1 and its requests carry no credential.
+`EuroLeagueStats` SHALL be a statistics source with the name `euroleague` and the sport `basketball`. It publishes the
+league `Euroleague` with the single division 1 and its requests carry no credential.
 
 #### Scenario: Identity
 
-- **WHEN** a user reads `name`, `kind` and `sport` of `EuroLeagueStats()`
-- **THEN** they are `euroleague`, `stats` and `basketball`
+- **WHEN** a user reads `name` and `sport` of `EuroLeagueStats()`
+- **THEN** they are `euroleague` and `basketball`
+- **AND** it is a `BaseStatsSource`
 
 ### Requirement: EuroLeague catalogue
 
-`list_index_items` SHALL declare one item keyed `seasons` at
-`https://api-live.euroleague.net/v2/competitions/E/seasons`. `read_catalogue` SHALL return one combination per season
-the API lists, named by the year the season ends in, which is the API's season year plus one, sorted by year. Without
-payloads it returns an empty list.
+`get_items` SHALL read the seasons at `https://api-live.euroleague.net/v2/competitions/E/seasons`, one per season the
+API lists, named by the year the season ends in, which is the API's season year plus one, sorted by year.
 
 #### Scenario: Seasons from the API
 
 - **WHEN** the API lists the seasons `E2024` with year 2024 and `E2023` with year 2023
-- **THEN** the catalogue is `[{'league': 'Euroleague', 'division': 1, 'year': 2024}, {'league': 'Euroleague',
+- **THEN** the items' `params` are `[{'league': 'Euroleague', 'division': 1, 'year': 2024}, {'league': 'Euroleague',
   'division': 1, 'year': 2025}]`
-
-### Requirement: One request per season
-
-`list_required_items(params)` SHALL declare one item per selected combination whose league is `Euroleague`, keyed
-`Euroleague_<division>_<year>` and requesting
-`https://api-live.euroleague.net/v2/competitions/E/seasons/E<code>/games`, where `<code>` is the year before `year`.
-Combinations of other leagues MUST be ignored. The upcoming games come from the same items.
-
-#### Scenario: Season 2025
-
-- **WHEN** a user calls `list_required_items([{'league': 'Euroleague', 'division': 1, 'year': 2025}])`
-- **THEN** it returns one item keyed `Euroleague_1_2025` whose URL holds `seasons/E2024/games`
-
-#### Scenario: Other league ignored
-
-- **WHEN** a user calls `list_required_items([{'league': 'NBA', 'division': 1, 'year': 2025}])`
-- **THEN** it returns an empty list
 
 ### Requirement: EuroLeague games
 
-`to_snapshots` SHALL read each game of the payload with the `local` club as the home team, the `road` club as the away
+`get_data` SHALL read each game of an item with the `local` club as the home team, the `road` club as the away
 team, and `date` as the API's `utcDate` in UTC without a time zone. The score MUST be used only when the game is
 flagged `played`. A game without both club names or without `utcDate` MUST be skipped.
 
@@ -60,7 +42,7 @@ flagged `played`. A game without both club names or without `utcDate` MUST be sk
 
 ### Requirement: EuroLeague snapshots
 
-`to_snapshots` SHALL return a `preplay` row at time zero for every game and a `postplay` row at time zero for every
+`get_data` SHALL return a `preplay` row at time zero for every game and a `postplay` row at time zero for every
 played game. The post-play row SHALL carry the final score as `home_score` and `away_score`, the quarters as
 `home_score_1q` to `home_score_4q` and `away_score_1q` to `away_score_4q`, and the extra periods summed as
 `home_score_ot` and `away_score_ot`, zero when none were played. It MUST NOT carry any market column.
@@ -95,9 +77,20 @@ and over the last three earlier games (`_latest_avg`) of `points_for`, `points_a
 
 ### Requirement: Empty EuroLeague payloads
 
-`to_snapshots` SHALL return an empty data frame when no payload holds a game.
+`get_data` SHALL return an empty data frame when no item holds a game.
 
 #### Scenario: No payloads
 
-- **WHEN** a caller calls `EuroLeagueStats().to_snapshots([])`
+- **WHEN** a caller calls `EuroLeagueStats().get_data([])`
 - **THEN** it returns an empty data frame
+
+### Requirement: One item per season
+
+`get_items` SHALL give one item per season, requesting
+`https://api-live.euroleague.net/v2/competitions/E/seasons/E<code>/games`, where `<code>` is the year before `year`.
+The upcoming games come from the same item.
+
+#### Scenario: Season 2025
+
+- **WHEN** a user gets the items
+- **THEN** the item of the 2025 season is the only one of it, and its URL holds `seasons/E2024/games`

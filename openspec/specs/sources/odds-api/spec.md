@@ -9,9 +9,9 @@ pricing each match at the moments the statistics carry, with the key read from a
 
 ### Requirement: Odds API identity and settings
 
-`OddsApi(key_env, markets=None, regions=None, moments=None)` SHALL have the name `odds_api`, the kind `odds` and the
-sport `None`. It MUST keep its arguments as attributes of the same names. `markets` defaults to `['h2h', 'totals']`,
-`regions` defaults to `['eu']`, and `moments` holds `(event_status, minutes)` pairs.
+`OddsApi(key_env, markets=None, regions=None, moments=None)` SHALL be an odds source with the name `odds_api` and the
+sport `None`. It MUST keep its arguments as attributes of the same names. `markets` defaults to
+`['h2h', 'totals', 'spreads']`, `regions` defaults to `['eu']`, and `moments` holds `(event_status, minutes)` pairs.
 
 #### Scenario: Settings kept
 
@@ -20,37 +20,20 @@ sport `None`. It MUST keep its arguments as attributes of the same names. `marke
 
 ### Requirement: Credential by variable name
 
-`request_url(item)` SHALL append `apiKey=<value>` to the item URL, after `&` when the URL has a query and `?` otherwise,
-where the value is read from the environment variable named by `key_env` at the moment of the request. No declared
+`get_data` SHALL append `apiKey=<value>` to each item URL it requests, after `&` when the URL has a query and `?`
+otherwise, where the value is read from the environment variable named by `key_env` at the moment of the request. No
 item MUST carry the key. A missing variable MUST raise `KeyError` naming it.
 
 #### Scenario: Key added at request time
 
 - **GIVEN** the variable `ODDS_API_KEY` holds `secret`
-- **WHEN** a caller calls `request_url` on an item with URL `https://api.the-odds-api.com/v4/sports?all=true`
-- **THEN** it returns `https://api.the-odds-api.com/v4/sports?all=true&apiKey=secret`
+- **WHEN** a caller gets the data of an item
+- **THEN** the URL requested ends in `&apiKey=secret`
 
 #### Scenario: Key never stored
 
-- **WHEN** the source declares the items of a schedule
+- **WHEN** the source gives the items of a schedule
 - **THEN** no item URL holds the key or `apiKey`
-
-### Requirement: Odds API catalogue
-
-`list_index_items` SHALL declare one item keyed `sports` at `https://api.the-odds-api.com/v4/sports?all=true`.
-`read_catalogue` SHALL return each vendor sport the library maps, as its league and division, for every year from 2021
-to the current year plus one. A vendor sport the library does not map MUST be left out. Without payloads it returns an
-empty list.
-
-#### Scenario: Unmapped competition left out
-
-- **WHEN** the vendor lists `soccer_epl`, `soccer_spain_la_liga` and `americanfootball_nfl`
-- **THEN** the catalogue leagues are `England` and `Spain`
-
-#### Scenario: History start
-
-- **WHEN** the catalogue is read
-- **THEN** its earliest year is 2021 and it holds no 2019 season
 
 ### Requirement: Mapped competitions
 
@@ -62,17 +45,17 @@ Ireland, Japan, Mexico, Norway, Poland, Russia, Sweden, Switzerland and USA, and
 
 #### Scenario: NBA mapped
 
-- **WHEN** the vendor lists `basketball_nba`
-- **THEN** the catalogue holds `NBA` division 1
+- **WHEN** the schedule holds a match of `NBA` division 1
+- **THEN** the items request the vendor sport `basketball_nba`
 
 ### Requirement: Schedule required
 
-`needs_schedule()` SHALL return `True`. `list_required_items` MUST return an empty list when the schedule is `None` or
-empty, since a season alone does not say when its matches are played.
+`needs_schedule` SHALL be `True`. `get_items` MUST return an empty list when the schedule is `None` or empty, since a
+season alone does not say when its matches are played.
 
 #### Scenario: No schedule
 
-- **WHEN** a caller calls `list_required_items([{'league': 'England', 'division': 1, 'year': 2025}])`
+- **WHEN** a caller calls `get_items()`
 - **THEN** it returns an empty list
 
 ### Requirement: Priced moments
@@ -88,41 +71,41 @@ the schedule carries, except `postplay`. When `moments` is given, it MUST price 
 ### Requirement: Historical snapshot items
 
 For each league, division and year of the schedule that maps to a vendor sport, and each priced moment, the source
-SHALL declare one item per distinct snapshot instant: one minute before kick-off for `preplay`, and kick-off plus the
-minutes for `inplay`. Matches sharing an instant MUST share the item. Instants before 2020-06-06 or not before now
-MUST be skipped.
+SHALL give one item per distinct snapshot instant: one minute before kick-off for `preplay`, and kick-off plus the
+minutes for `inplay`. Its `params` MUST carry the season and the moment, `event_status` and `event_time` in minutes.
+Matches sharing an instant MUST share the item. Instants before 2020-06-06 or not before now MUST be skipped.
 
 #### Scenario: Matches kicking off together
 
 - **WHEN** the schedule holds two matches with the same kick-off and two priced moments
-- **THEN** the source declares two historical items
+- **THEN** the source gives two historical items
 
 ### Requirement: Historical request format
 
 A historical item SHALL request `https://api.the-odds-api.com/v4/historical/sports/<sport>/odds` with the query
-parameters `regions` and `markets` joined by commas, `oddsFormat=decimal` and `date` as `YYYY-MM-DDTHH:MM:SSZ`, and
-SHALL be keyed `<sport>__<year>__<YYYYMMDDTHHMMSSZ>__<event_status>__<minutes>`.
+parameters `regions` and `markets` joined by commas, `oddsFormat=decimal` and `date` as `YYYY-MM-DDTHH:MM:SSZ`.
 
 #### Scenario: In-play item key
 
 - **WHEN** an England 2025 match kicks off at `2024-08-16 19:00` UTC and `inplay` at 45 is priced
-- **THEN** the source declares an item keyed `soccer_epl__2025__20240816T194500Z__inplay__45`
+- **THEN** one item requests `soccer_epl` at the date `2024-08-16T19:45:00Z` with the `params` of England division 1,
+  year 2025, `inplay` and 45
 
 ### Requirement: Live item
 
-For each league, division and year of the schedule that maps to a vendor sport, the source SHALL declare one item
-keyed `<sport>__<year>__live` requesting `https://api.the-odds-api.com/v4/sports/<sport>/odds` with the same
-`regions`, `markets` and `oddsFormat` query parameters and no `date`.
+For each league, division and year of the schedule that maps to a vendor sport, the source SHALL give one item
+requesting `https://api.the-odds-api.com/v4/sports/<sport>/odds` with the same `regions`, `markets` and `oddsFormat`
+query parameters and no `date`. Its `params` MUST carry the season alone.
 
 #### Scenario: Live item declared
 
-- **WHEN** the source declares the items of an England 2025 schedule
-- **THEN** one item is keyed `soccer_epl__2025__live`
+- **WHEN** the source gives the items of an England 2025 schedule
+- **THEN** one item requests the live `soccer_epl` odds and its `params` carry no `event_status`
 
 ### Requirement: Historical snapshot rows
 
-For a historical payload, `to_snapshots` SHALL keep only the events whose kick-off plus the moment offset lies within
-five minutes of the item's instant. The rows MUST take their status and minutes from the item, and their league,
+For a historical item, `get_data` SHALL keep only the events whose kick-off plus the moment offset lies within five
+minutes of the item's instant. The rows MUST take their status and minutes from the item's `params`, and their league,
 division and year from the item rather than from the kick-off.
 
 #### Scenario: Price at the minute
@@ -138,11 +121,11 @@ division and year from the item rather than from the kick-off.
 #### Scenario: Season from the statistics
 
 - **WHEN** a match kicking off in August 2024 belongs to the 2025 schedule
-- **THEN** its rows have year 2025, league `England` and division 1
+- **THEN** its item and rows have year 2025, league `England` and division 1
 
 ### Requirement: Live snapshot rows
 
-For a live payload, `to_snapshots` SHALL take the latest bookmaker `last_update` as the current instant. A match whose
+For a live item, `get_data` SHALL take the latest bookmaker `last_update` as the current instant. A match whose
 kick-off is before it MUST be `inplay` at the elapsed minutes rounded to the nearest five. Any other match MUST be
 `preplay` at minute zero.
 
@@ -158,7 +141,7 @@ kick-off is before it MUST be `inplay` at the elapsed minutes rounded to the nea
 
 ### Requirement: Odds API markets
 
-`to_snapshots` SHALL return one row per event and bookmaker, with the bookmaker key as `provider` and `date` as the
+`get_data` SHALL return one row per event and bookmaker, with the bookmaker key as `provider` and `date` as the
 kick-off in UTC. `h2h` SHALL become the `moneyline` of `regulation` for an event whose `sport_key` is soccer and of
 `game` for basketball, and `h2h_3_way` the `moneyline` of `regulation`. The outcomes named after the home team, the away
 team and `Draw` SHALL be the sides `home`, `away` and `draw`. Unknown keys SHALL be ignored.
@@ -172,11 +155,11 @@ team and `Draw` SHALL be the sides `home`, `away` and `draw`. Unknown keys SHALL
 
 ### Requirement: Empty odds
 
-`to_snapshots` SHALL return an empty data frame when the payloads hold no priced event.
+`get_data` SHALL return an empty data frame when the items hold no priced event.
 
 #### Scenario: No payloads
 
-- **WHEN** a caller calls `to_snapshots([])`
+- **WHEN** a caller calls `get_data([])`
 - **THEN** it returns an empty data frame
 
 ### Requirement: Odds API lines

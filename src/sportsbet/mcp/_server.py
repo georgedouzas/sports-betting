@@ -12,6 +12,7 @@ import pandas as pd
 from mcp.server.mcpserver import MCPServer
 from sklearn.model_selection import TimeSeriesSplit
 
+from ..core import GROUPS_COLS
 from ..dataloaders import load_dataloader
 from ..evaluation import backtest as run_backtest
 from ..evaluation import load_bettor, save_bettor
@@ -67,7 +68,8 @@ def _build_selection(
 def _read_available_params(selection: Selection) -> list[dict]:
     """Return what can be selected."""
     stats_source, *_ = build_dataloader(**selection).sources_
-    return stats_source.list_available_params()
+    seasons = {tuple(item.params[col] for col in GROUPS_COLS) for item in stats_source.get_items()}
+    return [dict(zip(GROUPS_COLS, season, strict=True)) for season in sorted(seasons)]
 
 
 def _read_odds_types(selection: Selection) -> list[str]:

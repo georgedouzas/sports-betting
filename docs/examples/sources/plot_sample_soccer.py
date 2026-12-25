@@ -21,12 +21,12 @@ from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 # no key and reaches no network. That is why the examples and the tests use it.
 
 stats = SampleSoccerStats()
-stats.name, stats.kind, stats.sport
+stats.name, stats.sport
 
 # %%
-# It ships with the library, so it knows what it publishes without reading anything.
+# It ships with the library, so it knows the items it holds without reading anything, one file per season.
 
-stats.list_available_params()
+[item.params for item in stats.get_items()]
 
 # %%
 # Extracting the data

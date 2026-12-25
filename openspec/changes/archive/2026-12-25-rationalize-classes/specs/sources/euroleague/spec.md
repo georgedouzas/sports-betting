@@ -1,0 +1,89 @@
+# Delta for sources/euroleague
+
+## MODIFIED Requirements
+
+### Requirement: EuroLeague source identity
+
+`EuroLeagueStats` SHALL be a statistics source with the name `euroleague` and the sport `basketball`. It publishes the
+league `Euroleague` with the single division 1 and its requests carry no credential.
+
+#### Scenario: Identity
+
+- **WHEN** a user reads `name` and `sport` of `EuroLeagueStats()`
+- **THEN** they are `euroleague` and `basketball`
+- **AND** it is a `BaseStatsSource`
+
+### Requirement: EuroLeague catalogue
+
+`get_items` SHALL read the seasons at `https://api-live.euroleague.net/v2/competitions/E/seasons`, one per season the
+API lists, named by the year the season ends in, which is the API's season year plus one, sorted by year.
+
+#### Scenario: Seasons from the API
+
+- **WHEN** the API lists the seasons `E2024` with year 2024 and `E2023` with year 2023
+- **THEN** the items' `params` are `[{'league': 'Euroleague', 'division': 1, 'year': 2024}, {'league': 'Euroleague',
+  'division': 1, 'year': 2025}]`
+
+### Requirement: EuroLeague games
+
+`get_data` SHALL read each game of an item with the `local` club as the home team, the `road` club as the away
+team, and `date` as the API's `utcDate` in UTC without a time zone. The score MUST be used only when the game is
+flagged `played`. A game without both club names or without `utcDate` MUST be skipped.
+
+#### Scenario: Tip-off in UTC
+
+- **WHEN** the API gives a game in Istanbul the `utcDate` `2024-10-03T16:30:00Z`
+- **THEN** its `date` is `2024-10-03 16:30`
+
+### Requirement: EuroLeague snapshots
+
+`get_data` SHALL return a `preplay` row at time zero for every game and a `postplay` row at time zero for every
+played game. The post-play row SHALL carry the final score as `home_score` and `away_score`, the quarters as
+`home_score_1q` to `home_score_4q` and `away_score_1q` to `away_score_4q`, and the extra periods summed as
+`home_score_ot` and `away_score_ot`, zero when none were played. It MUST NOT carry any market column.
+
+#### Scenario: Played game
+
+- **WHEN** Alba Berlin lost 77 to 87 at home, scoring 20, 21, 22 and 14 over the quarters
+- **THEN** its post-play row has `home_score` 77, `away_score` 87, `home_score_4q` 14 and `home_score_ot` 0
+
+#### Scenario: Unplayed game
+
+- **WHEN** the season holds three played games and one unplayed game
+- **THEN** the source returns seven rows and the unplayed game has only a `preplay` row
+
+#### Scenario: Two-way markets only
+
+- **WHEN** a dataloader pairs the EuroLeague statistics with odds pricing `moneyline_home_game` and
+  `moneyline_away_game`
+- **THEN** both markets are settled and no `moneyline_draw_game` target exists
+
+### Requirement: Empty EuroLeague payloads
+
+`get_data` SHALL return an empty data frame when no item holds a game.
+
+#### Scenario: No payloads
+
+- **WHEN** a caller calls `EuroLeagueStats().get_data([])`
+- **THEN** it returns an empty data frame
+
+## ADDED Requirements
+
+### Requirement: One item per season
+
+`get_items` SHALL give one item per season, requesting
+`https://api-live.euroleague.net/v2/competitions/E/seasons/E<code>/games`, where `<code>` is the year before `year`.
+The upcoming games come from the same item.
+
+#### Scenario: Season 2025
+
+- **WHEN** a user gets the items
+- **THEN** the item of the 2025 season is the only one of it, and its URL holds `seasons/E2024/games`
+
+## REMOVED Requirements
+
+### Requirement: One request per season
+
+**Reason**: A source no longer declares items for a selection. It holds one item per season, and the caller selects.
+
+**Migration**: Call `get_items()` and keep the items whose `params` are the seasons wanted.

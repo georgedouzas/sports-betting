@@ -9,7 +9,6 @@ import json
 import pandas as pd
 
 from sportsbet.core import is_market
-from sportsbet.sources import RawPayload
 
 SNAPSHOTS = 9
 MONTHS = 11
@@ -100,31 +99,37 @@ GAMES = json.dumps(
 ).encode()
 
 
-def _payloads(nba, content=GAMES):
-    """Build the payload of a month the source declared."""
-    item = nba.list_required_items([{'league': 'NBA', 'division': 1, 'year': 2026}])[0]
-    return [RawPayload(item=item, content=content)]
+MODULE = 'sportsbet.sources._stats._nba'
+SEASON = {'league': 'NBA', 'division': 1, 'year': 2026}
 
 
-def test_read_catalogue_from_feed(nba):
+def _get_items(nba, serve):
+    """Return the items of the source, its list of seasons answered from the recorded one."""
+    serve(MODULE, lambda url: SEASONS)
+    return nba.get_items()
+
+
+def _read(nba, serve, content=GAMES):
+    """Return the data of the first month of the 2025-26 season, answered with the given games."""
+    item = next(item for item in _get_items(nba, serve) if item.params == SEASON)
+    serve(MODULE, lambda url: content)
+    return nba.get_data([item])
+
+
+def test_get_items_seasons_from_feed(nba, serve):
     """Test the seasons are read from the feed, never fabricated from a range of years."""
-    payloads = [RawPayload(item=nba.list_index_items()[0], content=SEASONS)]
-    assert nba.read_catalogue(payloads) == [
-        {'league': 'NBA', 'division': 1, 'year': 2024},
-        {'league': 'NBA', 'division': 1, 'year': 2025},
-        {'league': 'NBA', 'division': 1, 'year': 2026},
-    ]
+    seasons = sorted({item.params['year'] for item in _get_items(nba, serve)})
+    assert seasons == [2024, 2025, 2026]
 
 
-def test_read_catalogue_keeps_feed_season_year(nba):
-    """Test the feed's season year is taken as it is."""
-    payloads = [RawPayload(item=nba.list_index_items()[0], content=SEASONS)]
-    assert {params['year'] for params in nba.read_catalogue(payloads)} == {2024, 2025, 2026}
+def test_get_items_season_params(nba, serve):
+    """Test an item belongs to a season of the NBA's one division, named by the year it ends in."""
+    assert all(item.params['league'] == 'NBA' and item.params['division'] == 1 for item in _get_items(nba, serve))
 
 
-def test_list_required_items_one_month_per_request(nba):
+def test_get_items_one_month_per_request(nba, serve):
     """Test the request window stays a month, which is the only reason a season comes back whole."""
-    items = nba.list_required_items([{'league': 'NBA', 'division': 1, 'year': 2026}])
+    items = [item for item in _get_items(nba, serve) if item.params == SEASON]
     assert len(items) == MONTHS
     windows = [item.url.split('dates=')[1].split('&')[0] for item in items]
     assert windows == [
@@ -142,45 +147,44 @@ def test_list_required_items_one_month_per_request(nba):
     ]
 
 
-def test_list_required_items_names_month_yyyymm(nba):
+def test_get_items_names_month_yyyymm(nba, serve):
     """Test a month is named as `YYYYMM`, the form ESPN answers, since it refuses a range of days with a 400."""
-    item = nba.list_required_items([{'league': 'NBA', 'division': 1, 'year': 2027}])[2]
-    assert 'dates=202611&limit=1000' in item.url
-    assert item.key == 'NBA_1_2027_202611'
+    item = [item for item in _get_items(nba, serve) if item.params == SEASON][2]
+    assert 'dates=202511&limit=1000' in item.url
 
 
-def test_to_snapshots_tipoff_is_feed_instant(nba):
+def test_get_data_tipoff_is_feed_instant(nba, serve):
     """Test the tip-off is read as the UTC instant the feed publishes, never inferred from a local time."""
-    snapshots = nba.to_snapshots(_payloads(nba))
+    snapshots = _read(nba, serve)
     tipoffs = snapshots.set_index('home_team')['date']
     assert tipoffs['Boston Celtics'].iloc[0] == pd.Timestamp('2025-10-21 23:30')
 
 
-def test_to_snapshots_excludes_exhibition(nba):
+def test_get_data_excludes_exhibition(nba, serve):
     """Test the all-star games never reach the dataset."""
-    snapshots = nba.to_snapshots(_payloads(nba))
+    snapshots = _read(nba, serve)
     teams = set(snapshots['home_team']) | set(snapshots['away_team'])
     assert not [team for team in teams if 'Team ' in team or team == 'World']
 
 
-def test_to_snapshots_includes_playoffs(nba):
+def test_get_data_includes_playoffs(nba, serve):
     """Test the play-offs are kept."""
-    snapshots = nba.to_snapshots(_payloads(nba))
+    snapshots = _read(nba, serve)
     playoff = snapshots[
         (snapshots['home_team'] == 'Los Angeles Lakers') & (snapshots['away_team'] == 'New York Knicks')
     ]
     assert set(playoff['event_status']) == {'preplay', 'postplay'}
 
 
-def test_to_snapshots_excludes_preseason(nba):
+def test_get_data_excludes_preseason(nba, serve):
     """Test the pre-season never reaches the dataset."""
-    snapshots = nba.to_snapshots(_payloads(nba))
+    snapshots = _read(nba, serve)
     teams = set(snapshots['home_team']) | set(snapshots['away_team'])
     assert 'Philadelphia 76ers' not in teams
     assert 'Brooklyn Nets' not in teams
 
 
-def test_to_snapshots_excludes_unknown_label(nba):
+def test_get_data_excludes_unknown_label(nba, serve):
     """Test a competition the feed labels in a way we do not know is dropped, not kept."""
     content = json.dumps(
         {
@@ -190,45 +194,45 @@ def test_to_snapshots_excludes_unknown_label(nba):
             ],
         },
     ).encode()
-    snapshots = nba.to_snapshots(_payloads(nba, content))
+    snapshots = _read(nba, serve, content)
     teams = set(snapshots['home_team']) | set(snapshots['away_team'])
     assert teams == {'Boston Celtics', 'New York Knicks'}
 
 
-def test_to_snapshots_excludes_unknown_teams(nba):
+def test_get_data_excludes_unknown_teams(nba, serve):
     """Test a scheduled slot the feed fills with `TBD` placeholders, under negative team ids, never becomes a team."""
     slot = _event('2026-12-04T05:00Z', 'TBD', 'TBD', 0, 0, played=False)
     for team_id, competitor in zip(('-1', '-2'), slot['competitions'][0]['competitors'], strict=True):
         competitor['team']['id'] = team_id
     game = _event('2025-10-21T23:30Z', 'Boston Celtics', 'New York Knicks', 120, 96, played=True)
-    snapshots = nba.to_snapshots(_payloads(nba, json.dumps({'events': [slot, game]}).encode()))
+    snapshots = _read(nba, serve, json.dumps({'events': [slot, game]}).encode())
     teams = set(snapshots['home_team']) | set(snapshots['away_team'])
     assert teams == {'Boston Celtics', 'New York Knicks'}
 
 
-def test_to_snapshots_played_game_carries_result(nba):
+def test_get_data_played_game_carries_result(nba, serve):
     """Test a played game becomes a post-play snapshot with its final score and no overtime."""
-    snapshots = nba.to_snapshots(_payloads(nba))
+    snapshots = _read(nba, serve)
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
     assert postplay.loc['Boston Celtics', 'home_score'].iloc[0] == HOME_POINTS
     assert postplay.loc['Boston Celtics', 'away_score'].iloc[0] == AWAY_POINTS
     assert postplay.loc['Boston Celtics', 'home_score_ot'].iloc[0] == 0
 
 
-def test_to_snapshots_unplayed_game_only_preplay(nba):
+def test_get_data_unplayed_game_only_preplay(nba, serve):
     """Test an unplayed game gets a pre-play snapshot and nothing else, so it never becomes a training row."""
-    snapshots = nba.to_snapshots(_payloads(nba))
+    snapshots = _read(nba, serve)
     assert len(snapshots) == SNAPSHOTS
     postponed = snapshots[(snapshots['home_team'] == 'New York Knicks') & (snapshots['away_team'] == 'Boston Celtics')]
     assert set(postponed['event_status']) == {'preplay'}
 
 
-def test_to_snapshots_carries_no_market_column(nba):
+def test_get_data_carries_no_market_column(nba, serve):
     """Test the statistics carry scores and no market, which the dataloader settles."""
-    assert not [col for col in nba.to_snapshots(_payloads(nba)).columns if is_market(col)]
+    assert not [col for col in _read(nba, serve).columns if is_market(col)]
 
 
-def test_to_snapshots_sums_overtimes(nba):
+def test_get_data_sums_overtimes(nba, serve):
     """Test the quarters come from the line scores and every later period is summed as overtime."""
     game = _event('2025-10-21T23:30Z', 'Boston Celtics', 'New York Knicks', 130, 126, played=True)
     for side, points in zip(
@@ -237,16 +241,16 @@ def test_to_snapshots_sums_overtimes(nba):
         strict=True,
     ):
         side['linescores'] = [{'period': period, 'value': value} for period, value in enumerate(points, start=1)]
-    postplay = nba.to_snapshots(_payloads(nba, json.dumps({'events': [game]}).encode())).query(
+    postplay = _read(nba, serve, json.dumps({'events': [game]}).encode()).query(
         'event_status == "postplay"',
     )
     assert postplay['home_score_ot'].item() == OVERTIME_POINTS
     assert postplay[['home_score_1q', 'home_score_4q', 'away_score_ot']].iloc[0].tolist() == [25, 34, 14]
 
 
-def test_to_snapshots_form_excludes_own_game(nba):
+def test_get_data_form_excludes_own_game(nba, serve):
     """Test the form is what a team had done before a game, shifted so it can never contain the game's own result."""
-    snapshots = nba.to_snapshots(_payloads(nba))
+    snapshots = _read(nba, serve)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date')
     assert pd.isna(preplay.iloc[0]['home_points_for_avg'])
 

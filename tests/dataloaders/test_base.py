@@ -4,8 +4,7 @@ import pandas as pd
 import pandera.pandas as pa
 import pytest
 
-from sportsbet.dataloaders import BaseDataLoader
-from sportsbet.sources import required_col
+from sportsbet.dataloaders import BaseDataLoader, required_col
 from tests import SnapshotsDataLoader
 
 VOID = 0.5

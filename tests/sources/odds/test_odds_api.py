@@ -9,18 +9,9 @@ import json
 import pandas as pd
 import pytest
 
-from sportsbet.sources import RawPayload
-
-SPORTS = json.dumps(
-    [
-        {'key': 'soccer_epl', 'group': 'Soccer', 'title': 'EPL', 'active': True},
-        {'key': 'soccer_spain_la_liga', 'group': 'Soccer', 'title': 'La Liga', 'active': True},
-        {'key': 'americanfootball_nfl', 'group': 'American Football', 'title': 'NFL', 'active': True},
-    ],
-).encode()
+MODULE = 'sportsbet.sources._odds._odds_api'
+MOMENTS = 2
 KICKOFF = pd.Timestamp('2024-08-16 19:00', tz='UTC')
-FIRST_YEAR = 2021
-BEFORE_HISTORY = 2019
 SCHEDULE = pd.DataFrame(
     [
         {
@@ -75,68 +66,78 @@ def _event(home, away, kickoff=KICKOFF, last_update='2024-08-16T18:55:00Z'):
     }
 
 
-def _payload(odds_api, key, content):
-    """Build the payload of an item the source declared."""
-    item = next(item for item in odds_api.list_required_items([], SCHEDULE) if item.key == key)
-    return RawPayload(item=item, content=content)
+def _find_item(odds_api, event_status=None, minutes=0, schedule=SCHEDULE):
+    """Return the item of the snapshot at a moment, or the live item when no moment is given."""
+    items = odds_api.get_items(schedule)
+    if event_status is None:
+        return next(item for item in items if 'event_status' not in item.params)
+    return next(
+        item
+        for item in items
+        if item.params.get('event_status') == event_status and item.params.get('event_time') == minutes
+    )
 
 
-def test_read_catalogue_covers_mapped_leagues_only(odds_api):
-    """Test a competition the vendor lists but the library does not map is left out rather than guessed at."""
-    payloads = [RawPayload(item=odds_api.list_index_items()[0], content=SPORTS)]
-    params = odds_api.read_catalogue(payloads)
-    leagues = {param['league'] for param in params}
-    assert leagues == {'England', 'Spain'}
+def _read(odds_api, serve, item, content):
+    """Return the data of an item, the vendor's response answered with the given content."""
+    serve(MODULE, lambda url: content)
+    return odds_api.get_data([item])
 
 
-def test_read_catalogue_starts_at_history_start(odds_api):
-    """Test the vendor's history begins in 2020, so earlier seasons are never offered."""
-    payloads = [RawPayload(item=odds_api.list_index_items()[0], content=SPORTS)]
-    years = {param['year'] for param in odds_api.read_catalogue(payloads)}
-    assert min(years) == FIRST_YEAR
-    assert BEFORE_HISTORY not in years
-
-
-def test_list_required_items_shares_snapshot_per_kickoff(odds_api):
+def test_get_items_shares_snapshot_per_kickoff(odds_api):
     """Test one snapshot prices every match played at that instant, so it is paid for once."""
-    items = odds_api.list_required_items([], SCHEDULE)
-    historical = [item for item in items if 'live' not in item.key]
-    assert len(historical) == len(odds_api._resolve_settings()[2])
+    items = odds_api.get_items(SCHEDULE)
+    assert len([item for item in items if 'event_status' in item.params]) == MOMENTS
 
 
-def test_list_required_items_keeps_key_out_of_items(odds_api):
-    """Test the credential is never written to the store."""
-    items = odds_api.list_required_items([], SCHEDULE)
-    assert not [item for item in items if 'secret-key' in item.url or 'apiKey' in item.url]
-    assert 'apiKey=secret-key' in odds_api.request_url(items[0])
+def test_get_items_keeps_key_out_of_items(odds_api, serve):
+    """Test the credential is never in an item, and is added only to the request."""
+    item = _find_item(odds_api, 'preplay')
+    assert 'secret-key' not in item.url
+    assert 'apiKey' not in item.url
+    requested = []
+    serve(MODULE, lambda url: requested.append(url) or b'[]')
+    odds_api.get_data([item])
+    assert 'apiKey=secret-key' in requested[0]
 
 
-def test_list_required_items_empty_without_schedule(odds_api):
+def test_get_items_empty_without_schedule(odds_api):
     """Test a season alone does not say when its matches are played, so nothing is requested."""
-    assert odds_api.list_required_items([{'league': 'England', 'division': 1, 'year': 2025}]) == []
+    assert odds_api.get_items() == []
 
 
-def test_to_snapshots_inplay_price_at_minute(odds_api):
+def test_get_items_season_from_statistics(odds_api):
+    """Test an item belongs to the season the statistics gave, with the moment it prices."""
+    assert _find_item(odds_api, 'inplay', 45).params == {
+        'league': 'England',
+        'division': 1,
+        'year': 2025,
+        'event_status': 'inplay',
+        'event_time': 45,
+    }
+
+
+def test_get_data_inplay_price_at_minute(odds_api, serve):
     """Test the odds are those available at the minute the bet would be placed, which is the point of the source."""
-    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if item.key.endswith('inplay__45'))
+    item = _find_item(odds_api, 'inplay', 45)
     content = json.dumps(
         {
             'timestamp': '2024-08-16T19:45:00Z',
             'data': [_event('Man United', 'Fulham'), _event('Arsenal', 'Chelsea')],
         },
     ).encode()
-    snapshots = odds_api.to_snapshots([_payload(odds_api, key, content)])
+    snapshots = _read(odds_api, serve, item, content)
     assert set(snapshots['event_status']) == {'inplay'}
     assert set(snapshots['event_time']) == {45}
     assert set(snapshots['provider']) == {'pinnacle'}
     assert snapshots.set_index('home_team').loc['Man United', 'moneyline_home_regulation'] == pytest.approx(1.8)
 
 
-def test_to_snapshots_renames_vendor_markets(odds_api):
+def test_get_data_renames_vendor_markets(odds_api, serve):
     """Test the vendor's head-to-head and totals become the library's markets."""
-    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if item.key.endswith('preplay__0'))
+    item = _find_item(odds_api, 'preplay')
     content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [_event('Arsenal', 'Chelsea')]}).encode()
-    snapshots = odds_api.to_snapshots([_payload(odds_api, key, content)])
+    snapshots = _read(odds_api, serve, item, content)
     row = snapshots.iloc[0]
     markets = [
         'moneyline_home_regulation',
@@ -157,20 +158,19 @@ def _basketball_event(markets):
     return event
 
 
-def _read_basketball(odds_api, markets):
+def _read_basketball(odds_api, serve, markets):
     """Return the one snapshot row of a basketball event priced in the given markets."""
-    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if item.key.endswith('preplay__0'))
     event = _basketball_event(markets)
     content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [event]}).encode()
     schedule = SCHEDULE.assign(home_team='Boston Celtics', away_team='New York Knicks')
-    item = next(item for item in odds_api.list_required_items([], schedule) if item.key == key)
-    return odds_api.to_snapshots([RawPayload(item=item, content=content)]).iloc[0]
+    return _read(odds_api, serve, _find_item(odds_api, 'preplay', schedule=schedule), content).iloc[0]
 
 
-def test_to_snapshots_basketball_total_keeps_own_line(odds_api):
+def test_get_data_basketball_total_keeps_own_line(odds_api, serve):
     """Test a basketball total and spread keep their lines and settle on the game."""
     row = _read_basketball(
         odds_api,
+        serve,
         [
             {
                 'key': 'totals',
@@ -194,10 +194,11 @@ def test_to_snapshots_basketball_total_keeps_own_line(odds_api):
     assert row['moneyline_home_game'] == pytest.approx(1.5)
 
 
-def test_to_snapshots_first_quarter_market(odds_api):
+def test_get_data_first_quarter_market(odds_api, serve):
     """Test a first-quarter key maps to the first quarter, and a fourth-quarter key is left out."""
     row = _read_basketball(
         odds_api,
+        serve,
         [
             {
                 'key': 'h2h_q1',
@@ -216,40 +217,30 @@ def test_to_snapshots_first_quarter_market(odds_api):
     assert not [col for col in row.index if col.endswith('_4q')]
 
 
-def test_to_snapshots_drops_unrequested_match(odds_api):
+def test_get_data_drops_unrequested_match(odds_api, serve):
     """Test a snapshot prices every match running at that instant, but only the ones it was asked for are kept."""
-    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if item.key.endswith('inplay__45'))
+    item = _find_item(odds_api, 'inplay', 45)
     other = _event('Everton', 'Spurs', kickoff=pd.Timestamp('2024-08-16 14:00', tz='UTC'))
     content = json.dumps({'timestamp': '2024-08-16T19:45:00Z', 'data': [_event('Arsenal', 'Chelsea'), other]}).encode()
-    snapshots = odds_api.to_snapshots([_payload(odds_api, key, content)])
+    snapshots = _read(odds_api, serve, item, content)
     assert set(snapshots['home_team']) == {'Arsenal'}
 
 
-def test_to_snapshots_season_from_statistics(odds_api):
-    """Test the season is the one the statistics gave, not one guessed from the kick-off month."""
-    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if item.key.endswith('preplay__0'))
-    content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [_event('Arsenal', 'Chelsea')]}).encode()
-    snapshots = odds_api.to_snapshots([_payload(odds_api, key, content)])
-    assert set(snapshots['year']) == {2025}
-    assert set(snapshots['league']) == {'England'}
-    assert set(snapshots['division']) == {1}
-
-
-def test_to_snapshots_live_prices_running_match_at_minute(odds_api):
+def test_get_data_live_prices_running_match_at_minute(odds_api, serve):
     """Test a match already under way is priced at the minute it has reached, so a live bet can be served."""
-    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if 'live' in item.key)
+    item = _find_item(odds_api)
     running = _event('Arsenal', 'Chelsea', last_update='2024-08-16T19:30:00Z')
     content = json.dumps([running]).encode()
-    snapshots = odds_api.to_snapshots([_payload(odds_api, key, content)])
+    snapshots = _read(odds_api, serve, item, content)
     assert set(snapshots['event_status']) == {'inplay'}
     assert set(snapshots['event_time']) == {30}
 
 
-def test_to_snapshots_live_prices_upcoming_match_preplay(odds_api):
+def test_get_data_live_prices_upcoming_match_preplay(odds_api, serve):
     """Test a match that has not started is priced pre-play, so a fixture can be served."""
-    key = next(item.key for item in odds_api.list_required_items([], SCHEDULE) if 'live' in item.key)
+    item = _find_item(odds_api)
     upcoming = _event('Arsenal', 'Chelsea', last_update='2024-08-16T18:30:00Z')
     content = json.dumps([upcoming]).encode()
-    snapshots = odds_api.to_snapshots([_payload(odds_api, key, content)])
+    snapshots = _read(odds_api, serve, item, content)
     assert set(snapshots['event_status']) == {'preplay'}
     assert set(snapshots['event_time']) == {0}

@@ -3,9 +3,13 @@
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
+from typing import Self
+
+import pandas as pd
 
 from .._base import BaseOddsSource
 from .._common._football_data import FootballDataSource
+from .._fetcher import Item
 
 
 class FootballDataOdds(FootballDataSource, BaseOddsSource):
@@ -18,11 +22,37 @@ class FootballDataOdds(FootballDataSource, BaseOddsSource):
     Examples:
         >>> from sportsbet.sources import FootballDataOdds
         >>> source = FootballDataOdds()
-        >>> source.name, source.kind, source.sport
-        ('football_data', 'odds', 'soccer')
-        >>> # It reads the same upstream files as the statistics.
-        >>> from sportsbet.sources import FootballDataStats
-        >>> stats_items = FootballDataStats().list_index_items({'league': ['Italy']})
-        >>> source.list_index_items({'league': ['Italy']}) == stats_items
+        >>> source.name, source.sport, source.needs_schedule
+        ('football_data', 'soccer', False)
+        >>> # It holds the same files as the statistics, read for their odds. No items have no data.
+        >>> source.get_data([]).empty
         True
     """
+
+    def get_items(self: Self, schedule: pd.DataFrame | None = None) -> list[Item]:
+        """Get the season files the feed lists, and the fixtures file of each league's latest season.
+
+        It reads the feed's index pages, and its whole-history files, to learn which seasons it holds.
+
+        Args:
+            schedule:
+                Ignored, since the feed carries its own schedule.
+
+        Returns:
+            items:
+                The items, a season file or the fixtures of a season each.
+        """
+        return self._get_feed_items()
+
+    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+        """Get the long odds snapshots of the items.
+
+        Args:
+            items:
+                Some of the items the source holds.
+
+        Returns:
+            snapshots:
+                The long odds snapshots of the items.
+        """
+        return self._get_tables(items)[1]

@@ -3,13 +3,9 @@
 import pytest
 
 from sportsbet.sources import FootballDataOdds, FootballDataStats
-from tests.sources.common import INDEX
 
 
 @pytest.fixture
-def sources(monkeypatch: pytest.MonkeyPatch) -> tuple[FootballDataStats, FootballDataOdds]:
-    """Statistics and odds sources whose feed index is supplied directly."""
-    stats, odds = FootballDataStats(), FootballDataOdds()
-    for source in (stats, odds):
-        monkeypatch.setattr(source, '_catalogue', INDEX, raising=False)
-    return stats, odds
+def sources() -> tuple[FootballDataStats, FootballDataOdds]:
+    """The football-data statistics and odds sources."""
+    return FootballDataStats(), FootballDataOdds()

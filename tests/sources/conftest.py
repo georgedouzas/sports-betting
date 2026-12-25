@@ -1,7 +1,7 @@
 """Fixtures of the source tests."""
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -38,3 +38,16 @@ def missing_server() -> Iterator[str]:
 def refusing_server() -> Iterator[str]:
     """A local server that answers 401 to everything."""
     yield from _serve_status(401)
+
+
+Serve = Callable[[str, Callable[[str], bytes]], None]
+
+
+@pytest.fixture
+def serve(monkeypatch: pytest.MonkeyPatch) -> Serve:
+    """Answer the downloads of a source's module from recorded bytes, chosen by URL, so nothing reaches the network."""
+
+    def install(module: str, answer: Callable[[str], bytes]) -> None:
+        monkeypatch.setattr(f'{module}.download', lambda urls: [answer(url) for url in urls])
+
+    return install

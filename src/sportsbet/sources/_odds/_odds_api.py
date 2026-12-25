@@ -8,15 +8,15 @@ import json
 import os
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Self
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pandas as pd
 
-from ...core import EVENT_COLS, ParamGrid
-from .._base import BaseOddsSource, RawItem, RawPayload
+from ...core import EVENT_COLS
+from .._base import BaseOddsSource
+from .._fetcher import Item, download
 
 URL = 'https://api.the-odds-api.com/v4'
-SPORTS_URL = f'{URL}/sports'
 HISTORICAL_URL = f'{URL}/historical/sports/{{sport}}/odds'
 LIVE_URL = f'{URL}/sports/{{sport}}/odds'
 LEAGUES_MAPPING = {
@@ -70,14 +70,10 @@ MOMENTS = [('preplay', 0), ('inplay', 45)]
 CLOSING_OFFSET = pd.Timedelta(minutes=-1)
 SNAPSHOT_TOLERANCE = pd.Timedelta(minutes=5)
 HISTORICAL_START = pd.Timestamp('2020-06-06', tz='UTC')
-FIRST_YEAR = 2021
-SPORTS_KEY = 'sports'
-LIVE_KEY = 'live'
-KEY_SEPARATOR = '__'
 SNAPSHOT_MINUTES = 5
 
 
-def _read_now() -> pd.Timestamp:
+def _get_now() -> pd.Timestamp:
     """Return the current instant."""
     return pd.Timestamp(datetime.now(tz=UTC))
 
@@ -87,27 +83,18 @@ def _format_timestamp(moment: pd.Timestamp) -> str:
     return moment.tz_convert('UTC').strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
-def _format_key_timestamp(moment: pd.Timestamp) -> str:
-    """Render an instant for use in an item key."""
-    return moment.tz_convert('UTC').strftime('%Y%m%dT%H%M%SZ')
+def _read_events(content: bytes) -> list[dict]:
+    """Return the events of a response, an historical one wrapping them in its snapshot."""
+    events: Any = json.loads(content)
+    return events.get('data', []) if isinstance(events, dict) else events
 
 
-def _read_events(payload: RawPayload) -> tuple[list[dict], str]:
-    """Return the events of a payload and the endpoint they came from."""
-    content: Any = json.loads(payload.content)
-    if isinstance(content, dict):
-        return content.get('data', []), 'historical'
-    return content, 'live'
-
-
-def _parse_key(key: str) -> tuple[str, int, pd.Timestamp | None, str, int]:
-    """Return the sport, the season, the instant and the moment an item key encodes."""
-    parts = key.split(KEY_SEPARATOR)
-    if parts[-1] == LIVE_KEY:
-        sport, year, _ = parts
-        return sport, int(year), None, 'preplay', 0
-    sport, year, snapshot, event_status, minutes = parts
-    return sport, int(year), pd.Timestamp(snapshot, tz='UTC'), event_status, int(minutes)
+def _parse_url(url: str) -> tuple[str, pd.Timestamp | None]:
+    """Return the vendor sport an item's URL asks for, and the instant of its snapshot, `None` for the live odds."""
+    parsed = urlparse(url)
+    sport = parsed.path.rstrip('/').split('/')[-2]
+    dates = parse_qs(parsed.query).get('date')
+    return sport, pd.Timestamp(dates[0]) if dates else None
 
 
 def _find_last_update(events: list[dict]) -> pd.Timestamp | None:
@@ -143,7 +130,7 @@ def _map_market(key: str, sport_key: str) -> tuple[str, str] | None:
     return MARKET_KINDS[base], periods[suffix]
 
 
-def _read_main_line(kind: str, outcomes: list[dict], home_team: str) -> float | None:
+def _find_main_line(kind: str, outcomes: list[dict], home_team: str) -> float | None:
     """Return the line a market is quoted at, the first total point or the home spread point, ignoring alternates."""
     if kind == 'total':
         points = [outcome.get('point') for outcome in outcomes if outcome.get('name') in TOTAL_SIDES]
@@ -161,7 +148,7 @@ def _derive_outcomes(bookmaker: dict, home_team: str, away_team: str, sport_key:
             continue
         kind, period = mapped
         outcomes = market.get('outcomes', [])
-        line = _read_main_line(kind, outcomes, home_team) if kind != 'moneyline' else None
+        line = _find_main_line(kind, outcomes, home_team) if kind != 'moneyline' else None
         if kind != 'moneyline' and line is None:
             continue
         sides = TOTAL_SIDES if kind == 'total' else {home_team: 'home', away_team: 'away', 'Draw': 'draw'}
@@ -200,24 +187,27 @@ class OddsApi(BaseOddsSource):
             The default `None` prices the moments the statistics carry.
 
     Examples:
-        >>> import os
-        >>> from sportsbet.sources import OddsApi, RawItem
-        >>> os.environ['ODDS_API_KEY'] = 'secret'
+        >>> import pandas as pd
+        >>> from sportsbet.sources import OddsApi
         >>> source = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
-        >>> source.name, source.kind
-        ('odds_api', 'odds')
+        >>> source.name, source.needs_schedule
+        ('odds_api', True)
         >>> # It carries no sport of its own and takes the sport it is paired with.
         >>> source.sport is None
         True
-        >>> # The key is read from the environment when the request is made.
-        >>> item = RawItem(source='odds_api', key='snapshot', url='https://api.the-odds-api.com/v4/sports?all=true')
-        >>> 'secret' in item.url
+        >>> # It holds items only for the matches of a schedule, one per snapshot and one for the live odds.
+        >>> schedule = pd.DataFrame({'date': [pd.Timestamp('2024-08-16 19:00', tz='UTC')], 'league': ['England'],
+        ...                          'division': [1], 'year': [2025], 'event_status': ['preplay'],
+        ...                          'event_time': [pd.Timedelta(0)]})
+        >>> [item.params for item in source.get_items(schedule)][0]
+        {'league': 'England', 'division': 1, 'year': 2025, 'event_status': 'preplay', 'event_time': 0}
+        >>> # The key is added only when the request is made, so it is never in an item.
+        >>> any('apiKey' in item.url for item in source.get_items(schedule))
         False
-        >>> source.request_url(item)
-        'https://api.the-odds-api.com/v4/sports?all=true&apiKey=secret'
     """
 
     name: ClassVar[str] = 'odds_api'
+    needs_schedule: ClassVar[bool] = True
 
     def __init__(
         self: Self,
@@ -255,9 +245,10 @@ class OddsApi(BaseOddsSource):
         markets, regions, _ = self._resolve_settings()
         return {'regions': ','.join(regions), 'markets': ','.join(markets), 'oddsFormat': 'decimal'}
 
-    def _read_historical_records(self: Self, payload: RawPayload, events: list[dict]) -> list[dict]:
-        """Return the odds of the matches an historical snapshot was asked for."""
-        sport, year, snapshot, event_status, minutes = _parse_key(payload.item.key)
+    def _read_historical_records(self: Self, item: Item, events: list[dict]) -> list[dict]:
+        """Return the odds of the matches an historical snapshot was asked for, at the moment it was asked for."""
+        sport, snapshot = _parse_url(item.url)
+        event_status, minutes = item.params['event_status'], item.params['event_time']
         offset = CLOSING_OFFSET if event_status == 'preplay' else pd.Timedelta(minutes=minutes)
         league, division = LEAGUES_MAPPING[sport]
         records = []
@@ -265,13 +256,13 @@ class OddsApi(BaseOddsSource):
             kickoff = pd.Timestamp(event['commence_time'])
             if snapshot is None or abs((kickoff + offset) - snapshot) > SNAPSHOT_TOLERANCE:
                 continue
-            season = (sport, league, division, year)
+            season = (sport, league, division, item.params['year'])
             records.extend(self._build_event_records(event, kickoff, season, event_status, minutes))
         return records
 
-    def _read_live_records(self: Self, payload: RawPayload, events: list[dict]) -> list[dict]:
+    def _read_live_records(self: Self, item: Item, events: list[dict]) -> list[dict]:
         """Return the odds of the matches the live endpoint priced, upcoming and running alike."""
-        sport, year, *_ = _parse_key(payload.item.key)
+        sport, _ = _parse_url(item.url)
         league, division = LEAGUES_MAPPING[sport]
         now = _find_last_update(events)
         records = []
@@ -279,7 +270,7 @@ class OddsApi(BaseOddsSource):
             kickoff = pd.Timestamp(event['commence_time'])
             elapsed = (now - kickoff).total_seconds() / 60 if now is not None else 0
             event_status, minutes = ('inplay', _round_minutes(elapsed)) if elapsed > 0 else ('preplay', 0)
-            season = (sport, league, division, year)
+            season = (sport, league, division, item.params['year'])
             records.extend(self._build_event_records(event, kickoff, season, event_status, minutes))
         return records
 
@@ -315,78 +306,24 @@ class OddsApi(BaseOddsSource):
             )
         return records
 
-    def request_url(self: Self, item: RawItem) -> str:
-        """Return the URL to fetch an item from, with the key read from the environment and added.
+    def _authorize_url(self: Self, url: str) -> str:
+        """Return a URL with the key, read from the environment, added to its query."""
+        separator = '&' if '?' in url else '?'
+        return f'{url}{separator}apiKey={os.environ[self.key_env]}'
+
+    def get_items(self: Self, schedule: pd.DataFrame | None = None) -> list[Item]:
+        """Get one item per snapshot the scheduled matches need, matches kicking off together sharing one.
+
+        Each item's `params` carry the season and the moment it prices, `event_status` and `event_time` in minutes.
+        A league also gets one item for its live odds, whose `params` carry the season alone.
 
         Args:
-            item:
-                The item to fetch.
-
-        Returns:
-            url:
-                Where to fetch it from.
-        """
-        separator = '&' if '?' in item.url else '?'
-        return f'{item.url}{separator}apiKey={os.environ[self.key_env]}'
-
-    def needs_schedule(self: Self) -> bool:
-        """Return `True`.
-
-        Returns:
-            needed:
-                Whether the source addresses its payloads by kick-off instant.
-        """
-        return True
-
-    def list_index_items(self: Self, selection: ParamGrid | None = None) -> list[RawItem]:
-        """Return the catalogue of the vendor.
-
-        Args:
-            selection:
-                What is being looked for. `None` asks for everything.
-
-        Returns:
-            items:
-                The items whose payloads describe the catalogue.
-        """
-        return [RawItem(source=self.name, key=SPORTS_KEY, url=f'{SPORTS_URL}?all=true')]
-
-    def read_catalogue(self: Self, payloads: list[RawPayload]) -> list[dict]:
-        """Return the combinations the vendor covers, the years being its historical coverage.
-
-        Args:
-            payloads:
-                The payloads of the index items.
-
-        Returns:
-            params:
-                The available `league`, `division` and `year` combinations.
-        """
-        if not payloads:
-            return []
-        sports = json.loads(payloads[0].content)
-        years = range(FIRST_YEAR, _read_now().year + 2)
-        return [
-            {'league': league, 'division': division, 'year': year}
-            for sport in sports
-            if (mapped := LEAGUES_MAPPING.get(sport['key'])) is not None
-            for league, division in [mapped]
-            for year in years
-        ]
-
-    def list_required_items(self: Self, params: list[dict], schedule: pd.DataFrame | None = None) -> list[RawItem]:
-        """Return one item per snapshot the selected matches need, matches kicking off together sharing one.
-
-        Args:
-            params:
-                The selected parameter combinations.
-
             schedule:
-                The matches of the selected parameters, with their kick-off instants.
+                The matches to price, with their kick-off instants and the moments the statistics carry.
 
         Returns:
             items:
-                The items to read. Deterministic for the same parameters.
+                The items. None without a schedule, since a season does not say when its matches are played.
         """
         if schedule is None or schedule.empty:
             return []
@@ -394,44 +331,44 @@ class OddsApi(BaseOddsSource):
         if self.moments is None:
             moments = self._list_moments(schedule)
         sports = {(league, division): sport for sport, (league, division) in LEAGUES_MAPPING.items()}
-        now = _read_now()
+        now = _get_now()
 
-        items: list[RawItem] = []
+        items: list[Item] = []
         for (league, division, year), matches in schedule.groupby(['league', 'division', 'year']):
             sport = sports.get((league, division))
             if sport is None:
                 continue
+            season = {'league': league, 'division': division, 'year': year}
             for event_status, minutes in moments:
                 offset = CLOSING_OFFSET if event_status == 'preplay' else pd.Timedelta(minutes=minutes)
                 snapshots = (matches['date'] + offset).drop_duplicates()
                 snapshots = snapshots[(snapshots >= HISTORICAL_START) & (snapshots < now)]
                 for snapshot in sorted(snapshots):
                     query = urlencode({**self._build_query(), 'date': _format_timestamp(snapshot)})
-                    url = f'{HISTORICAL_URL.format(sport=sport)}?{query}'
-                    stamp = _format_key_timestamp(snapshot)
-                    key = KEY_SEPARATOR.join([sport, str(year), stamp, event_status, str(minutes)])
-                    items.append(RawItem(source=self.name, key=key, url=url))
-            live = f'{LIVE_URL.format(sport=sport)}?{urlencode(self._build_query())}'
-            live_key = KEY_SEPARATOR.join([sport, str(year), LIVE_KEY])
-            items.append(RawItem(source=self.name, key=live_key, url=live))
+                    params = {**season, 'event_status': event_status, 'event_time': minutes}
+                    items.append(Item(url=f'{HISTORICAL_URL.format(sport=sport)}?{query}', params=params))
+            items.append(Item(url=f'{LIVE_URL.format(sport=sport)}?{urlencode(self._build_query())}', params=season))
         return items
 
-    def to_snapshots(self: Self, payloads: list[RawPayload]) -> pd.DataFrame:
-        """Transform the vendor's responses into long odds snapshots, keeping the matches each item asked for.
+    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+        """Get the vendor's odds of the items as long snapshots, keeping the matches each item asked for.
+
+        The key is read from the environment and added to each request, and never shows in an error.
 
         Args:
-            payloads:
-                The payloads of the required items.
+            items:
+                Some of the items the source holds.
 
         Returns:
             snapshots:
-                The long snapshots.
+                The long snapshots of the items.
         """
+        contents = download([self._authorize_url(item.url) for item in items])
         records: list[dict] = []
-        for payload in payloads:
-            events, endpoint = _read_events(payload)
-            if endpoint == 'historical':
-                records.extend(self._read_historical_records(payload, events))
+        for item, content in zip(items, contents, strict=True):
+            events = _read_events(content)
+            if 'event_status' in item.params:
+                records.extend(self._read_historical_records(item, events))
             else:
-                records.extend(self._read_live_records(payload, events))
+                records.extend(self._read_live_records(item, events))
         return pd.DataFrame(records)

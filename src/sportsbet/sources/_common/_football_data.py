@@ -4,14 +4,15 @@
 # License: MIT
 
 
+import io
 from typing import ClassVar, Self
 
 import numpy as np
 import pandas as pd
 from bs4 import BeautifulSoup
 
-from ...core import COLUMN_SEPARATOR, IDENTITY_COLS, ParamGrid
-from .._base import ENCODING, ROLLING_GAMES, BaseSource, RawItem, RawPayload, read_csv_content
+from ...core import COLUMN_SEPARATOR, IDENTITY_COLS
+from .._fetcher import ENCODING, Item, download
 
 URL = 'https://www.football-data.co.uk'
 BASE_URLS = [
@@ -45,7 +46,6 @@ BASE_URLS = [
 ]
 MAIN_LEAGUES = [base_url.replace('.php', '')[:-1].capitalize() for base_url in BASE_URLS if base_url[0].islower()]
 HISTORY_LEAGUES = [base_url.replace('.php', '') for base_url in BASE_URLS if not base_url[0].islower()]
-INDEX_PREFIX = 'index'
 LEAGUES_MAPPING = {
     'England': ('E', '0', '1', '2', '3', 'C'),
     'Scotland': ('SC', '0', '1', '2', '3', 'C'),
@@ -458,9 +458,16 @@ HALF_TIME_COLS = {
 CHAMPIONSHIP_DIVISION = 5
 CENTURY_PIVOT = 68
 FEED_TIMEZONE = 'Europe/London'
-KEY_PARTS = 3
 DRAW_MARGIN = 0.25
-FIXTURES_KEY = 'fixtures'
+FIXTURES_URL = f'{URL}/fixtures.csv'
+ROLLING_GAMES = 3
+
+
+def _read_csv(content: bytes) -> pd.DataFrame:
+    """Return the frame of raw CSV content, its columns named by the first row and unparsable rows skipped."""
+    text = content.decode(ENCODING)
+    names = pd.read_csv(io.StringIO(text), nrows=0, encoding=ENCODING).columns.to_list()
+    return pd.read_csv(io.StringIO(text), names=names, skiprows=1, encoding=ENCODING, on_bad_lines='skip')
 
 
 def _normalize_feed_columns(data: pd.DataFrame) -> pd.DataFrame:
@@ -638,7 +645,7 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
     return _rename_modelling_columns(data)
 
 
-def _to_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Explode a wide modelling frame into long `stats` and `odds`, an unplayed match keeping only pre-play."""
     modelling = modelling.reset_index() if modelling.index.name == 'date' else modelling.copy()
     feature_cols = [col for col in modelling.columns if col.endswith('avg')]
@@ -727,32 +734,9 @@ def _derive_division(league: str, code: str) -> int:
     return int(code)
 
 
-def _find_current_seasons(
-    params: list[dict],
-    catalogue: list[tuple[str, int, int, str]],
-) -> list[tuple[dict, str]]:
-    """Return the season in progress, and its URL, for each league and division the selection names."""
-    wanted = {(param['league'], param['division']) for param in params}
-    latest: dict[tuple[str, int], tuple[int, str]] = {}
-    for league, division, year, url in catalogue:
-        if (league, division) in wanted and ((league, division) not in latest or year > latest[league, division][0]):
-            latest[league, division] = (year, url)
-    return [
-        ({'league': league, 'division': division, 'year': year}, url)
-        for (league, division), (year, url) in sorted(latest.items())
-    ]
-
-
 def _extract_season_years(data: pd.DataFrame) -> pd.Series:
     """Return the ending year of each season of a whole-history file."""
     return data['Season'].apply(lambda season: season if not isinstance(season, str) else int(season.split('/')[-1]))
-
-
-def _parse_key_params(key: str) -> tuple[str, int, int | None]:
-    """Return the league, division and year an item key encodes."""
-    parts = key.split('_')
-    year = int(parts[2]) if len(parts) == KEY_PARTS else None
-    return parts[0], int(parts[1]), year
 
 
 def _derive_kickoff(data: pd.DataFrame, date_format: str) -> pd.Series:
@@ -765,38 +749,36 @@ def _derive_kickoff(data: pd.DataFrame, date_format: str) -> pd.Series:
     return date.dt.tz_convert('UTC').dt.tz_localize(None)
 
 
-def _read_season_frames(payloads: list[RawPayload]) -> list[tuple[str, int, int, pd.DataFrame]]:
-    """Read the raw season payloads into typed, per-season frames."""
+def _read_season_frames(items: list[Item], contents: list[bytes]) -> list[tuple[str, int, int, pd.DataFrame]]:
+    """Read the season files into typed, per-season frames, a whole-history file into the seasons the items name."""
     processed = []
-    for payload in payloads:
-        data = read_csv_content(payload.content)
+    read: set[str] = set()
+    for item, content in zip(items, contents, strict=True):
+        if item.url in read:
+            continue
+        read.add(item.url)
+        league, division = item.params['league'], item.params['division']
+        data = _read_csv(content)
         data = data.replace('^#', np.nan, regex=True).copy()
         data['Date'] = _derive_kickoff(data, 'mixed')
-        league, division, year = _parse_key_params(payload.item.key)
-        if year is not None:
-            season = data.assign(league=league, division=division, year=year)
-            processed.append((league, division, year, _convert_data_types(_normalize_feed_columns(season))))
-        else:
-            data = data.assign(league=league, division=division)
-            data['year'] = _extract_season_years(data)
-            for league_year in data['year'].unique():
-                season = data[data['year'] == league_year]
-                processed.append(
-                    (league, division, int(league_year), _convert_data_types(_normalize_feed_columns(season))),
-                )
+        if league not in HISTORY_LEAGUES:
+            season = data.assign(league=league, division=division, year=item.params['year'])
+            processed.append(
+                (league, division, item.params['year'], _convert_data_types(_normalize_feed_columns(season))),
+            )
+            continue
+        years = {other.params['year'] for other in items if other.url == item.url}
+        data = data.assign(league=league, division=division)
+        data['year'] = _extract_season_years(data)
+        for year in sorted(years & set(data['year'].unique())):
+            season = data[data['year'] == year]
+            processed.append((league, division, int(year), _convert_data_types(_normalize_feed_columns(season))))
     return processed
 
 
-def _find_latest_years(catalogue: list[tuple[str, int, int, str]], processed: list) -> pd.DataFrame:
-    """Return the latest published year of each league and division from the whole feed catalogue."""
-    years = [{'league': league, 'division': division, 'year': year} for league, division, year, _ in catalogue]
-    years.extend({'league': league, 'division': division, 'year': year} for league, division, year, _ in processed)
-    return pd.DataFrame(years).groupby(['league', 'division']).max().reset_index()
-
-
-def _read_fixtures_frame(content: bytes, latest_years: pd.DataFrame) -> pd.DataFrame:
-    """Read the raw fixtures payload into a typed frame of upcoming matches."""
-    data = read_csv_content(content)
+def _read_fixtures_frame(content: bytes, seasons: pd.DataFrame) -> pd.DataFrame:
+    """Read the fixtures file into a typed frame of the upcoming matches of the seasons given."""
+    data = _read_csv(content)
     data = data.rename(columns={'ï»¿Div': 'Div'}).copy()
     data['Date'] = _derive_kickoff(data, '%d/%m/%Y')
     data = data.dropna(axis=0, how='any', subset=['Div', 'HomeTeam', 'AwayTeam'])
@@ -805,7 +787,7 @@ def _read_fixtures_frame(content: bytes, latest_years: pd.DataFrame) -> pd.DataF
         league=data['Div'].apply(lambda div: leagues_mapping[div[:-1]]),
         division=data['Div'].apply(lambda div: _derive_division(leagues_mapping[div[:-1]], div[-1])),
     )
-    data = data.merge(latest_years, how='left')
+    data = data.merge(seasons, how='left')
     data = _convert_data_types(_normalize_feed_columns(data))
     today = pd.Timestamp(pd.to_datetime('today').date())
     return data.loc[data.index >= today, [col for col in data.columns if not col.startswith('target')]]
@@ -836,24 +818,28 @@ def _build_modelling_frames(
     return modelling
 
 
-def _build_modelling_snapshots(payloads: list[RawPayload], catalogue: list) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Run the feed transform and return the long `stats` and `odds` snapshots."""
-    fixtures_payloads = [payload for payload in payloads if payload.item.key == FIXTURES_KEY]
-    season_payloads = [payload for payload in payloads if payload.item.key != FIXTURES_KEY]
-    processed = _read_season_frames(season_payloads)
+def _build_modelling_snapshots(items: list[Item]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Download the items and return their long `stats` and `odds` snapshots."""
+    if not items:
+        return pd.DataFrame(), pd.DataFrame()
+    contents = download([item.url for item in items])
+    seasons = [(item, content) for item, content in zip(items, contents, strict=True) if item.url != FIXTURES_URL]
+    processed = _read_season_frames([item for item, _ in seasons], [content for _, content in seasons])
     fixtures = pd.DataFrame()
-    if fixtures_payloads:
-        fixtures = _read_fixtures_frame(fixtures_payloads[0].content, _find_latest_years(catalogue, processed))
+    current = [(item, content) for item, content in zip(items, contents, strict=True) if item.url == FIXTURES_URL]
+    if current:
+        params = pd.DataFrame([item.params for item, _ in current]).drop_duplicates()
+        fixtures = _read_fixtures_frame(current[0][1], params)
     modelling = _build_modelling_frames(processed, fixtures)
 
     train_stats, train_odds, upcoming_stats, upcoming_odds = [], [], [], []
     for n_train, data in modelling:
-        stats, odds = _to_snapshots(data.iloc[:n_train])
+        stats, odds = _build_snapshots(data.iloc[:n_train])
         train_stats.append(stats)
         train_odds.append(odds)
         upcoming = data.iloc[n_train:]
         if len(upcoming):
-            stats, odds = _to_snapshots(upcoming)
+            stats, odds = _build_snapshots(upcoming)
             upcoming_stats.append(stats)
             upcoming_odds.append(odds)
 
@@ -872,19 +858,6 @@ def _parse_year(season: str) -> int:
     """Map a two-digit feed season token to its year, pivoting the century at 68 as the feed does."""
     year = int(season[2:])
     return year + (2000 if year <= CENTURY_PIVOT else 1900)
-
-
-def _collect_selected_leagues(selection: ParamGrid | None) -> set[str] | None:
-    """Return the leagues a selection names, or `None` when it names none."""
-    if not selection:
-        return None
-    grids = selection if isinstance(selection, list) else [selection]
-    leagues: set[str] = set()
-    for grid in grids:
-        if 'league' not in grid:
-            return None
-        leagues.update(str(league) for league in grid['league'])
-    return leagues or None
 
 
 def _build_index_url(league: str) -> str:
@@ -914,125 +887,43 @@ def _parse_index(league: str, content: bytes) -> list[tuple[str, int, int, str]]
     return seasons
 
 
-class FootballDataSource(BaseSource):
-    """A source backed by the football-data.co.uk feed, its statistics and odds read from one file."""
+class FootballDataSource:
+    """The part the football-data.co.uk statistics and odds share, both read from one file.
+
+    It is not a source itself. `FootballDataStats` and `FootballDataOdds` each pair it with their base.
+    """
 
     sport: ClassVar[str | None] = 'soccer'
     name: ClassVar[str] = 'football_data'
 
-    def _build_season_item(self: Self, league: str, division: int, year: int, url: str) -> RawItem:
-        """Return the item of a season file."""
-        if league in HISTORY_LEAGUES:
-            return RawItem(source=self.name, key=f'{league}_{division}', url=url)
-        return RawItem(source=self.name, key=f'{league}_{division}_{year}', url=url)
+    def _get_feed_items(self: Self) -> list[Item]:
+        """Return the season files the index pages and whole-history files list, and the fixtures of each league.
 
-    def list_index_items(self: Self, selection: ParamGrid | None = None) -> list[RawItem]:
-        """Return the index pages and whole-history files of the selected leagues.
-
-        Args:
-            selection:
-                What is being looked for. `None` asks for everything.
-
-        Returns:
-            items:
-                The items whose payloads describe the catalogue.
+        The latest season of each league and division also holds the feed's fixtures file.
         """
-        leagues = _collect_selected_leagues(selection)
+        index_urls = [_build_index_url(league) for league in MAIN_LEAGUES]
+        history_urls = [_build_history_url(league) for league in HISTORY_LEAGUES]
+        contents = download([*index_urls, *history_urls])
+        seasons: list[tuple[str, int, int, str]] = []
+        for league, content in zip(MAIN_LEAGUES, contents[: len(index_urls)], strict=True):
+            seasons.extend(_parse_index(league, content))
+        for league, url, content in zip(HISTORY_LEAGUES, history_urls, contents[len(index_urls) :], strict=True):
+            years = sorted(_extract_season_years(_read_csv(content)).unique())
+            seasons.extend((league, 1, int(year), url) for year in years)
+        seasons.sort()
         items = [
-            RawItem(source=self.name, key=f'{INDEX_PREFIX}_{league}', url=_build_index_url(league))
-            for league in MAIN_LEAGUES
-            if leagues is None or league in leagues
+            Item(url=url, params={'league': league, 'division': division, 'year': year})
+            for league, division, year, url in seasons
         ]
+        latest: dict[tuple[str, int], int] = {}
+        for league, division, year, _ in seasons:
+            latest[league, division] = max(year, latest.get((league, division), year))
         items.extend(
-            RawItem(source=self.name, key=f'{league}_1', url=_build_history_url(league))
-            for league in HISTORY_LEAGUES
-            if leagues is None or league in leagues
+            Item(url=FIXTURES_URL, params={'league': league, 'division': division, 'year': year})
+            for (league, division), year in sorted(latest.items())
         )
         return items
 
-    def read_catalogue(self: Self, payloads: list[RawPayload]) -> list[dict]:
-        """Return the combinations the feed publishes, reading whole-history seasons from the file itself.
-
-        Args:
-            payloads:
-                The payloads of the index items.
-
-        Returns:
-            params:
-                The available `league`, `division` and `year` combinations.
-        """
-        catalogue: list[tuple[str, int, int, str]] = []
-        for payload in payloads:
-            key = payload.item.key
-            if key.startswith(f'{INDEX_PREFIX}_'):
-                catalogue.extend(_parse_index(key.removeprefix(f'{INDEX_PREFIX}_'), payload.content))
-            else:
-                league, _ = key.rsplit('_', 1)
-                data = read_csv_content(payload.content)
-                catalogue.extend(
-                    (league, 1, int(year), _build_history_url(league))
-                    for year in sorted(_extract_season_years(data).unique())
-                )
-        self._catalogue = catalogue
-        params = [{'league': league, 'division': division, 'year': year} for league, division, year, _ in catalogue]
-        return sorted(params, key=lambda param: (param['league'], param['division'], param['year']))
-
-    def list_required_items(self: Self, params: list[dict], schedule: pd.DataFrame | None = None) -> list[RawItem]:
-        """Return the season file of each selected combination, a whole-history league read once.
-
-        Args:
-            params:
-                The selected parameter combinations.
-
-            schedule:
-                The matches of the selected parameters, with their kick-off instants.
-
-        Returns:
-            items:
-                The items to read. Deterministic for the same parameters.
-        """
-        seasons = {(league, division, year): url for league, division, year, url in getattr(self, '_catalogue', [])}
-        items: list[RawItem] = []
-        for param in params:
-            url = seasons.get((param['league'], param['division'], param['year']))
-            if url is None:
-                continue
-            item = self._build_season_item(param['league'], param['division'], param['year'], url)
-            if item not in items:
-                items.append(item)
-        return items
-
-    def list_fixtures_items(self: Self, params: list[dict], schedule: pd.DataFrame | None = None) -> list[RawItem]:
-        """Return the season-in-progress files each selected league needs, plus the feed's fixtures file.
-
-        Args:
-            params:
-                The selected parameter combinations.
-
-            schedule:
-                The upcoming matches, for an odds source that prices by instant.
-
-        Returns:
-            items:
-                The items whose payloads yield the upcoming matches.
-        """
-        items = [
-            self._build_season_item(param['league'], param['division'], param['year'], url)
-            for param, url in _find_current_seasons(params, getattr(self, '_catalogue', []))
-        ]
-        items.append(RawItem(source=self.name, key=FIXTURES_KEY, url=f'{URL}/fixtures.csv'))
-        return items
-
-    def to_snapshots(self: Self, payloads: list[RawPayload]) -> pd.DataFrame:
-        """Transform the raw feed payloads into the long snapshots of this source.
-
-        Args:
-            payloads:
-                The payloads of the required items.
-
-        Returns:
-            snapshots:
-                The long snapshots.
-        """
-        stats, odds = _build_modelling_snapshots(payloads, getattr(self, '_catalogue', []))
-        return stats if self.kind == 'stats' else odds
+    def _get_tables(self: Self, items: list[Item]) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return the statistics and odds snapshots of the items."""
+        return _build_modelling_snapshots(items)

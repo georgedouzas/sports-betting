@@ -10,9 +10,9 @@ from typing import Any, ClassVar, Self
 import numpy as np
 import pandas as pd
 
-from ...core import ParamGrid
-from .._base import BaseStatsSource, RawItem, RawPayload
-from .._common._basketball import DIVISION, SEASONS_KEY, _build_snapshots
+from .._base import BaseStatsSource
+from .._common._basketball import DIVISION, _build_snapshots
+from .._fetcher import Item, download
 
 SEASONS_URL = 'https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/seasons?limit=100'
 GAMES_URL = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={month}&limit=1000'
@@ -42,6 +42,12 @@ def _read_periods(side: dict[str, Any], prefix: str) -> dict[str, float]:
     periods = {f'{prefix}_score_{quarter}q': scores.get(quarter, np.nan) for quarter in range(1, QUARTERS + 1)}
     periods[f'{prefix}_score_ot'] = sum(points for period, points in scores.items() if period > QUARTERS)
     return periods
+
+
+def _read_seasons(content: bytes) -> list[int]:
+    """Return the seasons ESPN lists, each named by the year it ends in."""
+    seasons = json.loads(content).get('items', [])
+    return sorted({int(season['$ref'].rsplit('/', 1)[-1].split('?')[0]) for season in seasons if '$ref' in season})
 
 
 def _read_games(content: bytes, year: int) -> pd.DataFrame:
@@ -85,99 +91,50 @@ class NBAStats(BaseStatsSource):
     Examples:
         >>> from sportsbet.sources import NBAStats
         >>> source = NBAStats()
-        >>> source.name, source.kind, source.sport
-        ('nba', 'stats', 'basketball')
-        >>> # Asking what it publishes costs one request, for the list of seasons.
-        >>> [item.key for item in source.list_index_items()]
-        ['seasons']
-        >>> # A season is named by the year it ends in, so 2026 is the 2025-26 season, read a month at a time.
-        >>> len(source.list_required_items([{'league': 'NBA', 'division': 1, 'year': 2026}]))
-        11
+        >>> source.name, source.sport
+        ('nba', 'basketball')
+        >>> # Getting its items costs one request, for the list of seasons. A season is named by the year it ends in, so
+        >>> # 2026 is the 2025-26 season, and is held a month at a time. No items have no data.
+        >>> source.get_data([]).empty
+        True
     """
 
     sport: ClassVar[str | None] = 'basketball'
     name: ClassVar[str] = 'nba'
 
-    def list_index_items(self: Self, selection: ParamGrid | None = None) -> list[RawItem]:
-        """Return the seasons the competition publishes.
-
-        Args:
-            selection:
-                What is being looked for. `None` asks for everything.
+    def get_items(self: Self) -> list[Item]:
+        """Get one item per month of every season ESPN lists.
 
         Returns:
             items:
-                The items whose payloads describe the catalogue.
+                The items, a month of games each, with the season they belong to.
         """
-        return [RawItem(source=self.name, key=SEASONS_KEY, url=SEASONS_URL)]
+        [content] = download([SEASONS_URL])
+        return [
+            Item(
+                url=GAMES_URL.format(month=f'{year + offset}{month:02d}'),
+                params={'league': LEAGUE, 'division': DIVISION, 'year': year},
+            )
+            for year in _read_seasons(content)
+            for offset, month in MONTHS
+        ]
 
-    def read_catalogue(self: Self, payloads: list[RawPayload]) -> list[dict]:
-        """Return the seasons the competition publishes, each named by the year it ends in.
+    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+        """Get the long statistics snapshots of the months.
 
         Args:
-            payloads:
-                The payloads of the index items.
-
-        Returns:
-            params:
-                The available `league`, `division` and `year` combinations.
-        """
-        if not payloads:
-            return []
-        seasons = json.loads(payloads[0].content).get('items', [])
-        years = {int(season['$ref'].rsplit('/', 1)[-1].split('?')[0]) for season in seasons if '$ref' in season}
-        return sorted(
-            ({'league': LEAGUE, 'division': DIVISION, 'year': year} for year in years),
-            key=lambda params: params['year'],
-        )
-
-    def list_required_items(self: Self, params: list[dict], schedule: pd.DataFrame | None = None) -> list[RawItem]:
-        """Return one item per month of each selected season.
-
-        Args:
-            params:
-                The selected parameter combinations.
-
-            schedule:
-                The matches of the selected parameters, with their kick-off instants.
-
-        Returns:
             items:
-                The items to read. Deterministic for the same parameters.
-        """
-        items = []
-        for param in params:
-            if param['league'] != LEAGUE:
-                continue
-            year = param['year']
-            for offset, month in MONTHS:
-                stamp = f'{year + offset}{month:02d}'
-                items.append(
-                    RawItem(
-                        source=self.name,
-                        key=f'{LEAGUE}_{param["division"]}_{year}_{stamp}',
-                        url=GAMES_URL.format(month=stamp),
-                    ),
-                )
-        return items
-
-    def to_snapshots(self: Self, payloads: list[RawPayload]) -> pd.DataFrame:
-        """Transform the months into the long statistics snapshots.
-
-        Args:
-            payloads:
-                The payloads of the required items.
+                Some of the items the source holds.
 
         Returns:
             snapshots:
-                The long snapshots.
+                The long snapshots of the items.
         """
         seasons: dict[int, list[pd.DataFrame]] = {}
-        for payload in payloads:
-            year = int(payload.item.key.split('_')[2])
-            games = _read_games(payload.content, year)
+        for item, content in zip(items, download([item.url for item in items]), strict=True):
+            games = _read_games(content, item.params['year'])
             if not games.empty:
-                seasons.setdefault(year, []).append(games)
+                seasons.setdefault(item.params['year'], []).append(games)
         frames = []
         for year in sorted(seasons):
             games = pd.concat(seasons[year], ignore_index=True).sort_values('date').reset_index(drop=True)

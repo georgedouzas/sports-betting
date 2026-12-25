@@ -9,43 +9,42 @@ updated through a season, and turns them into pre-play and post-play snapshots w
 
 ### Requirement: NBA source identity
 
-`NBAStats` SHALL have the name `nba`, the kind `stats` and the sport `basketball`. It publishes the league `NBA` with
-the single division 1 and its requests carry no credential.
+`NBAStats` SHALL be a statistics source with the name `nba` and the sport `basketball`. It publishes the league `NBA`
+with the single division 1 and its requests carry no credential.
 
 #### Scenario: Identity
 
-- **WHEN** a user reads `name`, `kind` and `sport` of `NBAStats()`
-- **THEN** they are `nba`, `stats` and `basketball`
+- **WHEN** a user reads `name` and `sport` of `NBAStats()`
+- **THEN** they are `nba` and `basketball`
+- **AND** it is a `BaseStatsSource`
 
 ### Requirement: NBA catalogue
 
-`list_index_items` SHALL declare one item keyed `seasons` at
-`https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/seasons?limit=100`. `read_catalogue` SHALL return
-one combination per season reference the feed lists, taking the year from the last path segment of the reference
-without conversion, since the feed already names a season by the year it ends in. The result is sorted by year.
+`get_items` SHALL read the seasons at
+`https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/seasons?limit=100`, one per season reference the
+feed lists, taking the year from the last path segment of the reference without conversion, since the feed already
+names a season by the year it ends in. The items are sorted by year.
 
 #### Scenario: Seasons from the feed
 
 - **WHEN** the feed lists the season references ending in `/2026`, `/2025` and `/2024`
-- **THEN** the catalogue holds the `NBA` division 1 seasons 2024, 2025 and 2026 in that order
+- **THEN** the items belong to the `NBA` division 1 seasons 2024, 2025 and 2026 in that order
 
 ### Requirement: One request per month
 
-`list_required_items(params)` SHALL declare, for each selected combination whose league is `NBA`, eleven items, one
-per calendar month from September of the year before `year` to July of `year`. Each item MUST be keyed
-`NBA_<division>_<year>_<YYYYMM>` and request the ESPN scoreboard at
-`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard` with `dates=<first day>-<last day>` of the
-month and `limit=1000`. Combinations of other leagues MUST be ignored.
+`get_items` SHALL give, for each season, eleven items, one per calendar month from September of the year before
+`year` to July of `year`, each with `params` naming the season. Each item MUST request the ESPN scoreboard at
+`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard` with `dates=<YYYYMM>` of the month and
+`limit=1000`.
 
 #### Scenario: Season 2026 windows
 
-- **WHEN** a user calls `list_required_items([{'league': 'NBA', 'division': 1, 'year': 2026}])`
-- **THEN** it returns eleven items, each window starts on the first and ends in the same month, the first window
-  starts in `202509` and the last in `202607`
+- **WHEN** a user gets the items of the 2026 season
+- **THEN** there are eleven, the first requests `202509` and the last `202607`
 
 ### Requirement: Competition games only
 
-`to_snapshots` SHALL keep regular season and play-off games. It MUST drop pre-season games, which the feed files under
+`get_data` SHALL keep regular season and play-off games. It MUST drop pre-season games, which the feed files under
 season type 1, and exhibition games whose competition the feed labels `ALLSTAR`.
 
 #### Scenario: All-star game dropped
@@ -66,7 +65,7 @@ season type 1, and exhibition games whose competition the feed labels `ALLSTAR`.
 
 ### Requirement: NBA games
 
-`to_snapshots` SHALL read each kept event with the `home` and `away` competitors' display names as teams, the event
+`get_data` SHALL read each kept event with the `home` and `away` competitors' display names as teams, the event
 `date` as the tip-off in UTC without a time zone, and the score only when the competition status is completed. An event
 without a home or away competitor or without a date MUST be skipped. Months of the same season MUST be combined and
 sorted by date before the form is computed.
@@ -78,7 +77,7 @@ sorted by date before the form is computed.
 
 ### Requirement: NBA snapshots
 
-`to_snapshots` SHALL return a `preplay` row at time zero for every kept game and a `postplay` row at time zero for
+`get_data` SHALL return a `preplay` row at time zero for every kept game and a `postplay` row at time zero for
 every completed game. The post-play row SHALL carry the final score as `home_score` and `away_score`, the four quarters
 of the ESPN line scores as `home_score_1q` to `home_score_4q` and `away_score_1q` to `away_score_4q`, and every later
 period summed as `home_score_ot` and `away_score_ot`, zero when none was played. It MUST NOT carry any market column.
@@ -117,9 +116,9 @@ and over the last three earlier games (`_latest_avg`) of `points_for`, `points_a
 
 ### Requirement: Empty NBA payloads
 
-`to_snapshots` SHALL return an empty data frame when no payload holds a kept game.
+`get_data` SHALL return an empty data frame when no item holds a kept game.
 
 #### Scenario: No payloads
 
-- **WHEN** a caller calls `NBAStats().to_snapshots([])`
+- **WHEN** a caller calls `NBAStats().get_data([])`
 - **THEN** it returns an empty data frame

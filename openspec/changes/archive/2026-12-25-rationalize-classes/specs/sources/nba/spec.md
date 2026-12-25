@@ -1,0 +1,107 @@
+# Delta for sources/nba
+
+## MODIFIED Requirements
+
+### Requirement: NBA source identity
+
+`NBAStats` SHALL be a statistics source with the name `nba` and the sport `basketball`. It publishes the league `NBA`
+with the single division 1 and its requests carry no credential.
+
+#### Scenario: Identity
+
+- **WHEN** a user reads `name` and `sport` of `NBAStats()`
+- **THEN** they are `nba` and `basketball`
+- **AND** it is a `BaseStatsSource`
+
+### Requirement: NBA catalogue
+
+`get_items` SHALL read the seasons at
+`https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/seasons?limit=100`, one per season reference the
+feed lists, taking the year from the last path segment of the reference without conversion, since the feed already
+names a season by the year it ends in. The items are sorted by year.
+
+#### Scenario: Seasons from the feed
+
+- **WHEN** the feed lists the season references ending in `/2026`, `/2025` and `/2024`
+- **THEN** the items belong to the `NBA` division 1 seasons 2024, 2025 and 2026 in that order
+
+### Requirement: One request per month
+
+`get_items` SHALL give, for each season, eleven items, one per calendar month from September of the year before
+`year` to July of `year`, each with `params` naming the season. Each item MUST request the ESPN scoreboard at
+`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard` with `dates=<YYYYMM>` of the month and
+`limit=1000`.
+
+#### Scenario: Season 2026 windows
+
+- **WHEN** a user gets the items of the 2026 season
+- **THEN** there are eleven, the first requests `202509` and the last `202607`
+
+### Requirement: Competition games only
+
+`get_data` SHALL keep regular season and play-off games. It MUST drop pre-season games, which the feed files under
+season type 1, and exhibition games whose competition the feed labels `ALLSTAR`.
+
+#### Scenario: All-star game dropped
+
+- **WHEN** a month holds all-star games between `Team Stripes`, `Team Stars` and `World`, filed under the regular
+  season
+- **THEN** none of those teams appears in the snapshots
+
+#### Scenario: Pre-season dropped
+
+- **WHEN** a month holds a pre-season game between Philadelphia 76ers and Brooklyn Nets
+- **THEN** neither team appears in the snapshots
+
+#### Scenario: Play-off kept
+
+- **WHEN** a month holds a play-off game of Los Angeles Lakers against New York Knicks
+- **THEN** the game has a `preplay` and a `postplay` row
+
+### Requirement: NBA games
+
+`get_data` SHALL read each kept event with the `home` and `away` competitors' display names as teams, the event
+`date` as the tip-off in UTC without a time zone, and the score only when the competition status is completed. An event
+without a home or away competitor or without a date MUST be skipped. Months of the same season MUST be combined and
+sorted by date before the form is computed.
+
+#### Scenario: Tip-off in UTC
+
+- **WHEN** the feed dates a Boston Celtics home game `2025-10-21T23:30Z`
+- **THEN** its `date` is `2025-10-21 23:30`
+
+### Requirement: NBA snapshots
+
+`get_data` SHALL return a `preplay` row at time zero for every kept game and a `postplay` row at time zero for
+every completed game. The post-play row SHALL carry the final score as `home_score` and `away_score`, the four quarters
+of the ESPN line scores as `home_score_1q` to `home_score_4q` and `away_score_1q` to `away_score_4q`, and every later
+period summed as `home_score_ot` and `away_score_ot`, zero when none was played. It MUST NOT carry any market column.
+
+#### Scenario: Completed game
+
+- **WHEN** Boston Celtics beat New York Knicks 120 to 96 at home
+- **THEN** the post-play row has `home_score` 120, `away_score` 96 and `home_score_ot` 0
+
+#### Scenario: Game never played
+
+- **WHEN** a season holds a game that was not completed
+- **THEN** that game has only a `preplay` row
+
+#### Scenario: Overtime summed
+
+- **WHEN** a game went to two overtimes, the home team scoring 8 and 10 in them
+- **THEN** its post-play `home_score_ot` is 18
+
+#### Scenario: Two-way markets only
+
+- **WHEN** the source transforms a month of games
+- **THEN** no column is named as a market of the market model
+
+### Requirement: Empty NBA payloads
+
+`get_data` SHALL return an empty data frame when no item holds a kept game.
+
+#### Scenario: No payloads
+
+- **WHEN** a caller calls `NBAStats().get_data([])`
+- **THEN** it returns an empty data frame

@@ -20,7 +20,7 @@ from sportsbet.sources import EuroLeagueStats, NBAStats
 # The NBA is the same sport as the EuroLeague, so it uses the same dataloader with different statistics.
 
 stats = NBAStats()
-stats.name, stats.kind, stats.sport
+stats.name, stats.sport
 
 # %%
 {'same sport as the EuroLeague': NBAStats().sport == EuroLeagueStats().sport}
@@ -29,7 +29,7 @@ stats.name, stats.kind, stats.sport
 # A season is named by the year it ends in, so 2026 is the 2025-26 season. It carries the regular season, the play-in
 # and the play-offs. It never carries the pre-season or the all-star weekend, whose teams are not clubs.
 
-params = stats.list_available_params()
+params = [item.params for item in stats.get_items()]
 sorted({param['year'] for param in params})[-5:]
 
 # %%

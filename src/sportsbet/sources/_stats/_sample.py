@@ -4,10 +4,11 @@
 # License: MIT
 
 
-from typing import ClassVar
+from typing import Self
 
 from .._base import BaseStatsSource
 from .._common._sample import SampleSource
+from .._fetcher import Item
 
 
 class SampleSoccerStats(SampleSource, BaseStatsSource):
@@ -17,18 +18,25 @@ class SampleSoccerStats(SampleSource, BaseStatsSource):
     is finished.
 
     Examples:
-        >>> from sportsbet.sources import SampleSoccerStats, fetch_payloads
+        >>> from sportsbet.sources import SampleSoccerStats
         >>> source = SampleSoccerStats()
-        >>> source.name, source.kind, source.sport
-        ('sample_soccer', 'stats', 'soccer')
-        >>> # The bundled data is known up front, so nothing is read to learn it.
-        >>> source.list_available_params()
-        [{'division': 1, 'league': 'England', 'year': 2024}, {'division': 1, 'league': 'Spain', 'year': 2024}]
-        >>> # Reading the bundled file and shaping it gives the long snapshots of one season.
-        >>> items = source.list_required_items(source.list_available_params()[:1])
-        >>> snapshots = source.to_snapshots(fetch_payloads(items, source.request_url))
+        >>> source.name, source.sport
+        ('sample_soccer', 'soccer')
+        >>> # It holds one bundled file per season, known up front.
+        >>> items = source.get_items()
+        >>> [item.params for item in items]
+        [{'league': 'England', 'division': 1, 'year': 2024}, {'league': 'Spain', 'division': 1, 'year': 2024}]
+        >>> # The data of one season is its long snapshots.
+        >>> snapshots = source.get_data(items[:1])
         >>> sorted(snapshots['event_status'].unique())
         ['inplay', 'postplay', 'preplay']
     """
 
-    kind: ClassVar[str] = 'stats'
+    def get_items(self: Self) -> list[Item]:
+        """Get the bundled statistics file of every sample season.
+
+        Returns:
+            items:
+                The items, one per season.
+        """
+        return self._get_bundled_items('stats')

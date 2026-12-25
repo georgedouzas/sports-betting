@@ -8,15 +8,8 @@ from typing import Annotated
 import pandas as pd
 import pytest
 
-from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import (
-    BaseOddsSchema,
-    BaseStatsSchema,
-    SampleSoccerOdds,
-    SampleSoccerStats,
-    optional_col,
-    required_col,
-)
+from sportsbet.dataloaders import BaseOddsSchema, BaseStatsSchema, DataLoader, optional_col, required_col
+from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 
 
 @pytest.fixture(autouse=True, scope='session')

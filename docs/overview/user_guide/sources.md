@@ -5,9 +5,10 @@
 Sources define where the data comes from. There are two types, statistics sources and odds sources. A statistics source
 is always about one sport. An odds source can cover multiple sports.
 
-Every source knows its `name`, `kind` and `sport` as class attributes. `list_available_params` lists the leagues,
-divisions and seasons it publishes. It is a method on the source object, not the class, because a source can need
-configuration, such as a key, before it knows what it publishes.
+A source is the items it holds and a way to get their data. Each [`Item`][sportsbet.sources.Item] is a piece of data,
+where it lives and which season it is of. `get_items` lists them, and `get_data` turns some of them into snapshots.
+Every source knows its `name` and `sport` as class attributes, and its kind is its base class, `BaseStatsSource` or
+`BaseOddsSource`.
 
 The code blocks below run when the documentation is built, so their output is the real thing.
 
@@ -22,8 +23,8 @@ Soccer statistics from [football-data.co.uk](https://www.football-data.co.uk), f
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import FootballDataStats
 
-print((FootballDataStats.name, FootballDataStats.kind, FootballDataStats.sport))
-params = FootballDataStats().list_available_params()
+print((FootballDataStats.name, FootballDataStats.sport))
+params = [item.params for item in FootballDataStats().get_items()]
 print([p for p in params if p['league'] == 'England' and p['division'] == 1 and p['year'] >= 2024])
 ```
 
@@ -34,8 +35,8 @@ Basketball statistics from the EuroLeague's own API, free.
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import EuroLeagueStats
 
-print((EuroLeagueStats.name, EuroLeagueStats.kind, EuroLeagueStats.sport))
-print([p for p in EuroLeagueStats().list_available_params() if p['year'] >= 2025])
+print((EuroLeagueStats.name, EuroLeagueStats.sport))
+print([item.params for item in EuroLeagueStats().get_items() if item.params['year'] >= 2025])
 ```
 
 ### NBAStats
@@ -45,8 +46,8 @@ Basketball statistics for the NBA, free, updated live through a season.
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import NBAStats
 
-print((NBAStats.name, NBAStats.kind, NBAStats.sport))
-print([p for p in NBAStats().list_available_params() if p['year'] >= 2025])
+print((NBAStats.name, NBAStats.sport))
+print(sorted({item.params['year'] for item in NBAStats().get_items() if item.params['year'] >= 2025}))
 ```
 
 ## Odds sources
@@ -61,9 +62,9 @@ prices fill a gap only where those are missing.
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import FootballDataOdds
 
-print((FootballDataOdds.name, FootballDataOdds.kind, FootballDataOdds.sport))
-params = FootballDataOdds().list_available_params()
-print([p for p in params if p['league'] == 'England' and p['division'] == 1 and p['year'] >= 2024])
+print((FootballDataOdds.name, FootballDataOdds.sport))
+# It holds the same files as the statistics, read for their odds.
+print(FootballDataOdds.needs_schedule)
 ```
 
 ### OddsApi
@@ -71,13 +72,14 @@ print([p for p in params if p['league'] == 'England' and p['division'] == 1 and 
 Time-stamped odds for any sport, live and historical, from [The Odds API](https://the-odds-api.com) with your key. It
 has no sport of its own until you pair it with a statistics source, so its `sport` is `None`. It takes its settings at
 construction and carries them as attributes: the markets and regions to price, the moments to fetch, and the environment
-variable that holds the key. `list_available_params` then reports only what your key and settings cover.
+variable that holds the key. It holds items only for the matches of a schedule, one per snapshot it would buy, so the
+dataloader hands it the matches of the statistics.
 
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import OddsApi
 
 odds = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
-print((odds.name, odds.kind, odds.sport))
+print((odds.name, odds.sport))
 print((odds.key_env, odds.markets, odds.regions, odds.moments))
 ```
 
@@ -92,79 +94,72 @@ with no network, and have the same interface as the other sources.
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import SampleSoccerStats
 
-print(SampleSoccerStats().list_available_params())
+print([item.params for item in SampleSoccerStats().get_items()])
 ```
 
 A source turns its feed into snapshots, one row per match and moment, in the long format the library models. Here are
 the first odds snapshots of the sample season.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import SampleSoccerOdds, fetch_payloads
+from sportsbet.sources import SampleSoccerOdds
 
 source = SampleSoccerOdds()
-payloads = fetch_payloads(source.list_required_items(source.list_available_params()), source.request_url)
-snapshots = source.to_snapshots(payloads)
+snapshots = source.get_data(source.get_items())
 print(snapshots[['home_team', 'away_team', 'provider', 'moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']].head(3))
 ```
 
 ## Writing your own source
 
-A source declares what to read, and the library reads the items it declares and hands the payloads back. A source is
-therefore a plain description of a feed, which makes it easy to write and to test. Sources do not talk to each other.
-The library collects the items each source declares, reads them, and hands the payloads back. When a statistics and an
+A source is the items it holds and a way to get their data. Sources do not talk to each other. When a statistics and an
 odds source share a name, like the free football-data pair, the odds already carry the statistics' identity.
 
-### The methods to implement
+### The two methods
 
-A source subclasses [`BaseStatsSource`][sportsbet.sources.BaseStatsSource] or
-[`BaseOddsSource`][sportsbet.sources.BaseOddsSource] and implements four methods.
+Subclass [`BaseStatsSource`][sportsbet.sources.BaseStatsSource] or
+[`BaseOddsSource`][sportsbet.sources.BaseOddsSource] and implement two methods.
 
-- `list_index_items(selection=None)` returns the items to read to discover what the source publishes.
-- `read_catalogue(payloads)` turns those index payloads into the available `league`, `division` and `year` combinations.
-- `list_required_items(params, schedule=None)` returns the items to read for a selected set of parameters.
-- `to_snapshots(payloads)` turns those payloads into the long snapshots table.
+- `get_items()` returns every [`Item`][sportsbet.sources.Item] the source holds. An odds source's takes a
+  `schedule=None` too, the matches to price, for a vendor that sells odds by kick-off.
+- `get_data(items)` gets the data of some of those items, as long snapshots.
 
-The rest have defaults you rarely change. `list_fixtures_items` reads the same items as training, `needs_schedule` says
-the source carries its own schedule, and `request_url` fetches an item from its URL. Override them for a source whose
-upcoming matches live elsewhere, whose odds are addressed by timestamp, or whose requests carry a credential.
-
-### The items a source declares
-
-A [`RawItem`][sportsbet.sources.RawItem] is one thing to read: a URL, or a `file://` path for a feed that ships with the
-library. Two items with the same `source` and `key` are equal, so the library can tell when two declarations point at
-the same thing.
+An item is a `url`, or a `file://` path, and its `params`, the `league`, `division` and `year` it belongs to. The
+dataloader picks the items of the seasons you select and passes them to `get_data`. A source reads its items with
+[`download`][sportsbet.sources.download], which reads them all at once and keeps a key in a query out of any error.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import RawItem
+from sportsbet.sources import Item
 
-item = RawItem(source='my_stats', key='England_1_2025', url='https://example.com/2025.csv')
-print(item.key)
+item = Item(url='https://example.com/2025.csv', params={'league': 'Ruritania', 'division': 1, 'year': 2025})
+print(item.params)
 ```
 
-A [`RawPayload`][sportsbet.sources.RawPayload] is what came back, kept verbatim. The library hands it to your
-`read_catalogue` and `to_snapshots`.
-
-```python exec="1" source="block" result="text"
-from sportsbet.sources import RawItem, RawPayload
-
-item = RawItem(source='my_stats', key='England_1_2025', url='https://example.com/2025.csv')
-payload = RawPayload(item=item, content=b'date,home_team,away_team\n2025-08-16,Arsenal,Chelsea\n')
-print((payload.item.key, payload.content))
-```
+An odds source's class attributes `odds_format` and `needs_schedule` say how it quotes prices and whether it is priced
+by kick-off time.
 
 ### A statistics and an odds feed
 
-Here are two feeds for a league the library does not ship, one for statistics and one for odds. Each declares its items
-and turns the payloads into snapshots.
+Here are two feeds for a league the library does not ship, one for statistics and one for odds. Each lists its items and
+gets their data. The files live on disk here; a real feed would give URLs.
 
 ```python exec="1" source="block" result="text"
 import io
-import json
+import tempfile
+from pathlib import Path
 
 import pandas as pd
-from sportsbet.sources import BaseOddsSource, BaseStatsSource, RawItem
+from sportsbet.sources import BaseOddsSource, BaseStatsSource, Item, download
 
 IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
+SEASON = {'league': 'Ruritania', 'division': 1, 'year': 2025}
+feed = Path(tempfile.mkdtemp())
+(feed / 'stats.csv').write_bytes(
+    b'date,league,division,year,home_team,away_team,home_form,away_form,home_goals,away_goals\n'
+    b'2025-08-16,Ruritania,1,2025,A,B,0.5,0.4,2,1\n'
+)
+(feed / 'odds.csv').write_bytes(
+    b'date,league,division,year,home_team,away_team,provider,moneyline_home_regulation\n'
+    b'2025-08-16,Ruritania,1,2025,A,B,acme,1.8\n'
+)
 
 
 class MyStats(BaseStatsSource):
@@ -172,27 +167,13 @@ class MyStats(BaseStatsSource):
 
     name = 'my_stats'
 
-    def list_index_items(self, selection=None):
-        return [RawItem(source=self.name, key='seasons', url='https://example.com/seasons.json')]
+    def get_items(self):
+        return [Item(url=(feed / 'stats.csv').as_uri(), params=SEASON)]
 
-    def read_catalogue(self, payloads):
-        seasons = json.loads(payloads[0].content)
-        return [{'league': 'Ruritania', 'division': 1, 'year': year} for year in seasons]
-
-    def list_required_items(self, params, schedule=None):
-        return [
-            RawItem(
-                source=self.name,
-                key=f'Ruritania_1_{param["year"]}',
-                url=f'https://example.com/{param["year"]}.csv',
-            )
-            for param in params
-        ]
-
-    def to_snapshots(self, payloads):
+    def get_data(self, items):
         frames = []
-        for payload in payloads:
-            games = pd.read_csv(io.BytesIO(payload.content))
+        for content in download([item.url for item in items]):
+            games = pd.read_csv(io.BytesIO(content))
             games['date'] = pd.to_datetime(games['date'], utc=True)     # the kick-off, in UTC
 
             preplay = games[IDENTITY].assign(
@@ -216,30 +197,21 @@ class MyOdds(BaseOddsSource):
 
     name = 'my_odds'
 
-    def list_index_items(self, selection=None):
-        return [RawItem(source=self.name, key='seasons', url='https://example.com/seasons.json')]
+    def get_items(self, schedule=None):
+        return [Item(url=(feed / 'odds.csv').as_uri(), params=SEASON)]
 
-    def read_catalogue(self, payloads):
-        return [{'league': 'Ruritania', 'division': 1, 'year': y} for y in json.loads(payloads[0].content)]
-
-    def list_required_items(self, params, schedule=None):
-        return [
-            RawItem(source=self.name, key=f'odds_{param["year"]}', url=f'https://example.com/odds/{param["year"]}.csv')
-            for param in params
-        ]
-
-    def to_snapshots(self, payloads):
-        odds = pd.concat([pd.read_csv(io.BytesIO(payload.content)) for payload in payloads], ignore_index=True)
+    def get_data(self, items):
+        contents = download([item.url for item in items])
+        odds = pd.concat([pd.read_csv(io.BytesIO(content)) for content in contents], ignore_index=True)
         odds['date'] = pd.to_datetime(odds['date'], utc=True)
         return odds.assign(event_status='preplay', event_time=0)
 
 
-selection = [{'league': ['Ruritania']}]
 for source in (MyStats(), MyOdds()):
-    print(source.list_index_items(selection))
+    print(source.get_data(source.get_items())[['event_status', 'home_team', 'away_team']].to_dict('records'))
 ```
 
-That is the whole source. You declare no grammar: the library derives it from the snapshots `to_snapshots` returns. The
+That is the whole source. You declare no grammar: the library derives it from the snapshots `get_data` returns. The
 markets come from the odds columns, the providers from the odds `provider` column, the features from the statistics
 columns, and the moments from `event_status` and `event_time`. The statistics carry the score and no market: the
 dataloader settles each market the odds price from the score of the market's period. Leave `moneyline_draw_regulation`
@@ -252,30 +224,28 @@ dataloader converts them. A line market, a total or a spread, carries its line i
 
 Follow four rules.
 
-1. Keep the four methods pure. `list_index_items`, `read_catalogue`, `list_required_items` and `to_snapshots` declare
-   and transform. The library does the reading, so a source stays testable offline.
+1. Give every item the `league`, `division` and `year` it belongs to, so a selection can pick it.
 2. `date` is the kick-off instant, in UTC. Resolve your feed's time zone at your boundary, so `date + event_time` is the
    wall-clock instant of a snapshot. That instant is the address an odds vendor is asked for. The feeds the library
    ships show how this varies: football-data publishes every league in UK time, which the library converts to UTC, while
    the EuroLeague API already reports UTC. Check your feed's time zone before you trust it.
-3. The upcoming matches come from `list_fixtures_items`. The default reads the same items as training. That suits a feed
-   whose season file already lists the matches still to be played. Override it when they live elsewhere.
-4. Credentials go in `request_url`. The `RawItem` is what the transform sees and what you might save, so a key stays out
-   of it.
+3. The upcoming matches are rows dated in the future, held by the items of the season in progress. A feed that lists
+   them in a file of their own gives that file an item of the season in progress too.
+4. A credential never goes in an item's URL. Add it inside `get_data`, just before you `download`, so it is never saved.
 
 ### Describing your own columns
 
 The library validates snapshots against [pandera] schemas that it builds from the data. You rarely need to write one.
 Write one when you want to require a column or to say at which moments it carries values. Subclass
-[`BaseStatsSchema`][sportsbet.sources.BaseStatsSchema] or [`BaseOddsSchema`][sportsbet.sources.BaseOddsSchema] and
-describe the columns with [`required_col`][sportsbet.sources.required_col] and
-[`optional_col`][sportsbet.sources.optional_col].
+[`BaseStatsSchema`][sportsbet.dataloaders.BaseStatsSchema] or [`BaseOddsSchema`][sportsbet.dataloaders.BaseOddsSchema] and
+describe the columns with [`required_col`][sportsbet.dataloaders.required_col] and
+[`optional_col`][sportsbet.dataloaders.optional_col].
 
 ```python exec="1" source="block"
 from typing import Annotated
 
 import pandas as pd
-from sportsbet.sources import BaseStatsSchema, optional_col, required_col
+from sportsbet.dataloaders import BaseStatsSchema, optional_col, required_col
 
 
 class MySchema(BaseStatsSchema):
@@ -294,7 +264,7 @@ An odds schema is the same, with a `provider`.
 ```python exec="1" source="block"
 import pandas as pd
 from typing import Annotated
-from sportsbet.sources import BaseOddsSchema, optional_col, required_col
+from sportsbet.dataloaders import BaseOddsSchema, optional_col, required_col
 
 
 class MyOddsSchema(BaseOddsSchema):
@@ -330,15 +300,10 @@ You can reconcile two tables yourself with [`resolve_odds`][sportsbet.sources.re
 carrying the identity of the statistics.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import SampleSoccerStats, SampleSoccerOdds, fetch_payloads, resolve_odds
+from sportsbet.sources import SampleSoccerStats, SampleSoccerOdds, resolve_odds
 
-
-def snapshots(source):
-    items = source.list_required_items(source.list_available_params())
-    return source.to_snapshots(fetch_payloads(items, source.request_url))
-
-
-stats, odds = snapshots(SampleSoccerStats()), snapshots(SampleSoccerOdds())
+stats_source, odds_source = SampleSoccerStats(), SampleSoccerOdds()
+stats, odds = stats_source.get_data(stats_source.get_items()), odds_source.get_data(odds_source.get_items())
 paired = resolve_odds(stats, odds)
 print(paired[['home_team', 'away_team', 'provider', 'moneyline_home_regulation']].head(3))
 ```

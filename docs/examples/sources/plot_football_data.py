@@ -18,11 +18,12 @@ from sportsbet.sources import FootballDataOdds, FootballDataStats
 # Asking the source what exists
 # -----------------------------
 #
-# You cannot write a parameter grid before you know what exists, so you ask the source, not a dataloader.
+# You cannot write a parameter grid before you know what exists, so you ask the source, not a dataloader. Its items are
+# the files it holds, and each says the season it belongs to.
 
 stats = FootballDataStats()
-params = stats.list_available_params()
-len(params)
+params = [item.params for item in stats.get_items()]
+len({tuple(param.values()) for param in params})
 
 # %%
 # The leagues it publishes:
@@ -34,7 +35,7 @@ sorted({param['league'] for param in params})
 # pre-match prices recorded before the closing line, and the closing prices fill a gap only where those are missing.
 
 odds = FootballDataOdds()
-odds.name, odds.kind, odds.sport
+odds.name, odds.sport
 
 # %%
 # Extracting the data

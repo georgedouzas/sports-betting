@@ -10,7 +10,31 @@ from sportsbet.sources import (
     FootballDataStats,
     NBAStats,
     OddsApi,
+    SampleSoccerOdds,
+    SampleSoccerStats,
 )
+
+AMERICAN_PRICE = -200
+DECIMAL_PRICE = 1.5
+SAMPLE = {'league': ['England'], 'division': [1], 'year': [2024]}
+
+
+class _AmericanOdds(SampleSoccerOdds):
+    """The sample odds quoted in American odds, every price at -200."""
+
+    odds_format = 'american'
+
+    def get_data(self, items):
+        odds = super().get_data(items)
+        prices = [col for col in odds.columns if col.startswith('moneyline_')]
+        odds[prices] = odds[prices].where(odds[prices].isna(), AMERICAN_PRICE)
+        return odds
+
+
+class _UnknownFormatOdds(SampleSoccerOdds):
+    """The sample odds in a format the library does not read."""
+
+    odds_format = 'hongkong'
 
 
 def test_dataloader_refuses_without_stats():
@@ -148,3 +172,18 @@ def test_dataloader_keeps_sources_unmodified():
     loader = DataLoader(stats=stats, odds=odds)
     assert loader.stats is stats
     assert loader.odds is odds
+
+
+def test_dataloader_american_prices_become_decimal():
+    """Test an odds source quoting American prices is read as decimal, so every source is modelled alike."""
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=_AmericanOdds())
+    _, _, odds = dataloader.extract_train_data(odds_type='market_average')
+    moneyline = odds[[col for col in odds.columns if 'moneyline' in col]]
+    assert set(moneyline.melt()['value'].dropna()) == {DECIMAL_PRICE}
+
+
+def test_dataloader_unknown_odds_format_value_error():
+    """Test an odds format outside the vocabulary is refused by name."""
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=_UnknownFormatOdds())
+    with pytest.raises(ValueError, match='hongkong'):
+        dataloader.extract_train_data(odds_type='market_average')

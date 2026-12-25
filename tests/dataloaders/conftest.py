@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import BaseStatsSource, FootballDataOdds, FootballDataStats, RawItem, RawPayload
+from sportsbet.sources import BaseStatsSource, FootballDataOdds, FootballDataStats, Item
 
 PARAMS = [{'league': 'England', 'division': 1, 'year': 2024}]
 
@@ -28,29 +28,20 @@ def _rows(keys: list[str], *, played: bool) -> list[dict]:
 
 
 class _Feed:
-    """A source recording which items it was asked to turn into snapshots."""
+    """A source recording which seasons it was asked for the data of."""
 
     name: ClassVar[str] = 'feed'
 
     def __init__(self: '_Feed', fetched: list[str]) -> None:
         self.fetched = fetched
 
-    def list_index_items(self: '_Feed', selection: object = None) -> list[RawItem]:
-        return [RawItem(source=self.name, key='catalogue', url='file:///dev/null')]
+    def get_items(self: '_Feed') -> list[Item]:
+        return [Item(url=f'file:///{param["year"]}', params=param) for param in [*PARAMS, CURRENT]]
 
-    def read_catalogue(self: '_Feed', payloads: list[RawPayload]) -> list[dict]:
-        return [*PARAMS, CURRENT]
-
-    def list_required_items(self: '_Feed', params: list[dict], schedule: object = None) -> list[RawItem]:
-        return [RawItem(source=self.name, key=f'train_{param["year"]}', url='file:///dev/null') for param in params]
-
-    def list_fixtures_items(self: '_Feed', params: list[dict], schedule: object = None) -> list[RawItem]:
-        return [RawItem(source=self.name, key='current', url='file:///dev/null')]
-
-    def to_snapshots(self: '_Feed', payloads: list[RawPayload]) -> pd.DataFrame:
-        self.fetched.extend(payload.item.key for payload in payloads)
-        keys = [payload.item.key for payload in payloads]
-        return pd.DataFrame(_rows(keys, played=all('current' not in key and 'train' in key for key in keys)))
+    def get_data(self: '_Feed', items: list[Item]) -> pd.DataFrame:
+        keys = ['current' if item.params == CURRENT else f'train_{item.params["year"]}' for item in items]
+        self.fetched.extend(keys)
+        return pd.DataFrame(_rows(keys, played='current' not in keys))
 
 
 class _FeedStats(_Feed, BaseStatsSource):
@@ -65,15 +56,9 @@ def fetched() -> list[str]:
     return []
 
 
-def _fetch_payloads(items: list[RawItem], authorize: object) -> list[RawPayload]:
-    """Return a payload per item without reading anything."""
-    return [RawPayload(item=item, content=b'') for item in items]
-
-
 @pytest.fixture
-def dataloader(fetched: list[str], monkeypatch: pytest.MonkeyPatch) -> DataLoader:
-    """A dataloader over the recording feed, whose fetches are answered without the network."""
-    monkeypatch.setattr('sportsbet.dataloaders._sourced.fetch_payloads', _fetch_payloads)
+def dataloader(fetched: list[str]) -> DataLoader:
+    """A dataloader over the recording feed, whose items are empty files read from disk."""
     return DataLoader(param_grid={'league': ['England'], 'division': [1], 'year': [2024]}, stats=_FeedStats(fetched))
 
 

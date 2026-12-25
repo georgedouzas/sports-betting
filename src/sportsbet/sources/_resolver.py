@@ -18,36 +18,8 @@ MIN_MARGIN = 0.15
 KICKOFF_TOLERANCE = pd.Timedelta('36h')
 
 
-def _map_odds_names(stats: pd.DataFrame, odds: pd.DataFrame, aliases: dict[str, str]) -> dict:
-    """Return, per league and season, the odds names mapped to the statistics names."""
-    given = {normalize_team_name(name): normalize_team_name(alias) for name, alias in aliases.items()}
-    mapping: dict = {}
-    for key, odds_group in odds.groupby(GROUPS_COLS):
-        stats_group = stats[(stats[GROUPS_COLS] == pd.Series(key, index=GROUPS_COLS)).all(axis=1)]
-        if stats_group.empty:
-            continue
-        stats_names = set(build_roster(stats_group))
-        odds_names = {given.get(name, name) for name in build_roster(odds_group)}
-        paired, _, _ = pair_rosters(stats_names, odds_names)
-        mapping[key] = {**given, **paired}
-    return mapping
-
-
-def normalize_team_name(name: str) -> str:
-    """Return a team name with the parts that carry no meaning removed.
-
-    Args:
-        name:
-            The team name to normalize.
-
-    Returns:
-        The normalized name: lower case, without accents, punctuation or noise words.
-
-    Examples:
-        >>> from sportsbet.sources import normalize_team_name
-        >>> normalize_team_name('Atlético Madrid CF')
-        'atletico madrid'
-    """
+def _normalize_team_name(name: str) -> str:
+    """Return a team name in lower case, without accents, punctuation or noise words."""
     text = unicodedata.normalize('NFKD', str(name))
     text = ''.join(character for character in text if not unicodedata.combining(character))
     text = re.sub(r'[^a-z0-9 ]', '', text.lower())
@@ -55,24 +27,8 @@ def normalize_team_name(name: str) -> str:
     return ' '.join(tokens)
 
 
-def count_common_prefix(one: str, other: str) -> int:
-    """Return how many characters two strings begin with in common.
-
-    Args:
-        one:
-            The first string.
-
-        other:
-            The second string.
-
-    Returns:
-        The number of leading characters the two share.
-
-    Examples:
-        >>> from sportsbet.sources import count_common_prefix
-        >>> count_common_prefix('manchester united', 'manchester city')
-        11
-    """
+def _count_common_prefix(one: str, other: str) -> int:
+    """Return how many characters two strings begin with in common."""
     common = 0
     for character, candidate in zip(one, other, strict=False):
         if character != candidate:
@@ -81,65 +37,33 @@ def count_common_prefix(one: str, other: str) -> int:
     return common
 
 
-def measure_names_similarity(one: str, other: str) -> float:
-    """Return how alike two names are, by the tokens they begin with in common.
-
-    Args:
-        one:
-            The first name.
-
-        other:
-            The second name.
-
-    Returns:
-        A score in `[0.0, 1.0]`, higher the more the names share.
-
-    Examples:
-        >>> from sportsbet.sources import measure_names_similarity
-        >>> measure_names_similarity('manchester united', 'man united')
-        1.0
-    """
+def _measure_names_similarity(one: str, other: str) -> float:
+    """Return how alike two names are, in `[0.0, 1.0]`, by the tokens they begin with in common."""
     tokens, others = sorted([one.split(), other.split()], key=len)
     if not tokens or not others:
         return 0.0
     total = 0.0
     for token in tokens:
         scores = [
-            count_common_prefix(token, candidate) / min(len(token), len(candidate))
+            _count_common_prefix(token, candidate) / min(len(token), len(candidate))
             for candidate in others
-            if count_common_prefix(token, candidate) >= MIN_PREFIX
+            if _count_common_prefix(token, candidate) >= MIN_PREFIX
         ]
         total += max(scores, default=0.0)
     return total / len(tokens)
 
 
-def pair_rosters(
+def _pair_rosters(
     normalized_stats_names: set[str],
     normalized_odds_names: set[str],
 ) -> tuple[dict[str, str], set[str], set[str]]:
-    """Return the odds names paired to the stats names, and the names left unpaired on each side.
-
-    Args:
-        normalized_stats_names:
-            The normalized club names of the statistics source.
-
-        normalized_odds_names:
-            The normalized club names of the odds source.
-
-    Returns:
-        The odds-to-stats name pairing, the odds names left unpaired, and the stats names left unpaired.
-
-    Examples:
-        >>> from sportsbet.sources import pair_rosters
-        >>> pair_rosters({'manchester united', 'arsenal'}, {'man united', 'chelsea'})
-        ({'man united': 'manchester united'}, {'chelsea'}, {'arsenal'})
-    """
+    """Return the odds names paired to the stats names, and the names left unpaired on each side."""
     matched = {name: name for name in normalized_odds_names & normalized_stats_names}
     unpaired_odds = normalized_odds_names - set(matched)
     unpaired_stats = normalized_stats_names - set(matched.values())
     candidates = []
     for name in unpaired_odds:
-        scores = sorted(((measure_names_similarity(name, other), other) for other in unpaired_stats), reverse=True)
+        scores = sorted(((_measure_names_similarity(name, other), other) for other in unpaired_stats), reverse=True)
         if not scores:
             break
         best, runner_up = scores[0], (scores[1] if len(scores) > 1 else (0.0, ''))
@@ -155,57 +79,16 @@ def pair_rosters(
     return matched, unpaired_odds, unpaired_stats
 
 
-def build_roster(data: pd.DataFrame) -> dict[str, str]:
-    """Return the clubs of a frame, keyed by their normalized name and valued by how they are written.
-
-    Args:
-        data:
-            The snapshots whose team columns hold the clubs.
-
-    Returns:
-        The clubs, keyed by normalized name and valued by their original spelling.
-
-    Examples:
-        >>> import pandas as pd
-        >>> from sportsbet.sources import build_roster
-        >>> data = pd.DataFrame({'home_team': ['Manchester United'], 'away_team': ['Arsenal FC']})
-        >>> build_roster(data)
-        {'manchester united': 'Manchester United', 'arsenal': 'Arsenal FC'}
-    """
-    return {normalize_team_name(name): name for col in TEAMS_COLS for name in data[col]}
+def _build_roster(data: pd.DataFrame) -> dict[str, str]:
+    """Return the clubs of a frame, keyed by their normalized name and valued by how they are written."""
+    return {_normalize_team_name(name): name for col in TEAMS_COLS for name in data[col]}
 
 
-def normalize_identity(data: pd.DataFrame, mapping: dict | None = None) -> pd.DataFrame:
-    """Return the match columns with the team names normalized, and remapped when a mapping is given.
-
-    Args:
-        data:
-            The snapshots whose match columns are read.
-
-        mapping:
-            The per-league, per-season odds-to-stats name mapping. `None` only normalizes.
-
-    Returns:
-        The match columns with normalized, and optionally remapped, team names.
-
-    Examples:
-        >>> import pandas as pd
-        >>> from sportsbet.sources import normalize_identity
-        >>> data = pd.DataFrame(
-        ...     {
-        ...         'league': ['England'],
-        ...         'division': [1],
-        ...         'year': [2025],
-        ...         'home_team': ['Manchester United'],
-        ...         'away_team': ['Arsenal FC'],
-        ...     }
-        ... )
-        >>> normalize_identity(data)[['home_team', 'away_team']].to_dict('records')
-        [{'home_team': 'manchester united', 'away_team': 'arsenal'}]
-    """
+def _normalize_identity(data: pd.DataFrame, mapping: dict | None = None) -> pd.DataFrame:
+    """Return the match columns with the team names normalized, and remapped per league and season when mapped."""
     identity = data[MATCH_COLS].copy()
     for col in TEAMS_COLS:
-        identity[col] = identity[col].map(normalize_team_name)
+        identity[col] = identity[col].map(_normalize_team_name)
     if mapping is None:
         return identity
     keys = list(zip(*[data[col] for col in GROUPS_COLS], strict=True))
@@ -214,7 +97,22 @@ def normalize_identity(data: pd.DataFrame, mapping: dict | None = None) -> pd.Da
     return identity
 
 
-def _to_kickoff(dates: pd.Series) -> pd.Series:
+def _map_odds_names(stats: pd.DataFrame, odds: pd.DataFrame, aliases: dict[str, str]) -> dict:
+    """Return, per league and season, the odds names mapped to the statistics names."""
+    given = {_normalize_team_name(name): _normalize_team_name(alias) for name, alias in aliases.items()}
+    mapping: dict = {}
+    for key, odds_group in odds.groupby(GROUPS_COLS):
+        stats_group = stats[(stats[GROUPS_COLS] == pd.Series(key, index=GROUPS_COLS)).all(axis=1)]
+        if stats_group.empty:
+            continue
+        stats_names = set(_build_roster(stats_group))
+        odds_names = {given.get(name, name) for name in _build_roster(odds_group)}
+        paired, _, _ = _pair_rosters(stats_names, odds_names)
+        mapping[key] = {**given, **paired}
+    return mapping
+
+
+def _convert_kickoff(dates: pd.Series) -> pd.Series:
     """Return the kick-offs as UTC instants of one resolution, so the two sources can be joined on them."""
     return pd.to_datetime(dates, utc=True).astype('datetime64[ns, UTC]')
 
@@ -274,15 +172,15 @@ def resolve_odds(
     """
     mapping = _map_odds_names(stats, odds, {**ALIASES, **(aliases or {})})
     matches = stats[[*MATCH_COLS, 'date']].drop_duplicates()
-    canonical = normalize_identity(matches).assign(
-        kickoff=_to_kickoff(matches['date']).to_numpy(),
+    canonical = _normalize_identity(matches).assign(
+        kickoff=_convert_kickoff(matches['date']).to_numpy(),
         date_=matches['date'].to_numpy(),
         home_team_=matches['home_team'].to_numpy(),
         away_team_=matches['away_team'].to_numpy(),
     )
     resolved = odds.assign(
-        **{col: normalize_identity(odds, mapping)[col] for col in MATCH_COLS},
-        kickoff=_to_kickoff(odds['date']),
+        **{col: _normalize_identity(odds, mapping)[col] for col in MATCH_COLS},
+        kickoff=_convert_kickoff(odds['date']),
         order_=range(len(odds)),
     )
     resolved = pd.merge_asof(
