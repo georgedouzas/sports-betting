@@ -31,6 +31,12 @@ MODULE = 'sportsbet.sources._common._football_data'
 ENCODING = 'ISO-8859-1'
 SEASON = {'league': 'England', 'division': 1, 'year': 2025}
 FIXTURES_URL = 'https://www.football-data.co.uk/fixtures.csv'
+FIXTURES_FEED = (
+    'Div,Date,Time,HomeTeam,AwayTeam,AvgH,AvgD,AvgA\n'
+    'E0,10/08/2099,15:00,Arsenal,Chelsea,1.80,3.50,4.20\n'
+    'SP1,10/08/2099,15:00,Getafe,Sevilla,2.10,3.20,3.60\n'
+    'E0,10/08/2000,15:00,Liverpool,Everton,1.50,4.00,6.00\n'
+)
 
 
 def _read(source, serve, feed=FEED):
@@ -192,3 +198,15 @@ def test_get_data_addressable_in_wall_clock_time(sources, serve):
     inplay = snapshots[snapshots['event_status'] == 'inplay'].set_index('home_team')
     moment = inplay.loc['Arsenal', 'date'] + pd.Timedelta(minutes=int(inplay.loc['Arsenal', 'event_time']))
     assert moment == pd.Timestamp('2024-08-10 19:45')
+
+
+def test_get_data_fixtures_without_season_file(sources, serve):
+    """Give the upcoming matches of a fixtures item without its season file a pre-play row with no form."""
+    serve(MODULE, lambda url: FIXTURES_FEED.encode(ENCODING))
+    stats, odds = (source.get_data([Item(url=FIXTURES_URL, params=SEASON)]) for source in sources)
+    assert stats[['league', 'home_team', 'away_team', 'event_status']].to_numpy().tolist() == [
+        ['England', 'Arsenal', 'Chelsea', 'preplay'],
+    ]
+    assert stats.filter(like='_avg').isna().all().all()
+    assert set(odds['event_status']) == {'preplay'}
+    assert set(odds['league']) == {'England'}

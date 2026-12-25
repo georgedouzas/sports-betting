@@ -793,12 +793,28 @@ def _read_fixtures_frame(content: bytes, seasons: pd.DataFrame) -> pd.DataFrame:
     return data.loc[data.index >= today, [col for col in data.columns if not col.startswith('target')]]
 
 
+def _build_empty_season() -> pd.DataFrame:
+    """Return a season frame with no matches, for the fixtures of a season whose file is not among the items."""
+    return _convert_data_types(_normalize_feed_columns(pd.DataFrame({'Date': pd.Series(dtype=object)})))
+
+
 def _build_modelling_frames(
     processed: list[tuple[str, int, int, pd.DataFrame]],
     fixtures: pd.DataFrame,
+    upcoming_seasons: list[tuple[str, int, int]],
 ) -> list[tuple[int, pd.DataFrame]]:
-    """Build each season's wide modelling frame, its upcoming matches appended and given the season's form."""
+    """Build each season's wide modelling frame, its upcoming matches appended and given the season's form.
+
+    A season whose fixtures item is among the items but whose season file is not has no played matches, so its upcoming
+    matches get no form.
+    """
     modelling = []
+    seasons = {(league, division, year) for league, division, year, _ in processed}
+    processed = processed + [
+        (league, division, year, _build_empty_season())
+        for league, division, year in upcoming_seasons
+        if (league, division, year) not in seasons
+    ]
     for league, division, year, training in processed:
         mask = (
             (fixtures['league'] == league) & (fixtures['division'] == division) & (fixtures['year'] == year)
@@ -810,8 +826,12 @@ def _build_modelling_frames(
         features = _extract_features(data).assign(league=league, division=division, year=year)
         params_cols = ['league', 'division', 'year']
         features = features[params_cols + [col for col in features.columns if col not in params_cols]]
-        half_time = data.reset_index()[['date', 'home_team', 'away_team', *HALF_TIME_COLS]].rename(
-            columns=HALF_TIME_COLS,
+        half_time = (
+            data.reset_index()
+            .reindex(columns=['date', 'home_team', 'away_team', *HALF_TIME_COLS])
+            .rename(
+                columns=HALF_TIME_COLS,
+            )
         )
         features = features.reset_index().merge(half_time, on=['date', 'home_team', 'away_team'], how='left')
         modelling.append((training.shape[0], features))
@@ -827,10 +847,13 @@ def _build_modelling_snapshots(items: list[Item]) -> tuple[pd.DataFrame, pd.Data
     processed = _read_season_frames([item for item, _ in seasons], [content for _, content in seasons])
     fixtures = pd.DataFrame()
     current = [(item, content) for item, content in zip(items, contents, strict=True) if item.url == FIXTURES_URL]
+    upcoming_seasons = list(
+        dict.fromkeys((item.params['league'], item.params['division'], item.params['year']) for item, _ in current),
+    )
     if current:
         params = pd.DataFrame([item.params for item, _ in current]).drop_duplicates()
         fixtures = _read_fixtures_frame(current[0][1], params)
-    modelling = _build_modelling_frames(processed, fixtures)
+    modelling = _build_modelling_frames(processed, fixtures, upcoming_seasons)
 
     train_stats, train_odds, upcoming_stats, upcoming_odds = [], [], [], []
     for n_train, data in modelling:
