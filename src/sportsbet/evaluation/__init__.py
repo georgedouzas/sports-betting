@@ -1,22 +1,13 @@
 """Evaluate the performance of predictive models."""
 
-from ._base import (
-    BaseBettor,
-    BaseStaking,
-    FixedStaking,
-    KellyStaking,
-    ProportionalStaking,
-    derive_market_base,
-    find_latest_odds_column,
-    load_bettor,
-    save_bettor,
-)
+from ._backtest import backtest
+from ._bettor import BaseBettor, load_bettor, save_bettor
 from ._classifier import ClassifierBettor
-from ._model_selection import BACKTEST_RESULTS_SCHEMA, BettorGridSearchCV, backtest
-from ._rules import OddsComparisonBettor
+from ._odds_comparison import OddsComparisonBettor
+from ._search import BettorGridSearchCV
+from ._staking import BaseStaking, FixedStaking, KellyStaking, ProportionalStaking
 
 __all__: list[str] = [
-    'BACKTEST_RESULTS_SCHEMA',
     'BaseBettor',
     'BaseStaking',
     'BettorGridSearchCV',
@@ -26,8 +17,6 @@ __all__: list[str] = [
     'OddsComparisonBettor',
     'ProportionalStaking',
     'backtest',
-    'derive_market_base',
-    'find_latest_odds_column',
     'load_bettor',
     'save_bettor',
 ]

@@ -11,7 +11,10 @@ import pandas as pd
 from sklearn.base import BaseEstimator, MetaEstimatorMixin, clone, is_classifier
 
 from ..core import Data, split_settled_values
-from ._base import BaseBettor, BaseStaking
+from ._bettor import BaseBettor
+from ._staking import BaseStaking
+
+QUARTERS_PER_UNIT = 4
 
 
 class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
@@ -32,7 +35,7 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
 
         stake:
             The stake of each bet, as a number staked on every value bet or a staking strategy such as
-            `KellyStaking()`. It defaults to `50.0`.
+            `KellyStaking()`.
 
     Attributes:
         classifier_ (BaseEstimator):
@@ -71,14 +74,13 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
     """
 
     _required_parameters: ClassVar = ['classifier']
-    QUARTERS: ClassVar[int] = 4
 
     def __init__(
         self: Self,
         classifier: BaseEstimator,
         betting_markets: list[str] | None = None,
-        init_cash: float | None = None,
-        stake: float | BaseStaking | None = None,
+        init_cash: float = 1e4,
+        stake: float | BaseStaking = 50.0,
     ) -> None:
         super().__init__(betting_markets, init_cash, stake)
         self.classifier = classifier
@@ -91,29 +93,29 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
         self.classifier_: Any = clone(self.classifier)
         return self
 
-    def _fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame) -> Self:
+    def _fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame | None) -> Self:
         """Fit the cloned classifier to the data and the settled values, encoded as whole quarters."""
         self._check_classifier()
-        self.classifier_.fit(X, (Y * self.QUARTERS).round().astype(int))
+        self.classifier_.fit(X, (Y * QUARTERS_PER_UNIT).round().astype(int))
         return self
 
     def _predict_shares(self: Self, X: pd.DataFrame) -> tuple[Data, Data]:
-        """Return the win probability and the void share of each market, from the class probabilities."""
+        """Return the win probability and the refund probability of each market, from the class probabilities."""
         proba = self.classifier_.predict_proba(X)
         probas = proba if isinstance(proba, list) else [proba]
         classes = self.classifier_.classes_
         classes = classes if isinstance(classes, list) else [classes]
-        wins, voids = [], []
+        wins, refunds = [], []
         for market_proba, market_classes in zip(probas, classes, strict=True):
-            won, void, _ = split_settled_values(np.asarray(market_classes, dtype=float) / self.QUARTERS)
+            won, refunded, _ = split_settled_values(np.asarray(market_classes, dtype=float) / QUARTERS_PER_UNIT)
             wins.append(market_proba @ won)
-            voids.append(market_proba @ void)
-        return np.column_stack(wins), np.column_stack(voids)
+            refunds.append(market_proba @ refunded)
+        return np.column_stack(wins), np.column_stack(refunds)
 
-    def _predict_proba(self: Self, X: pd.DataFrame) -> Data:
+    def _predict_proba(self: Self, X: pd.DataFrame, O: pd.DataFrame | None) -> Data:
         """Return the win probability of each market, a half win counting as half."""
         return self._predict_shares(X)[0]
 
-    def _predict_void_share(self: Self, X: pd.DataFrame) -> Data:
-        """Return the void share of each market, the probability of a push plus half that of a half settlement."""
+    def _predict_refund_proba(self: Self, X: pd.DataFrame, O: pd.DataFrame | None) -> Data:
+        """Return the refund probability of each market, that of a push plus half that of a half settlement."""
         return self._predict_shares(X)[1]

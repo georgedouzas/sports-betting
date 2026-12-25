@@ -62,9 +62,11 @@ def test_classifier_bettor_two_way_probabilities_sum_to_one(basketball_snapshots
     assert bettor.complementary_events_ == [['moneyline_home_game', 'moneyline_away_game']]
 
 
-def test_classifier_bettor_void_share_from_quarter_classes():
-    """Test a quarter-line half win counts half as a win and half as void, and a half loss half as void."""
+def test_classifier_bettor_refund_from_quarter_classes():
+    """Count a quarter-line half win half as a win and half as a refund, and a half loss half as a refund."""
     X, Y, O = build_totals_data([1.0, 0.75, 0.5, 0.25])
     bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X, Y, O)
     assert bettor.predict_proba(X)[0].tolist() == pytest.approx([0.375, 0.125])
-    assert bettor.predict_void_share(X)[0].tolist() == pytest.approx([0.5, 0.5])
+    value_bets = bettor.bet(X, O)
+    assert value_bets[:, 0].all()
+    assert not value_bets[:, 1].any()

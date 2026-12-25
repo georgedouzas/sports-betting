@@ -1,4 +1,4 @@
-"""Test the backtest function and BettorGridSearchCV class."""
+"""Test the backtest of a bettor."""
 
 import re
 from typing import cast
@@ -6,24 +6,31 @@ from typing import cast
 import numpy as np
 import pandas as pd
 import pytest
-from pandera.errors import SchemaError
 from sklearn.dummy import DummyClassifier
-from sklearn.model_selection import KFold, TimeSeriesSplit
+from sklearn.model_selection import TimeSeriesSplit
 
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import (
-    BACKTEST_RESULTS_SCHEMA,
     BaseStaking,
     BettorGridSearchCV,
     ClassifierBettor,
-    FixedStaking,
     KellyStaking,
     OddsComparisonBettor,
     ProportionalStaking,
     backtest,
 )
 from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
-from tests.evaluation import O_train, PushBettor, TestBettor, X_train, Y_train, build_totals_data
+from tests.evaluation import (
+    O_ENGLAND,
+    X_ENGLAND,
+    Y_ENGLAND,
+    O_train,
+    PushBettor,
+    TestBettor,
+    X_train,
+    Y_train,
+    build_totals_data,
+)
 
 CV_MSG = re.escape('Parameter `cv` should be a TimeSeriesSplit cross-validator object.')
 
@@ -34,6 +41,20 @@ def test_backtest_params_cv_raise_error(cv):
     bettor = TestBettor()
     with pytest.raises(TypeError, match=CV_MSG):
         backtest(bettor, X_train, Y_train, O_train, cv=cv)
+
+
+RECORDED_BACKTEST = {
+    'Number of bets': [43, 43],
+    'Yield percentage per bet': [-0.3, 10.1],
+    'ROI percentage': [-0.1, 2.2],
+    'Final cash': [9994.5, 10217.5],
+    'Number of bets (moneyline_home_regulation)': [30, 29],
+    'Number of bets (moneyline_away_regulation)': [13, 14],
+    'Yield percentage per bet (moneyline_home_regulation)': [-13.3, 11.1],
+    'Yield percentage per bet (moneyline_away_regulation)': [29.8, 8.0],
+}
+DAILY_SCORE = 1.146740496606021
+BETTING_DAYS = [44, 40]
 
 
 def test_backtest_params_non_df_raise_value_error():
@@ -59,85 +80,6 @@ def test_backtest_returns_per_period_results(bettor):
     assert len(results) == cv.get_n_splits()
     assert 'Number of bets' in results.columns
     assert any(col.startswith('Yield percentage per bet') for col in results.columns)
-
-
-def test_bettor_grid_search_cv_fit_raises_without_odds():
-    """Test raising an error when no odds are provided to the default scoring."""
-    bgscv = BettorGridSearchCV(OddsComparisonBettor(), {})
-    with pytest.raises(TypeError, match='The default scoring method requires the odds data `O`'):
-        bgscv.fit(X_train, Y_train)
-
-
-@pytest.mark.parametrize('bettor', [DummyClassifier(), None, 'bettor'])
-def test_bettor_grid_search_cv_fit_raises_wrong_estimator(bettor):
-    """Test raising an error on the wrong estimator type."""
-    bgscv = BettorGridSearchCV(bettor, {})
-    with pytest.raises(
-        TypeError,
-        match=f'`BettorGridSearchCV` requires a bettor as estimator. Instead {type(bettor)} is given.',
-    ):
-        bgscv.fit(X_train, Y_train, O_train)
-
-
-@pytest.mark.parametrize('cv', [KFold(), None, 'cv'])
-def test_bettor_grid_search_cv_fit_raises_wrong_cross_validator(cv):
-    """Test raising an error on the wrong cross validator type."""
-    bgscv = BettorGridSearchCV(OddsComparisonBettor(), {}, cv=cv)
-    with pytest.raises(TypeError, match=CV_MSG):
-        bgscv.fit(X_train, Y_train, O_train)
-
-
-@pytest.mark.parametrize('n_splits', [2, 3])
-def test_bettor_grid_search_cv_fit(n_splits):
-    """Test the fit of bettor grid search cross validation over moment-aware data."""
-    bgscv = BettorGridSearchCV(
-        estimator=TestBettor(),
-        param_grid={
-            'betting_markets': [
-                None,
-                ['moneyline_draw_regulation'],
-                ['moneyline_home_regulation', 'moneyline_away_regulation'],
-            ],
-        },
-        cv=TimeSeriesSplit(n_splits),
-    )
-    bgscv.fit(X_train, Y_train, O_train)
-    assert bgscv.n_splits_ == n_splits
-    assert np.array_equal(bgscv.betting_markets_, bgscv.best_estimator_.betting_markets_)
-    assert np.array_equal(bgscv.feature_names_out_, bgscv.best_estimator_.feature_names_out_)
-    assert len(bgscv.cv_results_['params']) == len(bgscv.param_grid['betting_markets'])
-
-
-def test_bettor_grid_search_cv_scores_odds_bettor():
-    """Test the grid search computes finite cross-validated scores for an odds-appending bettor."""
-    bgscv = BettorGridSearchCV(
-        estimator=OddsComparisonBettor(),
-        param_grid={'alpha': [0.02, 0.05]},
-        cv=TimeSeriesSplit(2),
-    )
-    bgscv.fit(X_train, Y_train, O_train)
-    assert np.isfinite(bgscv.best_score_)
-
-
-ENGLAND = DataLoader(
-    param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
-    odds_type='market_average',
-)
-X_ENGLAND, Y_ENGLAND, O_ENGLAND = ENGLAND.extract_train_data()
-RECORDED_BACKTEST = {
-    'Number of bets': [43, 43],
-    'Yield percentage per bet': [-0.3, 10.1],
-    'ROI percentage': [-0.1, 2.2],
-    'Final cash': [9994.5, 10217.5],
-    'Number of bets (moneyline_home_regulation)': [30, 29],
-    'Number of bets (moneyline_away_regulation)': [13, 14],
-    'Yield percentage per bet (moneyline_home_regulation)': [-13.3, 11.1],
-    'Yield percentage per bet (moneyline_away_regulation)': [29.8, 8.0],
-}
-DAILY_SCORE = 1.146740496606021
-BETTING_DAYS = [44, 40]
 
 
 def test_backtest_fixed_stake_reproduces_recorded_results():
@@ -204,6 +146,13 @@ class _Everywhere(BaseStaking):
 
     def compute_stakes(self, probabilities, odds, value_bets, cash):
         return np.ones(value_bets.shape)
+
+
+class _Infinite(BaseStaking):
+    """Stake an infinite amount on every value bet."""
+
+    def compute_stakes(self, probabilities, odds, value_bets, cash):
+        return np.where(value_bets, np.inf, 0.0)
 
 
 class _WrongShape(BaseStaking):
@@ -290,6 +239,7 @@ def test_backtest_strategy_of_your_own():
         (_Negative(), 'Stakes must not be negative'),
         (_Everywhere(), 'placed a stake on a bet that is not a value bet'),
         (_WrongShape(), 'must be numbers of the shape of the value bets'),
+        (_Infinite(), 'Stakes must be finite'),
     ],
 )
 def test_backtest_invalid_stakes_raise_value_error(staking, message):
@@ -338,41 +288,6 @@ def test_backtest_kelly_staking_sharpe_ratios_finite():
     assert (results['Total staked'] > 0).all()
 
 
-def test_backtest_results_schema_rejects_negative_total_staked():
-    """Reject a results frame whose total staked is negative."""
-    assert Y_ENGLAND is not None
-    results = backtest(OddsComparisonBettor(), X_ENGLAND, Y_ENGLAND, O_ENGLAND, cv=TimeSeriesSplit(2), n_jobs=1)
-    BACKTEST_RESULTS_SCHEMA.validate(results)
-    results['Total staked'] = -1.0
-    with pytest.raises(SchemaError, match='Total staked'):
-        BACKTEST_RESULTS_SCHEMA.validate(results)
-
-
-def test_bettor_grid_search_cv_fit_exposes_best_staking():
-    """Expose the staking strategy of the best bettor after a search over strategies."""
-    assert Y_ENGLAND is not None
-    bgscv = BettorGridSearchCV(
-        OddsComparisonBettor(),
-        {'stake': [FixedStaking(), KellyStaking()]},
-        cv=TimeSeriesSplit(2),
-    ).fit(X_ENGLAND, Y_ENGLAND, O_ENGLAND)
-    assert bgscv.staking_ is bgscv.best_estimator_.staking_
-
-
-def test_bettor_grid_search_cv_fit_searches_kelly_fraction():
-    """Search the fraction of a Kelly strategy as a nested parameter of the bettor."""
-    assert Y_ENGLAND is not None
-    fractions = [0.25, 0.5]
-    bgscv = BettorGridSearchCV(
-        OddsComparisonBettor(stake=KellyStaking()),
-        {'stake__fraction': fractions},
-        cv=TimeSeriesSplit(2),
-    ).fit(X_ENGLAND, Y_ENGLAND, O_ENGLAND)
-    assert len(bgscv.cv_results_['params']) == len(fractions)
-    assert isinstance(bgscv.staking_, KellyStaking)
-    assert bgscv.staking_.fraction == bgscv.best_params_['stake__fraction']
-
-
 def test_backtest_search_over_markets_leaves_unbet_markets_empty():
     """Leave the metrics of a market empty in a split whose best bettor did not bet it."""
     bgscv = BettorGridSearchCV(
@@ -387,7 +302,6 @@ def test_backtest_search_over_markets_leaves_unbet_markets_empty():
         .any()
         .all()
     )
-    BACKTEST_RESULTS_SCHEMA.validate(results)
 
 
 @pytest.mark.parametrize(

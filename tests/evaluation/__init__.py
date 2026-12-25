@@ -17,6 +17,13 @@ X_train, _Y_extracted, O_train = _loader.extract_train_data()
 assert _Y_extracted is not None
 Y_train: pd.DataFrame = _Y_extracted
 X_fix, _, O_fix = _loader.extract_fixtures_data()
+ENGLAND = DataLoader(
+    param_grid={'league': ['England']},
+    stats=SampleSoccerStats(),
+    odds=SampleSoccerOdds(),
+    odds_type='market_average',
+)
+X_ENGLAND, Y_ENGLAND, O_ENGLAND = ENGLAND.extract_train_data()
 
 
 class TestBettor(BaseBettor):
@@ -24,7 +31,7 @@ class TestBettor(BaseBettor):
 
     __test__ = False
 
-    def _predict_proba(self: Self, X: pd.DataFrame) -> Data:
+    def _predict_proba(self: Self, X: pd.DataFrame, O: pd.DataFrame | None) -> Data:
         return np.repeat(0.6, X.shape[0] * len(self.feature_names_out_)).reshape(-1, len(self.feature_names_out_))
 
     def _fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame | None) -> Self:
@@ -39,10 +46,10 @@ class PushBettor(BaseBettor):
 
     __test__ = False
 
-    def _predict_proba(self: Self, X: pd.DataFrame) -> Data:
+    def _predict_proba(self: Self, X: pd.DataFrame, O: pd.DataFrame | None) -> Data:
         return np.tile([0.45, 0.1], (len(X), 1))
 
-    def _predict_void_share(self: Self, X: pd.DataFrame) -> Data:
+    def _predict_refund_proba(self: Self, X: pd.DataFrame, O: pd.DataFrame | None) -> Data:
         return np.tile([0.2, 0.2], (len(X), 1))
 
     def _fit(self: Self, X: pd.DataFrame, Y: pd.DataFrame, O: pd.DataFrame | None) -> Self:

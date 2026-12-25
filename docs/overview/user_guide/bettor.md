@@ -18,10 +18,10 @@ the outcome. The true probability is unknown, so the bettor compares its own est
 value bet when the bettor gives the outcome a higher probability than the odds imply.
 
 A line market can also push, or settle half won or half lost on a quarter line, and then part of the stake comes back.
-So a bettor predicts two things per market: the win probability, a half win counting as half, and the void share, the
-expected part of the stake returned. A market is a value bet when its odds times its win probability, plus its void
-share, exceed one. A total at odds 1.9 with a win probability of 0.45 and a void share of 0.2 is worth 1.055, a value
-bet, though 1.9 times 0.45 alone is not.
+So a bettor predicts two things per market: the win probability, a half win counting as half, and the refund
+probability, the chance the stake comes back, a half refund counting as half. A market is a value bet when its odds
+times its win probability, plus its refund probability, exceed one. A total at odds 1.9 with a win probability of 0.45
+and a refund probability of 0.2 is worth 1.055, a value bet, though 1.9 times 0.45 alone is not.
 
 ## Initialization
 
@@ -43,10 +43,8 @@ Each bettor adds its own parameters on top of these.
 
 * [`ClassifierBettor`][sportsbet.evaluation.ClassifierBettor] adds `classifier`, any [scikit-learn] classifier with
   `fit` and `predict_proba`.
-* [`OddsComparisonBettor`][sportsbet.evaluation.OddsComparisonBettor] adds `odds_types`, the odds providers it averages
-  into the consensus probability, and `alpha`, a margin it subtracts from that probability, where larger values bet less
-  often. `odds_types` defaults to `None`, which uses `market_average` when the data has it and the average of the other
-  odds types otherwise.
+* [`OddsComparisonBettor`][sportsbet.evaluation.OddsComparisonBettor] adds `alpha`, a margin it subtracts from the
+  probability the odds imply, where larger values bet less often.
 
 The example below uses a classifier bettor built around a [decision tree classifier]. The features include categorical
 columns (`league`, `home_team`, `away_team`) and columns with missing values, so the classifier goes in a pipeline that
@@ -123,7 +121,7 @@ class HomeAdvantageBettor(BaseBettor):
         self.rates_ = Y.mean(axis=0).to_numpy()      # how often each market came in
         return self
 
-    def _predict_proba(self, X):
+    def _predict_proba(self, X, O):
         markets = list(self.betting_markets_)
         probabilities = np.tile(self.rates_, (len(X), 1))
         if 'moneyline_home_regulation' in markets:
@@ -136,9 +134,10 @@ class HomeAdvantageBettor(BaseBettor):
         return probabilities
 ```
 
+`_predict_proba` receives the odds `O` as well, or `None` when the caller gives none, and this bettor ignores them.
 `complementary_events_` comes from the market names, so the same bettor renormalises over three moneyline sides in soccer
 and two in basketball, from the columns alone. A bettor that knows how likely a push is also implements
-`_predict_void_share`, which otherwise returns zero. See
+`_predict_refund_proba`, which otherwise returns zero. See
 [complementary events](#which-markets-are-mutually-exclusive-is-derived-from-the-data).
 
 ## Fitting the model
@@ -186,7 +185,6 @@ the labels.
 You predict win probabilities with `predict_proba`. There is one probability per selected market. For the sides of a
 moneyline, such as `moneyline_home_regulation`, `moneyline_draw_regulation` and `moneyline_away_regulation`, the bettor
 normalises the probabilities to sum to one. The sides of a line market are not normalised, since a push wins neither.
-`predict_void_share` gives the void share of each market, which is zero for markets that cannot be void.
 
 ```python
 probabilities = bettor.predict_proba(X_train)
@@ -372,22 +370,24 @@ search = BettorGridSearchCV(
 ## Odds comparison bettor
 
 The [`OddsComparisonBettor`][sportsbet.evaluation.OddsComparisonBettor] takes its probabilities straight from the odds,
-averaging the `odds_types` providers and subtracting `alpha`, so it needs the odds matrix `O` at fit time too.
+as one over the latest odds of each market minus `alpha`. It needs the odds matrix `O` at fit time, and when it predicts
+probabilities, as `predict_proba(X, O)`.
 
 ```python
 from sportsbet.evaluation import OddsComparisonBettor
-odds_bettor = OddsComparisonBettor(odds_types=['market_average'], alpha=0.03, betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'])
+odds_bettor = OddsComparisonBettor(alpha=0.03, betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'])
 odds_bettor.fit(X_train, Y_train, O_train)
 value_bets = odds_bettor.bet(X_train, O_train)
 assert value_bets.shape == (380, 3)
+assert odds_bettor.predict_proba(X_train, O_train).shape == (380, 3)
 ```
 
 ## Hyperparameter search
 
 [`BettorGridSearchCV`][sportsbet.evaluation.BettorGridSearchCV] tunes a bettor's parameters by cross-validated grid
 search, like [scikit-learn]'s [GridSearchCV]. It wraps a bettor as `estimator` and searches the values in `param_grid`,
-whose keys are the bettor's parameter names. Like the underlying bettor, it exposes `fit`, `predict`, `predict_proba`,
-`bet` and `score`. It also takes the usual scikit-learn search parameters, `scoring`, `n_jobs`, `refit`, `cv` and
+whose keys are the bettor's parameter names. It is a bettor itself, so it exposes `fit`, `predict`, `predict_proba`,
+`bet` and `score`, and it bets, stakes and predicts as the best bettor of the search does. It also takes the usual scikit-learn search parameters, `scoring`, `n_jobs`, `refit`, `cv` and
 `verbose`, with `cv` defaulting to a [TimeSeriesSplit]. You use the wrapped bettor like any other bettor, for example
 inside `backtest`.
 

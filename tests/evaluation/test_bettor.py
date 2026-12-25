@@ -1,4 +1,4 @@
-"""Test the base Bettor class."""
+"""Test the base bettor."""
 
 import re
 from typing import ClassVar
@@ -11,36 +11,12 @@ from sklearn.exceptions import NotFittedError
 
 from sportsbet.evaluation import (
     BaseBettor,
-    BaseStaking,
     ClassifierBettor,
     FixedStaking,
     KellyStaking,
     ProportionalStaking,
-    derive_market_base,
-    find_latest_odds_column,
 )
 from tests.evaluation import O_train, PushBettor, TestBettor, X_train, Y_train, build_totals_data
-
-
-def test_derive_market_base():
-    """Test the market base helper drops the status/time suffix."""
-    assert derive_market_base('moneyline_home_regulation__postplay__0min') == 'moneyline_home_regulation'
-    assert derive_market_base('total_over_1h__inplay__60min') == 'total_over_1h'
-
-
-def test_find_latest_odds_column():
-    """Test the latest odds column helper picks the most recent snapshot."""
-    columns = [
-        'bet365__moneyline_home_regulation__preplay__0min',
-        'bet365__moneyline_home_regulation__inplay__90min',
-        'bet365__moneyline_home_regulation__inplay__30min',
-        'market_average__moneyline_home_regulation__inplay__60min',
-    ]
-    assert (
-        find_latest_odds_column(columns, 'moneyline_home_regulation', provider='bet365')
-        == 'bet365__moneyline_home_regulation__inplay__90min'
-    )
-    assert find_latest_odds_column(columns, 'moneyline_draw_regulation') is None
 
 
 def test_base_bettor_abstract_raises():
@@ -180,7 +156,7 @@ def test_fit_default():
     default_init_cash, default_staking = 1e4, FixedStaking(amount=50.0)
     bettor = TestBettor()
     bettor.fit(X_train, Y_train)
-    expected = np.array([derive_market_base(col) for col in Y_train.columns])
+    expected = np.array([col.split('__', maxsplit=1)[0] for col in Y_train.columns])
     assert np.array_equal(bettor.betting_markets_, expected)
     assert bettor.init_cash_ == default_init_cash
     assert isinstance(bettor.staking_, FixedStaking)
@@ -223,62 +199,6 @@ def test_fit_strategy_parameter_wrong_type_raise_type_error():
     """Raise a type error for a staking parameter that is not a number."""
     with pytest.raises(TypeError, match='fraction must be an instance of'):
         TestBettor(stake=KellyStaking(fraction='half')).fit(X_train, Y_train)
-
-
-def test_fixed_staking_compute_stakes_amount_on_each_value_bet():
-    """Stake the amount on each value bet and nothing elsewhere."""
-    value_bets = np.array([[True, False], [False, True]])
-    stakes = FixedStaking(amount=20.0).compute_stakes(np.full((2, 2), 0.5), np.full((2, 2), 2.5), value_bets, 1000.0)
-    assert stakes.tolist() == [[20.0, 0.0], [0.0, 20.0]]
-
-
-def test_proportional_staking_compute_stakes_share_of_cash():
-    """Stake the fraction of the cash on each value bet."""
-    value_bets = np.array([[True, False]])
-    stakes = ProportionalStaking(fraction=0.02).compute_stakes(
-        np.full((1, 2), 0.5),
-        np.full((1, 2), 2.5),
-        value_bets,
-        500.0,
-    )
-    assert stakes.tolist() == [[10.0, 0.0]]
-
-
-@pytest.mark.parametrize(('fraction', 'max_fraction', 'expected'), [(0.5, 1.0, 125.0), (1.0, 0.1, 100.0)])
-def test_kelly_staking_compute_stakes_fraction_and_cap(fraction, max_fraction, expected):
-    """Stake the fraction of the Kelly stake, capped at the largest share of the cash."""
-    staking = KellyStaking(fraction=fraction, max_fraction=max_fraction)
-    stakes = staking.compute_stakes(np.array([[0.5]]), np.array([[3.0]]), np.array([[True]]), 1000.0)
-    assert stakes.tolist() == [[expected]]
-
-
-def test_kelly_staking_compute_stakes_no_edge_stakes_nothing():
-    """Stake nothing on a value bet whose Kelly stake is not positive, or whose odds are missing."""
-    stakes = KellyStaking().compute_stakes(
-        np.array([[0.2, 0.5]]),
-        np.array([[3.0, np.nan]]),
-        np.array([[True, True]]),
-        1000.0,
-    )
-    assert stakes.tolist() == [[0.0, 0.0]]
-
-
-def test_base_staking_incomplete_strategy_raise_type_error():
-    """Raise a type error when a strategy does not implement the stakes."""
-
-    class Incomplete(BaseStaking):
-        pass
-
-    with pytest.raises(TypeError, match="Can't instantiate abstract class"):
-        Incomplete()
-
-
-def test_base_staking_params_are_searchable():
-    """Expose the parameters of a strategy as nested parameters of the bettor."""
-    staking = KellyStaking(fraction=0.25)
-    params = TestBettor(stake=staking).get_params()
-    assert params['stake__fraction'] == staking.fraction
-    assert params['stake__max_fraction'] == staking.max_fraction
 
 
 @pytest.mark.parametrize(
@@ -419,26 +339,6 @@ def test_fit_lone_market_has_no_group(bettor_data):
     assert bettor.complementary_events_ == []
 
 
-def test_predict_void_share_before_fit_not_fitted_error():
-    """Test the void share cannot be predicted before fit."""
-    with pytest.raises(NotFittedError):
-        TestBettor().predict_void_share(X_train)
-
-
-def test_predict_void_share_two_outcome_markets_zero():
-    """Test markets that cannot be void have a void share of zero."""
-    bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X_train, Y_train, O_train)
-    void_shares = bettor.predict_void_share(X_train)
-    assert void_shares.shape == (len(X_train), bettor.betting_markets_.size)
-    assert not void_shares.any()
-
-
-def test_predict_void_share_empty_input():
-    """Test an empty input gives zero rows."""
-    bettor = TestBettor().fit(X_train, Y_train)
-    assert bettor.predict_void_share(X_train.iloc[:0]).shape == (0, bettor.betting_markets_.size)
-
-
 def test_bet_likely_push_worth_less_than_win():
     """Test a push is valued at the stake it returns, so 1.9 times 0.45 plus 0.2 is a value bet."""
     X, Y, O = build_totals_data([1.0, 0.0, 0.5, 1.0])
@@ -452,3 +352,83 @@ def test_classes_line_market_can_be_void():
     X, Y, O = build_totals_data([1.0, 0.0, 0.5, 1.0])
     bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X, Y, O)
     assert bettor.classes_[0].tolist() == [0.0, 0.5, 1.0]
+
+
+def test_get_params_defaults_in_signature():
+    """Put the default cash and stake in the signature."""
+    default_init_cash, default_stake = 1e4, 50.0
+    params = TestBettor().get_params()
+    assert params['init_cash'] == default_init_cash
+    assert params['stake'] == default_stake
+
+
+def test_bet_uses_latest_odds():
+    """Bet on the odds of the latest moment, not those of an earlier one."""
+    index = pd.DatetimeIndex(pd.to_datetime(['2024-01-01', '2024-01-02']), name='date')
+    X = pd.DataFrame({'feature': [0.0, 1.0]}, index=index)
+    markets = ['total_over_regulation', 'total_under_regulation']
+    Y = pd.DataFrame({f'{market}__postplay__0min': [1, 0] for market in markets}, index=index)
+    O = pd.DataFrame(
+        {
+            'market_average__total_over_regulation__preplay__0min': [1.5, 1.5],
+            'market_average__total_over_regulation__preplay__60min': [2.0, 2.0],
+            'market_average__total_under_regulation__preplay__0min': [1.5, 1.5],
+            'market_average__total_under_regulation__preplay__60min': [1.5, 1.5],
+        },
+        index=index,
+    )
+    bettor = TestBettor().fit(X, Y, O)
+    assert bettor.bet(X, O).tolist() == [[True, False], [True, False]]
+
+
+def test_classes_before_fit_attribute_error():
+    """Raise an attribute error when the classes are read before fit."""
+    with pytest.raises(AttributeError, match='classes_'):
+        _ = TestBettor().classes_
+
+
+def test_fit_incompatible_markets_value_error():
+    """Raise a value error when the odds name other markets than the targets."""
+    O = O_train.drop(columns=[col for col in O_train.columns if 'moneyline_home_regulation' in col])
+    with pytest.raises(ValueError, match='Output and odds data column names are not compatible'):
+        TestBettor().fit(X_train, Y_train, O)
+
+
+def test_bet_odds_without_selected_market_value_error():
+    """Raise a value error when the odds lack a selected market."""
+    bettor = TestBettor().fit(X_train, Y_train, O_train)
+    O = O_train.drop(columns=[col for col in O_train.columns if 'moneyline_home_regulation' in col])
+    with pytest.raises(ValueError, match='Odds data do not include selected betting markets'):
+        bettor.bet(X_train, O)
+
+
+class OneColumnBettor(TestBettor):
+    """Test bettor that predicts one column of probabilities whatever the number of markets."""
+
+    __test__ = False
+
+    def _predict_proba(self, X, O):
+        return np.full((len(X), 1), 0.5)
+
+
+def test_predict_proba_incompatible_shape_type_error():
+    """Raise a type error when the probabilities do not have one column per selected market."""
+    bettor = OneColumnBettor().fit(X_train, Y_train)
+    with pytest.raises(TypeError, match='Predicted probabilities and selected betting markets'):
+        bettor.predict_proba(X_train)
+
+
+class OneColumnRefundBettor(TestBettor):
+    """Test bettor that predicts one column of refund probabilities whatever the number of markets."""
+
+    __test__ = False
+
+    def _predict_refund_proba(self, X, O):
+        return np.zeros((len(X), 1))
+
+
+def test_bet_incompatible_refund_shape_type_error():
+    """Raise a type error when the refund probabilities do not have one column per selected market."""
+    bettor = OneColumnRefundBettor().fit(X_train, Y_train, O_train)
+    with pytest.raises(TypeError, match='Predicted refund probabilities and selected betting markets'):
+        bettor.bet(X_train, O_train)

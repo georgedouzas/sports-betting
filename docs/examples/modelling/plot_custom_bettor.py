@@ -34,7 +34,8 @@ class BaseRateBettor(BaseBettor):
         self.rates_ = Y.mean().to_numpy()
         return self
 
-    def _predict_proba(self, X):
+    def _predict_proba(self, X, O):
+        # `O` holds the odds, or `None` when the caller gives none. This bettor does not need them.
         rates = np.tile(self.rates_, (len(X), 1))
         return rates / rates.sum(axis=1, keepdims=True)
 

@@ -8,10 +8,11 @@ The library ships a base contract, a classifier bettor, an odds comparison betto
 ## Requirements
 
 ### Requirement: Bettor contract
-`BaseBettor(betting_markets=None, init_cash=None, stake=None)` SHALL be an abstract scikit-learn multi-output
-classifier. A subclass MUST implement `_fit(X, Y, O)` and `_predict_proba(X)`. It SHALL then provide `fit`,
-`predict_proba`, `predict`, `bet` and `score`, and work with `backtest` and `BettorGridSearchCV`. A subclass missing
-either method SHALL raise `TypeError` when instantiated.
+`BaseBettor(betting_markets=None, init_cash=10000.0, stake=50.0)` SHALL be an abstract scikit-learn multi-output
+classifier. A subclass MUST implement `_fit(X, Y, O)` and `_predict_proba(X, O)`, where `O` is the odds or `None`, and
+MAY implement `_predict_refund_proba(X, O)`. It SHALL then provide `fit`, `predict_proba`, `predict`, `bet` and `score`,
+and work with `backtest` and `BettorGridSearchCV`. A subclass missing either method SHALL raise `TypeError` when
+instantiated.
 
 #### Scenario: An incomplete bettor
 - **GIVEN** a subclass of `BaseBettor` that implements neither method
@@ -23,6 +24,10 @@ either method SHALL raise `TypeError` when instantiated.
 - **WHEN** the user fits it on the England sample with `betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']` and calls
   `bet(X, O)`
 - **THEN** the result has shape `(380, 3)`
+
+#### Scenario: The defaults are in the signature
+- **WHEN** the user reads `OddsComparisonBettor().get_params()`
+- **THEN** `init_cash` is `10000.0` and `stake` is `50.0`
 
 ### Requirement: Fit input validation
 `fit(X, Y, O=None)` SHALL require `X` to be a DataFrame with a `DatetimeIndex` and `Y` to be a DataFrame, and SHALL
@@ -132,24 +137,8 @@ class sets `COMPLEMENTARY_EVENTS`, which then gives the groups as they are.
 - **WHEN** a bettor is fitted on `moneyline_draw_regulation` alone
 - **THEN** `complementary_events_` is empty
 
-### Requirement: Market name helpers
-`derive_market_base(market)` SHALL return the part of a column name before the first `__`.
-`find_latest_odds_column(columns, base, provider=None)` SHALL return the odds column of market `base`, and of
-`provider` when given, at the latest moment by status rank and then event time, or `None` when no column matches.
-
-#### Scenario: The base of a target column
-- **WHEN** the user calls `derive_market_base('total_over_regulation__inplay__60min')`
-- **THEN** it returns `'total_over_regulation'`
-
-#### Scenario: The latest odds column of a provider
-- **GIVEN** the columns `bet365__moneyline_home_regulation__preplay__0min`, `bet365__moneyline_home_regulation__inplay__90min`,
-  `bet365__moneyline_home_regulation__inplay__30min` and `market_average__moneyline_home_regulation__inplay__60min`
-- **WHEN** the user calls `find_latest_odds_column(columns, 'moneyline_home_regulation', provider='bet365')`
-- **THEN** it returns `'bet365__moneyline_home_regulation__inplay__90min'`
-- **AND** `find_latest_odds_column(columns, 'moneyline_draw_regulation')` returns `None`
-
 ### Requirement: Predicted labels
-`predict(X)` SHALL return a boolean array that is `True` where the predicted probability exceeds `0.5`.
+`predict(X, O=None)` SHALL return a boolean array that is `True` where the predicted probability exceeds `0.5`.
 
 #### Scenario: Label shape
 - **GIVEN** a bettor fitted with three markets on 380 matches
@@ -158,10 +147,10 @@ class sets `COMPLEMENTARY_EVENTS`, which then gives the groups as they are.
 
 ### Requirement: Value bets
 `bet(X, O)` SHALL raise `NotFittedError` before fit and use, per market, the latest odds column. A market SHALL be a
-value bet where its odds times its win probability plus its void share exceeds one. Within a complementary group, a
-row keeps at most the bet with the highest expected return. It SHALL return a boolean array of one row per match and
-one column per selected market, in the order of `betting_markets_`. Odds lacking a selected market SHALL raise
-`ValueError`.
+value bet where its odds times its win probability plus its refund probability exceeds one. Within a complementary
+group, a row keeps at most the bet with the highest expected return. It SHALL return a boolean array of one row per
+match and one column per selected market, in the order of `betting_markets_`. Odds lacking a selected market SHALL
+raise `ValueError`.
 
 #### Scenario: Shape and type
 - **GIVEN** a bettor fitted on `X` and `Y`
@@ -179,8 +168,8 @@ one column per selected market, in the order of `betting_markets_`. Odds lacking
 - **THEN** the first column is true exactly for the rows where `moneyline_home_regulation` is the value bet
 
 #### Scenario: A likely push is worth less than a win
-- **GIVEN** a bettor that predicts, for `total_over_regulation` at odds 1.9, a win probability of 0.45 and a void share
-  of 0.2
+- **GIVEN** a bettor that predicts, for `total_over_regulation` at odds 1.9, a win probability of 0.45 and a refund
+  probability of 0.2
 - **WHEN** the user calls `bet(X, O)`
 - **THEN** the market is a value bet, since 1.9 times 0.45 plus 0.2 is 1.055
 
@@ -199,10 +188,10 @@ carries, in ascending order. Before fit, reading `classes_` SHALL raise `Attribu
 - **THEN** the entry of `total_over_regulation` includes `0.5`
 
 ### Requirement: ClassifierBettor
-`ClassifierBettor(classifier, betting_markets=None, init_cash=None, stake=None)` SHALL fit a clone of `classifier` on
+`ClassifierBettor(classifier, betting_markets=None, init_cash=10000.0, stake=50.0)` SHALL fit a clone of `classifier` on
 `X` and the selected `Y` columns, store it as `classifier_`, and derive from its class probabilities each market's win
-probability and void share by "Void shares". A `classifier` that is not a scikit-learn classifier SHALL raise
-`TypeError` at fit. The odds `O` SHALL be optional at fit.
+probability and refund probability by "Refund probabilities". A `classifier` that is not a scikit-learn classifier SHALL
+raise `TypeError` at fit. It SHALL ignore `O`, which is optional throughout.
 
 #### Scenario: A regressor is refused
 - **WHEN** the user calls `ClassifierBettor(DummyRegressor()).fit(X, Y)`
@@ -219,46 +208,29 @@ probability and void share by "Void shares". A `classifier` that is not a scikit
 - **THEN** the result has one row per fixture, one column per market and dtype `bool`
 
 ### Requirement: OddsComparisonBettor
-`OddsComparisonBettor(odds_types=None, alpha=0.05, betting_markets=None, init_cash=None, stake=None)` SHALL append `O`
-to `X` and estimate each market's win probability as one over the mean of the latest odds of `odds_types`, minus
-`alpha`, clipped at zero, with missing values as zero. Its void share SHALL be zero, since the odds alone do not say
-how likely a push is. It MUST receive `O` at fit, or `ValueError` SHALL be raised with
-`Input data do not include any odds columns.`
+`OddsComparisonBettor(alpha=0.05, betting_markets=None, init_cash=10000.0, stake=50.0)` SHALL estimate each market's win
+probability as one over its latest odds in `O`, minus `alpha`, clipped at zero, with missing odds as zero. Its refund
+probability SHALL be zero, since the odds alone do not say how likely a push is. It MUST receive `O` at fit and at
+prediction, or `ValueError` SHALL be raised with `` `OddsComparisonBettor` requires the odds data `O` ``.
 
 #### Scenario: Fit without odds
 - **WHEN** the user calls `OddsComparisonBettor().fit(X, Y)`
-- **THEN** a `ValueError` is raised whose message contains `Input data do not include any odds columns.`
+- **THEN** a `ValueError` is raised whose message contains `` `OddsComparisonBettor` requires the odds data `O` ``
 
 #### Scenario: Any number of markets can be backtested
 - **WHEN** the user backtests `OddsComparisonBettor(alpha=0.03, betting_markets=['moneyline_home_regulation'])` on the
   England sample
 - **THEN** the results are not empty
 
-### Requirement: Odds types and alpha of OddsComparisonBettor
-`odds_types` SHALL be `None` or a list of provider names present in the odds. `None` SHALL resolve to
-`['market_average']` when that provider is present, and to every provider sorted otherwise. A value that is not a list
-of strings SHALL raise `TypeError`, and an absent provider SHALL raise `ValueError`. `alpha` MUST be a `float`, or
-`TypeError` SHALL be raised, and MUST lie in `[0.0, 1.0]`, or `ValueError` SHALL be raised.
+#### Scenario: Prediction without odds
+- **GIVEN** an `OddsComparisonBettor` fitted on `X`, `Y` and `O`
+- **WHEN** the user calls `predict_proba(X)`
+- **THEN** a `ValueError` is raised whose message contains `` `OddsComparisonBettor` requires the odds data `O` ``
 
-#### Scenario: Default odds types
-- **WHEN** the user fits `OddsComparisonBettor()` with `O` from the `market_average` provider
-- **THEN** `odds_types_` is `['market_average']`
-
-#### Scenario: Odds types that are not a list
-- **WHEN** the user fits `OddsComparisonBettor(odds_types='market_average')` with `O`
-- **THEN** a `TypeError` is raised whose message contains `` Parameter `odds_types` ``
-
-#### Scenario: An absent provider
-- **WHEN** the user fits `OddsComparisonBettor(odds_types=['williamhill'])` with `O`
-- **THEN** a `ValueError` is raised whose message contains `` Parameter `odds_types` ``
-
-#### Scenario: An integer alpha
-- **WHEN** the user fits `OddsComparisonBettor(alpha=3)` with `O`
-- **THEN** a `TypeError` is raised whose message contains `alpha must be an instance of float`
-
-#### Scenario: An alpha outside the range
-- **WHEN** the user fits `OddsComparisonBettor(alpha=1.4)` with `O`
-- **THEN** a `ValueError` is raised whose message contains `alpha == 1.4, must be`
+#### Scenario: One over the odds minus alpha
+- **GIVEN** an `OddsComparisonBettor(alpha=0.05)` fitted on `moneyline_home_regulation` alone
+- **WHEN** the user calls `predict_proba(X, O)` for a match whose latest home odds are `2.0`
+- **THEN** the probability of that match is `0.45`
 
 ### Requirement: Save and load a bettor
 `save_bettor(bettor, path)` SHALL write the bettor to `path` with cloudpickle and return `None`. `load_bettor(path)`
@@ -287,8 +259,8 @@ A market outside the market model belongs to a group only through `COMPLEMENTARY
 - **THEN** the fit succeeds
 
 ### Requirement: Predicted win probabilities
-`predict_proba(X)` SHALL raise `NotFittedError` before fit and check that `X` has the fitted feature names. It SHALL
-return each selected market's win probability, a half win counting as half, with the shape `(len(X), number of
+`predict_proba(X, O=None)` SHALL raise `NotFittedError` before fit and check that `X` has the fitted feature names. It
+SHALL return each selected market's win probability, a half win counting as half, with the shape `(len(X), number of
 selected markets)`, and an empty `X` gives zero rows. A `_predict_proba` result of another width SHALL raise
 `TypeError`. A moneyline group whose members are all selected SHALL be scaled to sum to one, and a line group SHALL NOT.
 
@@ -297,13 +269,26 @@ selected markets)`, and an empty `X` gives zero rows. A `_predict_proba` result 
 - **WHEN** the user calls `predict_proba(X)` on the 380 England matches
 - **THEN** the result has shape `(380, 3)` and each row sums to one
 
-### Requirement: Void shares
-`predict_void_share(X)` SHALL raise `NotFittedError` before fit, and SHALL return, per match and selected market, the
-expected share of the stake returned as void, with the shape of `predict_proba`. From the probability `P(v)` of each
-settled value `v`, the win probability SHALL be `P(1) + P(0.75) / 2` and the void share
-`P(0.5) + P(0.75) / 2 + P(0.25) / 2`. A market that cannot be void SHALL have a void share of zero.
+### Requirement: Alpha of OddsComparisonBettor
+`alpha` MUST be a `float`, or `fit` SHALL raise `TypeError`, and MUST lie in `[0.0, 1.0]`, or `fit` SHALL raise
+`ValueError`. After fit, `alpha_` SHALL hold the checked value.
 
-#### Scenario: Two-outcome markets
-- **GIVEN** a `ClassifierBettor` fitted on the regulation moneyline markets
-- **WHEN** the user calls `predict_void_share(X)`
-- **THEN** every value is zero
+#### Scenario: An integer alpha
+- **WHEN** the user fits `OddsComparisonBettor(alpha=3)` with `O`
+- **THEN** a `TypeError` is raised whose message contains `alpha must be an instance of float`
+
+#### Scenario: An alpha outside the range
+- **WHEN** the user fits `OddsComparisonBettor(alpha=1.4)` with `O`
+- **THEN** a `ValueError` is raised whose message contains `alpha == 1.4, must be`
+
+### Requirement: Refund probabilities
+A bettor's refund probability SHALL be, per match and selected market, the chance the stake comes back, a half refund
+counting as half. `_predict_refund_proba(X, O)` SHALL give it, and SHALL default to zero. `ClassifierBettor` SHALL
+derive it from the probability `P(v)` of each settled value `v` as `P(0.5) + P(0.75) / 2 + P(0.25) / 2`, and its win
+probability as `P(1) + P(0.75) / 2`. A result of another width SHALL make `bet` raise `TypeError`.
+
+#### Scenario: Refunds from quarter classes
+- **GIVEN** a `ClassifierBettor` fitted on totals settled `1.0`, `0.75`, `0.5` and `0.25`, at odds 1.9 on both sides
+- **WHEN** the user calls `bet(X, O)`
+- **THEN** the over, at win probability 0.375 and refund probability 0.5, is a value bet
+- **AND** the under, at win probability 0.125 and refund probability 0.5, is not
