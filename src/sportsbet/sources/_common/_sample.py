@@ -35,7 +35,7 @@ class SampleSource:
             for param in PARAMS
         ]
 
-    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
         """Get the long snapshots of the bundled files.
 
         Args:

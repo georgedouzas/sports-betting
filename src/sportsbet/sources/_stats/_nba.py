@@ -95,15 +95,19 @@ class NBAStats(BaseStatsSource):
         ('nba', 'basketball')
         >>> # Getting its items costs one request, for the list of seasons. A season is named by the year it ends in, so
         >>> # 2026 is the 2025-26 season, and is held a month at a time. No items have no data.
-        >>> source.get_data([]).empty
+        >>> source.get_data(items=[]).empty
         True
     """
 
     sport: ClassVar[str | None] = 'basketball'
     name: ClassVar[str] = 'nba'
 
-    def get_items(self: Self) -> list[Item]:
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get one item per month of every season ESPN lists.
+
+        Args:
+            param_grid:
+                Ignored, since the source lists every item it holds and the grid selects among them.
 
         Returns:
             items:
@@ -119,7 +123,7 @@ class NBAStats(BaseStatsSource):
             for offset, month in MONTHS
         ]
 
-    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
         """Get the long statistics snapshots of the months.
 
         Args:

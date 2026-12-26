@@ -42,7 +42,7 @@ def test_build_dataloader_keyed_odds_without_key_raise_build_error(monkeypatch: 
 
 
 def test_build_dataloader_keyed_odds_reads_settings(monkeypatch: pytest.MonkeyPatch):
-    """Pass the markets, regions and parsed moments to the keyed odds source."""
+    """Pass the markets and regions to the keyed odds source."""
     monkeypatch.setenv('SECRET_ODDS', 'key')
     dataloader = build_dataloader(
         stats='nba',
@@ -50,20 +50,10 @@ def test_build_dataloader_keyed_odds_reads_settings(monkeypatch: pytest.MonkeyPa
         odds_key_env='SECRET_ODDS',
         odds_markets=['h2h'],
         odds_regions=['us'],
-        odds_moments=['preplay:0', 'inplay:45'],
     )
     odds = dataloader.odds
     assert isinstance(odds, OddsApi)
     assert (odds.key_env, odds.markets, odds.regions) == ('SECRET_ODDS', ['h2h'], ['us'])
-    assert odds.moments == [('preplay', 0), ('inplay', 45)]
-
-
-@pytest.mark.parametrize('moment', ['halftime:45', 'inplay:late', 'inplay'])
-def test_build_dataloader_malformed_moment_raise_build_error(monkeypatch: pytest.MonkeyPatch, moment: str):
-    """Raise a build error for a moment that is not a known status and a minute."""
-    monkeypatch.setenv('ODDS_API_KEY', 'key')
-    with pytest.raises(BuildError, match='should be a status and a minute'):
-        build_dataloader(stats='nba', odds='odds-api', odds_moments=[moment])
 
 
 def test_build_dataloader_aliases_pair_names():

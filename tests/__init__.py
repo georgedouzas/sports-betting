@@ -34,28 +34,37 @@ class _FrameStats(BaseStatsSource):
     def __init__(self: '_FrameStats', frame: pd.DataFrame) -> None:
         self.frame = frame
 
-    def get_items(self: '_FrameStats') -> list[Item]:
+    def _get_items(self: '_FrameStats', param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         return _list_frame_items(self.frame)
 
-    def get_data(self: '_FrameStats', items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: '_FrameStats', items: list[Item]) -> pd.DataFrame:
         return _select_frame_rows(self.frame, items)
 
 
 class _FrameOdds(BaseOddsSource):
-    """The odds a test built itself, served as a source that prices the matches of the statistics."""
+    """The odds a test built itself, served as a source that prices the kick-offs the grid names."""
 
     name: ClassVar[str] = 'frames'
     sport: ClassVar[str | None] = None
-    needs_schedule: ClassVar[bool] = True
 
     def __init__(self: '_FrameOdds', frame: pd.DataFrame) -> None:
         self.frame = frame
 
-    def get_items(self: '_FrameOdds', schedule: pd.DataFrame | None = None) -> list[Item]:
-        return _list_frame_items(self.frame)
+    def _list_kickoffs(self: '_FrameOdds') -> pd.DataFrame:
+        """Return the season and kick-off instant in UTC of each row."""
+        return self.frame[SEASON_COLS].assign(date=pd.to_datetime(self.frame['date'], utc=True))
 
-    def get_data(self: '_FrameOdds', items: list[Item]) -> pd.DataFrame:
-        return _select_frame_rows(self.frame, items)
+    def _get_items(self: '_FrameOdds', param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
+        if self.frame.empty:
+            return []
+        kickoffs = self._list_kickoffs().drop_duplicates().to_dict('records')
+        return [Item(url=f'file:///{kickoff["league"]}/{kickoff["date"]}', params=kickoff) for kickoff in kickoffs]
+
+    def _get_data(self: '_FrameOdds', items: list[Item]) -> pd.DataFrame:
+        if self.frame.empty:
+            return self.frame
+        wanted = {tuple(item.params.values()) for item in items}
+        return self.frame[[key in wanted for key in self._list_kickoffs().itertuples(index=False, name=None)]]
 
 
 def build_snapshots_dataloader(

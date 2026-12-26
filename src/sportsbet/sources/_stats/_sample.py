@@ -4,7 +4,7 @@
 # License: MIT
 
 
-from typing import Self
+from typing import Any, Self
 
 from .._base import BaseStatsSource
 from .._common._sample import SampleSource
@@ -27,13 +27,17 @@ class SampleSoccerStats(SampleSource, BaseStatsSource):
         >>> [item.params for item in items]
         [{'league': 'England', 'division': 1, 'year': 2024}, {'league': 'Spain', 'division': 1, 'year': 2024}]
         >>> # The data of one season is its long snapshots.
-        >>> snapshots = source.get_data(items[:1])
+        >>> snapshots = source.get_data(items=items[:1])
         >>> sorted(snapshots['event_status'].unique())
         ['inplay', 'postplay', 'preplay']
     """
 
-    def get_items(self: Self) -> list[Item]:
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get the bundled statistics file of every sample season.
+
+        Args:
+            param_grid:
+                Ignored, since the source lists every item it holds and the grid selects among them.
 
         Returns:
             items:

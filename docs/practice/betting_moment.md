@@ -139,20 +139,20 @@ def build_snapshots():
 class LiveStats(BaseStatsSource):
     name, sport = 'live', 'soccer'
 
-    def get_items(self):
+    def _get_items(self, param_grid):
         return [SEASON]
 
-    def get_data(self, items):
+    def _get_data(self, items):
         return build_snapshots()[0] if items else pd.DataFrame()
 
 
 class LiveOdds(BaseOddsSource):
     name, sport = 'live', None
 
-    def get_items(self, schedule=None):
+    def _get_items(self, param_grid):
         return [SEASON]
 
-    def get_data(self, items):
+    def _get_data(self, items):
         return build_snapshots()[1] if items else pd.DataFrame()
 
 

@@ -31,7 +31,7 @@ os.environ['ODDS_API_KEY'] = 'your-key'
 # Every market, region and moment is a separate request. Each one adds to the work.
 
 odds = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
-odds.name, odds.needs_schedule
+odds.name
 
 # %%
 # It sells every sport, so it carries no sport of its own and takes the sport of the statistics you pair it with.
@@ -42,20 +42,15 @@ odds.name, odds.needs_schedule
 # Your key never reaches the data
 # -------------------------------
 #
-# It holds items only for the matches of a schedule, one per snapshot it would buy. The source adds the key to a
-# request at the moment it makes it, so the key is never part of an item and is never written to disk.
+# The vendor sells a snapshot of an instant and lists no seasons, so a grid names what to buy: the season, the kick-offs
+# as `date`, and the moments as `event_status` and `event_time` in minutes, one dictionary per moment. Without a moment
+# it buys the closing price. Each kick-off and moment is one snapshot, and each season also gets its live odds. The
+# source adds the key to a request at the moment it makes it, so the key is never part of an item and is never written
+# to disk.
 
-schedule = pd.DataFrame(
-    {
-        'date': [pd.Timestamp('2024-11-15 00:30', tz='UTC')],
-        'league': ['NBA'],
-        'division': [1],
-        'year': [2025],
-        'event_status': ['preplay'],
-        'event_time': [pd.Timedelta(0)],
-    },
-)
-items = odds.get_items(schedule)
+kickoff = pd.Timestamp('2024-11-15 00:30', tz='UTC')
+season = {'league': ['NBA'], 'division': [1], 'year': [2025], 'date': [kickoff]}
+items = odds.get_items(param_grid=[season, {**season, 'event_status': ['inplay'], 'event_time': [24]}])
 [item.params for item in items]
 
 # %%

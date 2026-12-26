@@ -1,6 +1,6 @@
 """Fixtures of the dataloader tests."""
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pandas as pd
 import pytest
@@ -35,10 +35,10 @@ class _Feed:
     def __init__(self: '_Feed', fetched: list[str]) -> None:
         self.fetched = fetched
 
-    def get_items(self: '_Feed') -> list[Item]:
+    def _get_items(self: '_Feed', param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         return [Item(url=f'file:///{param["year"]}', params=param) for param in [*PARAMS, CURRENT]]
 
-    def get_data(self: '_Feed', items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: '_Feed', items: list[Item]) -> pd.DataFrame:
         keys = ['current' if item.params == CURRENT else f'train_{item.params["year"]}' for item in items]
         self.fetched.extend(keys)
         return pd.DataFrame(_rows(keys, played='current' not in keys))

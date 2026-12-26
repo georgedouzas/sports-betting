@@ -42,7 +42,7 @@ FIXTURES_FEED = (
 def _read(source, serve, feed=FEED):
     """Return the data of the test season, its file answered with the given feed."""
     serve(MODULE, lambda url: feed.encode(ENCODING))
-    return source.get_data([Item(url=INDEX[0][3], params=SEASON)])
+    return source.get_data(items=[Item(url=INDEX[0][3], params=SEASON)])
 
 
 def _answer_feed(url):
@@ -203,7 +203,7 @@ def test_get_data_addressable_in_wall_clock_time(sources, serve):
 def test_get_data_fixtures_without_season_file(sources, serve):
     """Give the upcoming matches of a fixtures item without its season file a pre-play row with no form."""
     serve(MODULE, lambda url: FIXTURES_FEED.encode(ENCODING))
-    stats, odds = (source.get_data([Item(url=FIXTURES_URL, params=SEASON)]) for source in sources)
+    stats, odds = (source.get_data(items=[Item(url=FIXTURES_URL, params=SEASON)]) for source in sources)
     assert stats[['league', 'home_team', 'away_team', 'event_status']].to_numpy().tolist() == [
         ['England', 'Arsenal', 'Chelsea', 'preplay'],
     ]

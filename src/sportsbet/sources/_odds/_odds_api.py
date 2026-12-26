@@ -7,12 +7,13 @@
 import json
 import os
 from datetime import UTC, datetime
+from itertools import product
 from typing import Any, ClassVar, Self
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import pandas as pd
 
-from ...core import EVENT_COLS
+from ...core import GROUPS_COLS
 from .._base import BaseOddsSource
 from .._fetcher import Item, download
 
@@ -66,7 +67,8 @@ SOCCER_PERIOD_SUFFIXES = {**PERIOD_SUFFIXES, 'h2': '2h'}
 SOCCER = 'soccer'
 TOTAL_SIDES = {'Over': 'over', 'Under': 'under'}
 REGIONS = ['eu']
-MOMENTS = [('preplay', 0), ('inplay', 45)]
+CLOSING_MOMENT = ('preplay', 0)
+PRICED_STATUSES = ('preplay', 'inplay')
 CLOSING_OFFSET = pd.Timedelta(minutes=-1)
 SNAPSHOT_TOLERANCE = pd.Timedelta(minutes=5)
 HISTORICAL_START = pd.Timestamp('2020-06-06', tz='UTC')
@@ -76,6 +78,12 @@ SNAPSHOT_MINUTES = 5
 def _get_now() -> pd.Timestamp:
     """Return the current instant."""
     return pd.Timestamp(datetime.now(tz=UTC))
+
+
+def _convert_utc(date: pd.Timestamp | str) -> pd.Timestamp:
+    """Return an instant in UTC, taking a naive one to be in UTC already."""
+    timestamp = pd.Timestamp(date)
+    return timestamp.tz_localize(UTC) if timestamp.tz is None else timestamp.tz_convert(UTC)
 
 
 def _format_timestamp(moment: pd.Timestamp) -> str:
@@ -182,67 +190,72 @@ class OddsApi(BaseOddsSource):
         regions:
             The bookmaker regions, e.g. `['eu', 'uk']`. The default `None` uses `['eu']`.
 
-        moments:
-            The moments of a match to price, as `(event_status, minutes)` pairs.
-            The default `None` prices the moments the statistics carry.
-
     Examples:
         >>> import pandas as pd
         >>> from sportsbet.sources import OddsApi
         >>> source = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
-        >>> source.name, source.needs_schedule
-        ('odds_api', True)
+        >>> source.name
+        'odds_api'
         >>> # It carries no sport of its own and takes the sport it is paired with.
         >>> source.sport is None
         True
-        >>> # It holds items only for the matches of a schedule, one per snapshot and one for the live odds.
-        >>> schedule = pd.DataFrame({'date': [pd.Timestamp('2024-08-16 19:00', tz='UTC')], 'league': ['England'],
-        ...                          'division': [1], 'year': [2025], 'event_status': ['preplay'],
-        ...                          'event_time': [pd.Timedelta(0)]})
-        >>> [item.params for item in source.get_items(schedule)][0]
-        {'league': 'England', 'division': 1, 'year': 2025, 'event_status': 'preplay', 'event_time': 0}
+        >>> # The vendor sells snapshots of an instant, so a grid names the seasons, the kick-offs and the moments.
+        >>> kickoff = pd.Timestamp('2024-08-16 19:00', tz='UTC')
+        >>> grid = [
+        ...     {'league': ['England'], 'division': [1], 'year': [2025], 'date': [kickoff]},
+        ...     {'league': ['England'], 'division': [1], 'year': [2025], 'date': [kickoff],
+        ...      'event_status': ['inplay'], 'event_time': [45]},
+        ... ]
+        >>> items = source.get_items(param_grid=grid)
+        >>> # Each kick-off is priced at its moments, the closing price by default, and each season live.
+        >>> [(item.params.get('event_status'), item.params.get('event_time')) for item in items]
+        [('preplay', 0), (None, None), ('inplay', 45)]
         >>> # The key is added only when the request is made, so it is never in an item.
-        >>> any('apiKey' in item.url for item in source.get_items(schedule))
+        >>> any('apiKey' in item.url for item in items)
         False
     """
 
     name: ClassVar[str] = 'odds_api'
-    needs_schedule: ClassVar[bool] = True
 
     def __init__(
         self: Self,
         key_env: str,
         markets: list[str] | None = None,
         regions: list[str] | None = None,
-        moments: list[tuple[str, int]] | None = None,
     ) -> None:
         self.key_env = key_env
         self.markets = markets
         self.regions = regions
-        self.moments = moments
 
-    def _resolve_settings(self: Self) -> tuple[list[str], list[str], list[tuple[str, int]]]:
-        """Return the markets, regions and moments, defaulted."""
+    def _resolve_settings(self: Self) -> tuple[list[str], list[str]]:
+        """Return the markets and regions, defaulted."""
         markets = self.markets if self.markets is not None else MARKETS
         regions = self.regions if self.regions is not None else REGIONS
-        moments = self.moments if self.moments is not None else MOMENTS
-        return markets, regions, moments
+        return markets, regions
 
     @staticmethod
-    def _list_moments(schedule: pd.DataFrame) -> list[tuple[str, int]]:
-        """Return the moments the statistics carry."""
-        moments = schedule[list(EVENT_COLS)].drop_duplicates()
-        return sorted(
-            {
-                (event_status, int(pd.Timedelta(event_time).total_seconds() // 60))
-                for event_status, event_time in moments.itertuples(index=False)
-                if event_status != 'postplay'
-            },
-        )
+    def _check_seasons(grid: dict[str, list[Any]]) -> None:
+        """Check a grid names the seasons, which the vendor does not list."""
+        missing = [key for key in GROUPS_COLS if key not in grid]
+        if missing:
+            error_msg = f'`OddsApi` holds no catalogue of seasons, so every grid should name {", ".join(missing)}.'
+            raise ValueError(error_msg)
+
+    @staticmethod
+    def _list_moments(grid: dict[str, list[Any]]) -> list[tuple[str, int]]:
+        """Return the moments a grid prices, the closing price unless it names others."""
+        statuses = grid.get('event_status', [CLOSING_MOMENT[0]])
+        minutes = grid.get('event_time', [CLOSING_MOMENT[1]])
+        moments = list(product(statuses, minutes))
+        for event_status, minute in moments:
+            if event_status not in PRICED_STATUSES or (event_status == CLOSING_MOMENT[0] and minute != 0):
+                error_msg = f'`OddsApi` cannot price the moment `{event_status}` at {minute} minutes.'
+                raise ValueError(error_msg)
+        return moments
 
     def _build_query(self: Self) -> dict[str, str]:
         """Return the query parameters the vendor expects."""
-        markets, regions, _ = self._resolve_settings()
+        markets, regions = self._resolve_settings()
         return {'regions': ','.join(regions), 'markets': ','.join(markets), 'oddsFormat': 'decimal'}
 
     def _read_historical_records(self: Self, item: Item, events: list[dict]) -> list[dict]:
@@ -311,46 +324,54 @@ class OddsApi(BaseOddsSource):
         separator = '&' if '?' in url else '?'
         return f'{url}{separator}apiKey={os.environ[self.key_env]}'
 
-    def get_items(self: Self, schedule: pd.DataFrame | None = None) -> list[Item]:
-        """Get one item per snapshot the scheduled matches need, matches kicking off together sharing one.
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
+        """Get one item per kick-off and moment of each season the grid names, and one item for its live odds.
 
-        Each item's `params` carry the season and the moment it prices, `event_status` and `event_time` in minutes.
-        A league also gets one item for its live odds, whose `params` carry the season alone.
+        Each historical item's `params` carry the season, the kick-off `date` and the moment it prices, `event_status`
+        and `event_time` in minutes. The live item's `params` carry the season alone.
 
         Args:
-            schedule:
-                The matches to price, with their kick-off instants and the moments the statistics carry.
+            param_grid:
+                The seasons to price, naming `league`, `division` and `year`, the kick-offs as `date` and the moments as
+                `event_status` and `event_time` in minutes.
 
         Returns:
             items:
-                The items. None without a schedule, since a season does not say when its matches are played.
+                The items, without duplicates.
+
+        Raises:
+            ValueError:
+                When the grid does not name the seasons, or names a moment the vendor cannot price.
         """
-        if schedule is None or schedule.empty:
-            return []
-        _, _, moments = self._resolve_settings()
-        if self.moments is None:
-            moments = self._list_moments(schedule)
+        if param_grid is None:
+            error_msg = f'`OddsApi` holds no catalogue of seasons, so every grid should name {", ".join(GROUPS_COLS)}.'
+            raise ValueError(error_msg)
         sports = {(league, division): sport for sport, (league, division) in LEAGUES_MAPPING.items()}
+        query = self._build_query()
         now = _get_now()
+        items: dict[tuple, Item] = {}
+        for grid in param_grid:
+            self._check_seasons(grid)
+            moments = self._list_moments(grid)
+            for league, division, year in product(grid['league'], grid['division'], grid['year']):
+                sport = sports.get((league, division))
+                if sport is None:
+                    continue
+                season = {'league': league, 'division': division, 'year': year}
+                for date, (event_status, minutes) in product(grid.get('date', []), moments):
+                    offset = CLOSING_OFFSET if event_status == CLOSING_MOMENT[0] else pd.Timedelta(minutes=minutes)
+                    snapshot = _convert_utc(date) + offset
+                    if not HISTORICAL_START <= snapshot < now:
+                        continue
+                    historical_query = urlencode({**query, 'date': _format_timestamp(snapshot)})
+                    url = f'{HISTORICAL_URL.format(sport=sport)}?{historical_query}'
+                    params = {**season, 'date': date, 'event_status': event_status, 'event_time': minutes}
+                    items.setdefault((url, *params.values()), Item(url=url, params=params))
+                live_url = f'{LIVE_URL.format(sport=sport)}?{urlencode(query)}'
+                items.setdefault((live_url, *season.values()), Item(url=live_url, params=season))
+        return list(items.values())
 
-        items: list[Item] = []
-        for (league, division, year), matches in schedule.groupby(['league', 'division', 'year']):
-            sport = sports.get((league, division))
-            if sport is None:
-                continue
-            season = {'league': league, 'division': division, 'year': year}
-            for event_status, minutes in moments:
-                offset = CLOSING_OFFSET if event_status == 'preplay' else pd.Timedelta(minutes=minutes)
-                snapshots = (matches['date'] + offset).drop_duplicates()
-                snapshots = snapshots[(snapshots >= HISTORICAL_START) & (snapshots < now)]
-                for snapshot in sorted(snapshots):
-                    query = urlencode({**self._build_query(), 'date': _format_timestamp(snapshot)})
-                    params = {**season, 'event_status': event_status, 'event_time': minutes}
-                    items.append(Item(url=f'{HISTORICAL_URL.format(sport=sport)}?{query}', params=params))
-            items.append(Item(url=f'{LIVE_URL.format(sport=sport)}?{urlencode(self._build_query())}', params=season))
-        return items
-
-    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
         """Get the vendor's odds of the items as long snapshots, keeping the matches each item asked for.
 
         The key is read from the environment and added to each request, and never shows in an error.

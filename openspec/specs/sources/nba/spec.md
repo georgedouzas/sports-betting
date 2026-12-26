@@ -120,5 +120,5 @@ and over the last three earlier games (`_latest_avg`) of `points_for`, `points_a
 
 #### Scenario: No payloads
 
-- **WHEN** a caller calls `NBAStats().get_data([])`
+- **WHEN** a caller calls `NBAStats().get_data(items=[])`
 - **THEN** it returns an empty data frame

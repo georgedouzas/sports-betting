@@ -46,10 +46,10 @@ class MyStats(BaseStatsSource):
     name = 'my_stats'
     sport = 'soccer'
 
-    def get_items(self):
+    def _get_items(self, param_grid):
         return [Item(url=(feed / 'stats_2025.csv').as_uri(), params=SEASON)]
 
-    def get_data(self, items):
+    def _get_data(self, items):
         contents = download([item.url for item in items])
         games = pd.concat([pd.read_csv(io.BytesIO(content)) for content in contents], ignore_index=True)
         games['date'] = pd.to_datetime(games['date'], utc=True)  # the kick-off, in UTC
@@ -67,17 +67,18 @@ class MyStats(BaseStatsSource):
 
 
 # %%
-# The items say what the source holds. The dataloader picks the items of the seasons you select.
+# The items say what the source holds. A grid of their params selects some of them, as the dataloader does with the
+# seasons you select. The base class does the selecting, so the source only lists its items.
 
 source = MyStats()
-items = source.get_items()
+items = source.get_items(param_grid={'league': ['Ruritania'], 'year': [2025]})
 [item.params for item in items]
 
 # %%
 # The data of the items is the long snapshots. The statistics carry the score, and no market: the dataloader settles
 # each market the odds price from the score of its period, here the regulation time.
 
-snapshots = source.get_data(items)
+snapshots = source.get_data(items=items)
 snapshots
 
 # %%
@@ -96,10 +97,10 @@ class MyOdds(BaseOddsSource):
     name = 'my_odds'
     sport = 'soccer'
 
-    def get_items(self, schedule=None):
+    def _get_items(self, param_grid):
         return [Item(url=(feed / 'odds_2025.csv').as_uri(), params=SEASON)]
 
-    def get_data(self, items):
+    def _get_data(self, items):
         contents = download([item.url for item in items])
         odds = pd.concat([pd.read_csv(io.BytesIO(content)) for content in contents], ignore_index=True)
         odds['date'] = pd.to_datetime(odds['date'], utc=True)
@@ -107,8 +108,10 @@ class MyOdds(BaseOddsSource):
 
 
 # %%
+# Without items, a source gets the data of every item it holds.
+
 odds_source = MyOdds()
-odds_source.get_data(odds_source.get_items())
+odds_source.get_data()
 
 # %%
 # Give both to a dataloader. Then everything on the other pages applies to them:

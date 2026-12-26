@@ -338,17 +338,9 @@ class DataLoader:
         self.input_event_status_ = self.input_event_status
         self.input_event_time_ = self.input_event_time if self.input_event_time is not None else ZERO_MINUTES
 
-    def _select_seasons(
-        self: Self,
-        stats_items: list[Item],
-        odds_items: list[Item] | None,
-        upcoming: bool,
-    ) -> list[dict]:
-        """Return the selected seasons both sources hold, or each selected league's latest one when `upcoming`."""
+    def _select_seasons(self: Self, stats_items: list[Item], upcoming: bool) -> list[dict]:
+        """Return the selected seasons the statistics hold, or each selected league's latest one when `upcoming`."""
         seasons = sorted({self._get_season(item.params) for item in stats_items})
-        if odds_items is not None:
-            priced = {self._get_season(item.params) for item in odds_items}
-            seasons = [season for season in seasons if season in priced]
         catalogue = [dict(zip(GROUPS_COLS, season, strict=True)) for season in seasons]
         selected = catalogue
         if self.param_grid is not None:
@@ -360,21 +352,44 @@ class DataLoader:
             ]
         return self._select_latest_seasons(selected, catalogue) if upcoming else selected
 
+    @staticmethod
+    def _build_odds_grid(matches: pd.DataFrame, seasons: list[dict]) -> list[dict[str, list[Any]]]:
+        """Return one grid per season and priced moment, naming the kick-offs of the season's matches."""
+        matches_per_season = dict(list(matches.groupby(GROUPS_COLS))) if not matches.empty else {}
+        grids: list[dict[str, list[Any]]] = []
+        for season in seasons:
+            grid: dict[str, list[Any]] = {key: [value] for key, value in season.items()}
+            season_matches = matches_per_season.get(DataLoader._get_season(season))
+            if season_matches is None:
+                grids.append(grid)
+                continue
+            grid['date'] = list(season_matches['date'].drop_duplicates())
+            priced = season_matches[season_matches['event_status'] != 'postplay']
+            moments = priced[list(EVENT_COLS)].drop_duplicates().itertuples(index=False)
+            grids.extend(
+                [
+                    {**grid, 'event_status': [event_status], 'event_time': [int(event_time.total_seconds() // 60)]}
+                    for event_status, event_time in moments
+                ]
+                or [grid],
+            )
+        return grids
+
     def _download(self: Self, upcoming: bool) -> tuple[pd.DataFrame, pd.DataFrame]:
         """Download the selected seasons, or each selected league's latest one when `upcoming`, and pair their odds."""
         stats_source, odds_source = self._check_sources()
         stats_items = stats_source.get_items()
-        odds_items = None if odds_source is None or odds_source.needs_schedule else odds_source.get_items()
-        seasons = self._select_seasons(stats_items, odds_items, upcoming)
-        stats = stats_source.get_data(self._select_items(stats_items, seasons))
+        seasons = self._select_seasons(stats_items, upcoming)
+        stats = stats_source.get_data(items=self._select_items(stats_items, seasons))
         stats = self._normalize_dtypes(self._check_columns('stats', stats, [*EVENT_COLS, *IDENTITY_COLS]))
         if odds_source is None:
             return stats, self._build_empty_odds()
-        if odds_items is None:
-            matches = stats.loc[self._is_upcoming(stats)] if upcoming and not stats.empty else stats
-            schedule = matches[[*IDENTITY_COLS, *EVENT_COLS]].drop_duplicates() if not matches.empty else None
-            odds_items = odds_source.get_items(schedule)
-        odds = odds_source.get_data(self._select_items(odds_items, seasons))
+        matches = stats.loc[self._is_upcoming(stats)] if upcoming and not stats.empty else stats
+        odds_items = odds_source.get_items(param_grid=self._build_odds_grid(matches, seasons))
+        priced = {self._get_season(item.params) for item in odds_items}
+        if not stats.empty:
+            stats = stats[[season in priced for season in stats[GROUPS_COLS].itertuples(index=False, name=None)]]
+        odds = odds_source.get_data(items=odds_items)
         odds = self._check_columns('odds', odds, [*EVENT_COLS, *IDENTITY_COLS, 'provider'])
         odds = self._normalize_dtypes(self._convert_prices(odds, odds_source.odds_format))
         if stats_source.name != odds_source.name and not odds.empty:

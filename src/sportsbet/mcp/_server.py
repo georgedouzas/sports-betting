@@ -49,7 +49,6 @@ def _build_selection(
     odds_key_env: str,
     odds_markets: list[str] | None,
     odds_regions: list[str] | None,
-    odds_moments: list[str] | None,
     aliases: list[str] | None,
 ) -> Selection:
     """Return what a tool was told about the data to use."""
@@ -62,7 +61,6 @@ def _build_selection(
         'odds_key_env': odds_key_env,
         'odds_markets': odds_markets,
         'odds_regions': odds_regions,
-        'odds_moments': odds_moments,
         'aliases': aliases,
     }
 
@@ -154,7 +152,6 @@ async def available_params(
     odds_key_env: str = DEFAULT_KEY_ENV,
     odds_markets: list[str] | None = None,
     odds_regions: list[str] | None = None,
-    odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
 ) -> list[dict]:
     """Return the leagues, divisions and seasons that can be selected."""
@@ -167,7 +164,6 @@ async def available_params(
         odds_key_env,
         odds_markets,
         odds_regions,
-        odds_moments,
         aliases,
     )
     result: list[dict] = await _offload(_read_available_params, selection)
@@ -184,7 +180,6 @@ async def odds_types(
     odds_key_env: str = DEFAULT_KEY_ENV,
     odds_markets: list[str] | None = None,
     odds_regions: list[str] | None = None,
-    odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
 ) -> list[str]:
     """Return the odds types a selection carries."""
@@ -197,7 +192,6 @@ async def odds_types(
         odds_key_env,
         odds_markets,
         odds_regions,
-        odds_moments,
         aliases,
     )
     result: list[str] = await _offload(_read_odds_types, selection)
@@ -214,7 +208,6 @@ async def extract_train_data(
     odds_key_env: str = DEFAULT_KEY_ENV,
     odds_markets: list[str] | None = None,
     odds_regions: list[str] | None = None,
-    odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
     odds_type: str | None = None,
     target_event_status: str | None = None,
@@ -236,7 +229,6 @@ async def extract_train_data(
         odds_key_env,
         odds_markets,
         odds_regions,
-        odds_moments,
         aliases,
     )
     selection.update(
@@ -260,7 +252,6 @@ async def extract_exploration_data(
     odds_key_env: str = DEFAULT_KEY_ENV,
     odds_markets: list[str] | None = None,
     odds_regions: list[str] | None = None,
-    odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
     target_event_status: str | None = None,
     target_event_time: str | None = None,
@@ -277,7 +268,6 @@ async def extract_exploration_data(
         odds_key_env,
         odds_markets,
         odds_regions,
-        odds_moments,
         aliases,
     )
     selection.update(

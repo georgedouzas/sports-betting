@@ -32,11 +32,22 @@ class _AmericanOdds(SampleSoccerOdds):
 
     odds_format = 'american'
 
-    def get_data(self, items):
-        odds = super().get_data(items)
+    def _get_data(self, items):
+        odds = super()._get_data(items)
         prices = [col for col in odds.columns if col.startswith('moneyline_')]
         odds[prices] = odds[prices].where(odds[prices].isna(), AMERICAN_PRICE)
         return odds
+
+
+class _RecordingOdds(SampleSoccerOdds):
+    """The sample odds, recording the grid each selection of their items was given."""
+
+    def __init__(self):
+        self.grids = []
+
+    def _get_items(self, param_grid):
+        self.grids.append(param_grid)
+        return super()._get_items(param_grid)
 
 
 class _UnknownFormatOdds(SampleSoccerOdds):
@@ -302,13 +313,10 @@ def test_extract_train_data_refuses_without_odds():
 def test_extract_train_data_refuses_odds_without_markets(basketball_snapshots):
     """Test a dataloader whose odds carry no markets has nothing to predict, and says that."""
     stats, odds = basketball_snapshots
-    empty = odds.iloc[0:0][['event_status', 'event_time', 'date', 'league', 'division', 'year']].assign(
-        home_team=[],
-        away_team=[],
-        provider=[],
-    )
+    unpriced = odds[['event_status', 'event_time', 'date', 'league', 'division', 'year', 'home_team', 'away_team']]
+    unpriced = unpriced.assign(provider='acme')
     with pytest.raises(ValueError, match='no markets to predict'):
-        build_snapshots_dataloader(stats, empty).extract_train_data()
+        build_snapshots_dataloader(stats, unpriced).extract_train_data()
 
 
 def test_extract_train_data_two_way_targets(basketball_snapshots):
@@ -419,3 +427,34 @@ def test_save_dataloader_round_trip():
     assert loaded.param_grid_ == dataloader.param_grid_
     X_fix, _, _ = loaded.extract_fixtures_data()
     pd.testing.assert_index_equal(X_fix.columns, X.columns)
+
+
+def test_extract_exploration_data_prices_odds_at_moments_of_stats():
+    """Test the odds are selected for the kick-offs of each season, at each moment of the statistics but post-play."""
+    odds = _RecordingOdds()
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=odds)
+    dataloader.extract_exploration_data()
+    stats = SampleSoccerStats().get_data(items=SampleSoccerStats().get_items(param_grid=SAMPLE))
+    kickoffs = list(pd.to_datetime(stats['date'], utc=True).drop_duplicates())
+    assert odds.grids == [
+        [
+            {**SAMPLE, 'date': kickoffs, 'event_status': ['preplay'], 'event_time': [0]},
+            {**SAMPLE, 'date': kickoffs, 'event_status': ['inplay'], 'event_time': [45]},
+        ],
+    ]
+
+
+def test_extract_train_data_odds_of_own_items_ignore_dates():
+    """Test a source whose items carry no kick-offs is selected by its season alone, the dates constraining nothing."""
+    dataloader = DataLoader(
+        param_grid=SAMPLE,
+        stats=SampleSoccerStats(),
+        odds=SampleSoccerOdds(),
+        odds_type='market_average',
+    )
+    dataloader.extract_train_data()
+    odds = SampleSoccerOdds().get_data(items=SampleSoccerOdds().get_items(param_grid=SAMPLE))
+    assert len(dataloader.odds_) == len(odds[odds['provider'] == 'market_average'])
+    assert dataloader.odds_[['league', 'division', 'year']].drop_duplicates().to_dict('records') == [
+        {'league': 'England', 'division': 1, 'year': 2024},
+    ]

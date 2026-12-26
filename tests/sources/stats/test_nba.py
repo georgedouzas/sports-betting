@@ -113,7 +113,7 @@ def _read(nba, serve, content=GAMES):
     """Return the data of the first month of the 2025-26 season, answered with the given games."""
     item = next(item for item in _get_items(nba, serve) if item.params == SEASON)
     serve(MODULE, lambda url: content)
-    return nba.get_data([item])
+    return nba.get_data(items=[item])
 
 
 def test_get_items_seasons_from_feed(nba, serve):

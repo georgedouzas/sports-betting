@@ -77,15 +77,19 @@ class EuroLeagueStats(BaseStatsSource):
         ('euroleague', 'basketball')
         >>> # Getting its items costs one request, for the list of seasons, and each season is one item. No items have
         >>> # no data.
-        >>> source.get_data([]).empty
+        >>> source.get_data(items=[]).empty
         True
     """
 
     sport: ClassVar[str | None] = 'basketball'
     name: ClassVar[str] = 'euroleague'
 
-    def get_items(self: Self) -> list[Item]:
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get one item per season the API lists.
+
+        Args:
+            param_grid:
+                Ignored, since the source lists every item it holds and the grid selects among them.
 
         Returns:
             items:
@@ -97,7 +101,7 @@ class EuroLeagueStats(BaseStatsSource):
             for year in _read_seasons(content)
         ]
 
-    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
         """Get the long statistics snapshots of the seasons.
 
         Args:

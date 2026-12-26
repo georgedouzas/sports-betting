@@ -39,7 +39,7 @@ READS = {'extract_fixtures_data', 'backtest', 'fit', 'bet'}
 
 UNREACHABLE = {'self', 'param_grid', 'key', 'classifier', 'X', 'Y', 'O', 'bettor'}
 
-ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'regions', 'moments')}
+ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'regions')}
 
 
 def _tools():
@@ -188,7 +188,8 @@ def test_server_tools_reach_api_parameters(tool, api, renamed, skipped):
 def test_extract_train_data_configures_sources():
     """Test a data source is chosen and configured from a tool, as it is from Python."""
     properties = _tools()['extract_train_data']
-    assert {'stats', 'odds', 'odds_key_env', 'odds_markets', 'odds_regions', 'odds_moments', 'aliases'} <= properties
+    assert {'stats', 'odds', 'odds_key_env', 'odds_markets', 'odds_regions', 'aliases'} <= properties
+    assert 'odds_moments' not in properties
 
 
 def test_server_tools_take_event_moments():

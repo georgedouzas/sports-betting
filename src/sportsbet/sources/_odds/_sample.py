@@ -4,9 +4,7 @@
 # License: MIT
 
 
-from typing import Self
-
-import pandas as pd
+from typing import Any, Self
 
 from .._base import BaseOddsSource
 from .._common._sample import SampleSource
@@ -26,17 +24,17 @@ class SampleSoccerOdds(SampleSource, BaseOddsSource):
         >>> items[0].url.endswith('England_1_2024_odds.csv.gz')
         True
         >>> # The data is the long odds snapshots.
-        >>> snapshots = source.get_data(items[:1])
+        >>> snapshots = source.get_data(items=items[:1])
         >>> sorted(snapshots['provider'].unique())
         ['market_average', 'market_maximum']
     """
 
-    def get_items(self: Self, schedule: pd.DataFrame | None = None) -> list[Item]:
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get the bundled odds file of every sample season.
 
         Args:
-            schedule:
-                Ignored, since the bundled files carry their own schedule.
+            param_grid:
+                Ignored, since the source lists every item it holds and the grid selects among them.
 
         Returns:
             items:

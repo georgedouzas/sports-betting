@@ -384,7 +384,7 @@ assert Y_train.columns.tolist() == [
 
 For an in play target, set `target_event_status='inplay'` and `target_event_time` to a [pandas Timedelta]. The features
 are the snapshots before that moment, so the target stays out of `X_train`. In play targets need time stamped odds such
-as [`OddsApi`][sportsbet.sources.OddsApi].
+as [`OddsApi`][sportsbet.sources.OddsApi], which the dataloader prices at the moments the statistics carry.
 
 ```python
 import pandas as pd
@@ -394,7 +394,7 @@ from sportsbet.sources import FootballDataStats, OddsApi
 inplay_loader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2025]},
     stats=FootballDataStats(),
-    odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], moments=[('inplay', 60)]),
+    odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h']),
     odds_type='pinnacle',
     target_event_status='inplay',
     target_event_time=pd.Timedelta('60min'),

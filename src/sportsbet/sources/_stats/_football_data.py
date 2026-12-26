@@ -3,7 +3,7 @@
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
-from typing import Self
+from typing import Any, Self
 
 import pandas as pd
 
@@ -23,14 +23,18 @@ class FootballDataStats(FootballDataSource, BaseStatsSource):
         >>> source.name, source.sport
         ('football_data', 'soccer')
         >>> # Getting its items reads the feed's index pages, one per league. No items have no data.
-        >>> source.get_data([]).empty
+        >>> source.get_data(items=[]).empty
         True
     """
 
-    def get_items(self: Self) -> list[Item]:
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get the season files the feed lists, and the fixtures file of each league's latest season.
 
         It reads the feed's index pages, and its whole-history files, to learn which seasons it holds.
+
+        Args:
+            param_grid:
+                Ignored, since the source lists every item it holds and the grid selects among them.
 
         Returns:
             items:
@@ -38,7 +42,7 @@ class FootballDataStats(FootballDataSource, BaseStatsSource):
         """
         return self._get_feed_items()
 
-    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
         """Get the long statistics snapshots of the items.
 
         Args:

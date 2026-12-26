@@ -6,19 +6,39 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import ClassVar, Self
+from typing import Any, ClassVar, Self
 
 import pandas as pd
 
+from ..core import ParamGrid
 from ._fetcher import Item
+
+
+def _check_param_grid(param_grid: ParamGrid | None) -> list[dict[str, list[Any]]] | None:
+    """Return the grid as a list of dictionaries of lists, raising `TypeError` for a grid of another form."""
+    if param_grid is None:
+        return None
+    grids = param_grid if isinstance(param_grid, list) else [param_grid]
+    for grid in grids:
+        if not isinstance(grid, dict) or not all(isinstance(values, list) for values in grid.values()):
+            error_msg = 'The `param_grid` should be a dictionary of lists or a list of such dictionaries.'
+            raise TypeError(error_msg)
+    return grids
+
+
+def _match_params(params: dict[str, Any], grids: list[dict[str, list[Any]]]) -> bool:
+    """Return whether the params hold a listed value for each key of one grid they carry."""
+    return any(all(params[key] in values for key, values in grid.items() if key in params) for grid in grids)
 
 
 class BaseSource(ABC):
     """The abstract base class for data sources.
 
-    A source is the items it holds, each a piece of data of one season, and a way to get their data as long
-    snapshots. `sport` names the one sport it carries. `sport` is `None` for a vendor that carries several sports and
-    takes the sport of the source it is paired with. Its kind is its base class, `BaseStatsSource` or `BaseOddsSource`.
+    A source is the items it holds, each a piece of data of one season, and a way to get their data as long snapshots.
+    `get_items` selects the items by their `params`, and `get_data` returns the snapshots of the items it is given, or
+    of every item. A source implements `_get_items` and `_get_data`. `sport` names the one sport it carries. `sport` is
+    `None` for a vendor that carries several sports and takes the sport of the source it is paired with. Its kind is its
+    base class, `BaseStatsSource` or `BaseOddsSource`.
 
     Examples:
         >>> from sportsbet.sources import BaseStatsSource, OddsApi, SampleSoccerStats
@@ -31,23 +51,52 @@ class BaseSource(ABC):
         >>> # What a source holds is its items, each of one season.
         >>> [item.params for item in stats.get_items()]
         [{'league': 'England', 'division': 1, 'year': 2024}, {'league': 'Spain', 'division': 1, 'year': 2024}]
+        >>> # A grid selects the items by their params.
+        >>> [item.params for item in stats.get_items(param_grid={'league': ['Spain']})]
+        [{'league': 'Spain', 'division': 1, 'year': 2024}]
     """
 
     name: ClassVar[str]
     sport: ClassVar[str | None] = None
 
-    @abstractmethod
-    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+    def get_items(self: Self, *, param_grid: ParamGrid | None = None) -> list[Item]:
+        """Get the items the source holds whose params match a grid.
+
+        Args:
+            param_grid:
+                The params to select, a dictionary of lists or a list of such dictionaries, matched as their union. An
+                item matches a dictionary when each key its params carry holds a listed value, so a key the params lack
+                does not constrain it. The default `None` selects every item.
+
+        Returns:
+            items:
+                The selected items, each a piece of data of one season, in the source's order.
+        """
+        grids = _check_param_grid(param_grid)
+        items = self._get_items(grids)
+        return items if grids is None else [item for item in items if _match_params(item.params, grids)]
+
+    def get_data(self: Self, *, items: list[Item] | None = None) -> pd.DataFrame:
         """Get the data of the items as long snapshots.
 
         Args:
             items:
-                Some of the items the source holds.
+                Some of the items the source holds. The default `None` gets the data of every item, which for a feed
+                of many seasons downloads all of them.
 
         Returns:
             snapshots:
                 The long snapshots of the items, one row per match and moment.
         """
+        return self._get_data(self.get_items() if items is None else items)
+
+    @abstractmethod
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
+        """Get the items a grid may select, every item of a source holding a catalogue."""
+
+    @abstractmethod
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+        """Get the data of the items as long snapshots."""
 
 
 class BaseStatsSource(BaseSource):
@@ -71,10 +120,10 @@ class BaseStatsSource(BaseSource):
         ...     name = 'my_stats'
         ...     sport = 'soccer'
         ...
-        ...     def get_items(self):
+        ...     def _get_items(self, param_grid):
         ...         return [Item(url=path.as_uri(), params={'league': 'Ruritania', 'division': 1, 'year': 2025})]
         ...
-        ...     def get_data(self, items):
+        ...     def _get_data(self, items):
         ...         contents = download([item.url for item in items])
         ...         games = pd.concat([pd.read_csv(io.BytesIO(content)) for content in contents])
         ...         games['date'] = pd.to_datetime(games['date'], utc=True)
@@ -91,27 +140,18 @@ class BaseStatsSource(BaseSource):
         ...         return pd.concat([preplay, postplay], ignore_index=True)
         >>>
         >>> source = MyStats()
-        >>> items = source.get_items()
         >>> # The statistics carry the score after the match.
-        >>> source.get_data(items)[['event_status', 'home_score']].to_dict('records')
+        >>> source.get_data()[['event_status', 'home_score']].to_dict('records')
         [{'event_status': 'preplay', 'home_score': nan}, {'event_status': 'postplay', 'home_score': 2.0}]
     """
-
-    @abstractmethod
-    def get_items(self: Self) -> list[Item]:
-        """Get every item the source holds.
-
-        Returns:
-            items:
-                The items, each a piece of data of one season. Deterministic for the same feed.
-        """
 
 
 class BaseOddsSource(BaseSource):
     r"""The abstract base class for odds sources.
 
-    `odds_format` names how the source quotes its prices, which the dataloader turns into decimal. `needs_schedule`
-    says whether the source is priced by kick-off, and holds items only for the matches of a schedule.
+    `odds_format` names how the source quotes its prices, which the dataloader turns into decimal. A source priced by
+    kick-off reads the instants it prices from the grid's `date` values, and the moments from its `event_status` and
+    `event_time` values.
 
     Examples:
         >>> import io
@@ -131,37 +171,22 @@ class BaseOddsSource(BaseSource):
         ...     name = 'my_odds'
         ...     sport = 'soccer'
         ...
-        ...     def get_items(self, schedule=None):
+        ...     def _get_items(self, param_grid):
         ...         return [Item(url=path.as_uri(), params={'league': 'Ruritania', 'division': 1, 'year': 2025})]
         ...
-        ...     def get_data(self, items):
+        ...     def _get_data(self, items):
         ...         contents = download([item.url for item in items])
         ...         odds = pd.concat([pd.read_csv(io.BytesIO(content)) for content in contents])
         ...         odds['date'] = pd.to_datetime(odds['date'], utc=True)
         ...         return odds.assign(event_status='preplay', event_time=0)
         >>>
         >>> source = MyOdds()
-        >>> isinstance(source, BaseOddsSource), source.odds_format, source.needs_schedule
-        (True, 'decimal', False)
+        >>> isinstance(source, BaseOddsSource), source.odds_format
+        (True, 'decimal')
         >>> # The markets are the columns, and the provider is a column too.
-        >>> snapshots = source.get_data(source.get_items())
+        >>> snapshots = source.get_data()
         >>> snapshots[['provider', 'moneyline_home_regulation', 'event_status']].to_dict('records')
         [{'provider': 'acme', 'moneyline_home_regulation': 1.8, 'event_status': 'preplay'}]
     """
 
     odds_format: ClassVar[str] = 'decimal'
-    needs_schedule: ClassVar[bool] = False
-
-    @abstractmethod
-    def get_items(self: Self, schedule: pd.DataFrame | None = None) -> list[Item]:
-        """Get every item the source holds.
-
-        Args:
-            schedule:
-                The matches and moments to price, one row per match and moment, for a source whose `needs_schedule`
-                is `True`. A source carrying its own schedule ignores it.
-
-        Returns:
-            items:
-                The items, each a piece of data of one season. Deterministic for the same feed and schedule.
-        """

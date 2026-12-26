@@ -10,24 +10,12 @@ import pandas as pd
 import pytest
 
 MODULE = 'sportsbet.sources._odds._odds_api'
-MOMENTS = 2
 KICKOFF = pd.Timestamp('2024-08-16 19:00', tz='UTC')
-SCHEDULE = pd.DataFrame(
-    [
-        {
-            'event_status': event_status,
-            'event_time': pd.Timedelta(minutes=minutes),
-            'date': KICKOFF,
-            'league': 'England',
-            'division': 1,
-            'year': 2025,
-            'home_team': home,
-            'away_team': away,
-        }
-        for home, away in [('Man United', 'Fulham'), ('Arsenal', 'Chelsea')]
-        for event_status, minutes in [('preplay', 0), ('inplay', 45), ('postplay', 0)]
-    ],
-)
+SEASON = {'league': ['England'], 'division': [1], 'year': [2025]}
+GRID = [
+    {**SEASON, 'date': [KICKOFF]},
+    {**SEASON, 'date': [KICKOFF], 'event_status': ['inplay'], 'event_time': [45]},
+]
 
 
 def _event(home, away, kickoff=KICKOFF, last_update='2024-08-16T18:55:00Z'):
@@ -66,9 +54,9 @@ def _event(home, away, kickoff=KICKOFF, last_update='2024-08-16T18:55:00Z'):
     }
 
 
-def _find_item(odds_api, event_status=None, minutes=0, schedule=SCHEDULE):
+def _find_item(odds_api, event_status=None, minutes=0):
     """Return the item of the snapshot at a moment, or the live item when no moment is given."""
-    items = odds_api.get_items(schedule)
+    items = odds_api.get_items(param_grid=GRID)
     if event_status is None:
         return next(item for item in items if 'event_status' not in item.params)
     return next(
@@ -81,7 +69,7 @@ def _find_item(odds_api, event_status=None, minutes=0, schedule=SCHEDULE):
 def _read(odds_api, serve, item, content):
     """Return the data of an item, the vendor's response answered with the given content."""
     serve(MODULE, lambda url: content)
-    return odds_api.get_data([item])
+    return odds_api.get_data(items=[item])
 
 
 def _basketball_event(markets):
@@ -96,14 +84,61 @@ def _read_basketball(odds_api, serve, markets):
     """Return the one snapshot row of a basketball event priced in the given markets."""
     event = _basketball_event(markets)
     content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [event]}).encode()
-    schedule = SCHEDULE.assign(home_team='Boston Celtics', away_team='New York Knicks')
-    return _read(odds_api, serve, _find_item(odds_api, 'preplay', schedule=schedule), content).iloc[0]
+    return _read(odds_api, serve, _find_item(odds_api, 'preplay'), content).iloc[0]
+
+
+def _list_moments(items):
+    """Return the season, kick-off and moment of each item, the live item without the last two."""
+    return [
+        (
+            item.params['league'],
+            item.params['year'],
+            item.params.get('date'),
+            item.params.get('event_status'),
+            item.params.get('event_time'),
+        )
+        for item in items
+    ]
+
+
+def test_get_items_moments_from_grid(odds_api):
+    """Test each kick-off is priced at the moments the grid names, the closing price when it names none."""
+    assert _list_moments(odds_api.get_items(param_grid=GRID)) == [
+        ('England', 2025, KICKOFF, 'preplay', 0),
+        ('England', 2025, None, None, None),
+        ('England', 2025, KICKOFF, 'inplay', 45),
+    ]
 
 
 def test_get_items_shares_snapshot_per_kickoff(odds_api):
-    """Test one snapshot prices every match played at that instant, so it is paid for once."""
-    items = odds_api.get_items(SCHEDULE)
-    assert len([item for item in items if 'event_status' in item.params]) == MOMENTS
+    """Test one snapshot prices every match kicking off at that instant, so it is paid for once."""
+    items = odds_api.get_items(param_grid={**SEASON, 'date': [KICKOFF, KICKOFF]})
+    assert _list_moments(items) == [('England', 2025, KICKOFF, 'preplay', 0), ('England', 2025, None, None, None)]
+
+
+def test_get_items_live_alone_without_dates(odds_api):
+    """Test a season without kick-offs gets its live odds alone, since no historical instant is named."""
+    assert _list_moments(odds_api.get_items(param_grid=SEASON)) == [('England', 2025, None, None, None)]
+
+
+def test_get_items_unmapped_season_has_no_item(odds_api):
+    """Test a league the vendor does not price gives no item."""
+    assert odds_api.get_items(param_grid={'league': ['Ruritania'], 'division': [1], 'year': [2025]}) == []
+
+
+def test_get_items_historical_params(odds_api):
+    """Test a historical item names its season, its kick-off and the moment it prices, and requests that instant."""
+    item = _find_item(odds_api, 'inplay', 45)
+    assert item.params == {
+        'league': 'England',
+        'division': 1,
+        'year': 2025,
+        'date': KICKOFF,
+        'event_status': 'inplay',
+        'event_time': 45,
+    }
+    assert 'soccer_epl' in item.url
+    assert 'date=2024-08-16T19%3A45%3A00Z' in item.url
 
 
 def test_get_items_keeps_key_out_of_items(odds_api, serve):
@@ -113,24 +148,35 @@ def test_get_items_keeps_key_out_of_items(odds_api, serve):
     assert 'apiKey' not in item.url
     requested = []
     serve(MODULE, lambda url: requested.append(url) or b'[]')
-    odds_api.get_data([item])
+    odds_api.get_data(items=[item])
     assert 'apiKey=secret-key' in requested[0]
 
 
-def test_get_items_empty_without_schedule(odds_api):
-    """Test a season alone does not say when its matches are played, so nothing is requested."""
-    assert odds_api.get_items() == []
+@pytest.mark.parametrize('param_grid', [None, {'league': ['England'], 'year': [2025]}])
+def test_get_items_without_seasons_raises(odds_api, param_grid):
+    """Test a grid that does not name the seasons is refused, since the vendor lists none."""
+    with pytest.raises(ValueError, match='division'):
+        odds_api.get_items(param_grid=param_grid)
 
 
-def test_get_items_season_from_statistics(odds_api):
-    """Test an item belongs to the season the statistics gave, with the moment it prices."""
-    assert _find_item(odds_api, 'inplay', 45).params == {
-        'league': 'England',
-        'division': 1,
-        'year': 2025,
-        'event_status': 'inplay',
-        'event_time': 45,
-    }
+def test_get_data_without_seasons_requests_nothing(odds_api, serve):
+    """Test the data of a source whose grid names no season is refused before any credit is spent."""
+    requested = []
+    serve(MODULE, lambda url: requested.append(url) or b'[]')
+    with pytest.raises(ValueError, match='catalogue'):
+        odds_api.get_data()
+    assert requested == []
+
+
+@pytest.mark.parametrize(
+    ('event_status', 'event_time', 'moment'),
+    [(['preplay', 'inplay'], [0, 45], '`preplay` at 45'), (['postplay'], [0], '`postplay` at 0')],
+)
+def test_get_items_unpriceable_moment_raises(odds_api, event_status, event_time, moment):
+    """Test a moment the vendor cannot price is refused and named, rather than skipped."""
+    grid = {**SEASON, 'date': [KICKOFF], 'event_status': event_status, 'event_time': event_time}
+    with pytest.raises(ValueError, match=moment):
+        odds_api.get_items(param_grid=grid)
 
 
 def test_get_data_inplay_price_at_minute(odds_api, serve):

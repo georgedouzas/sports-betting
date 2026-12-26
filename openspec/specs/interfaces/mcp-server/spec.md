@@ -41,9 +41,9 @@ A tool that selects data SHALL take `stats`. Every other tool SHALL read saved d
 
 ### Requirement: Data selection arguments
 `available_params`, `odds_types`, `extract_train_data` and `extract_exploration_data` SHALL take `stats` (required),
-`odds`, `leagues`, `divisions`, `years`, `odds_key_env` (default `ODDS_API_KEY`), `odds_markets`, `odds_regions`,
-`odds_moments` and `aliases`, with the meanings and the forms that `build_dataloader` gives them. Each alias SHALL be
-two names separated by `=`, the odds source's name first and the statistics source's name second.
+`odds`, `leagues`, `divisions`, `years`, `odds_key_env` (default `ODDS_API_KEY`), `odds_markets`, `odds_regions` and
+`aliases`, with the meanings and the forms that `build_dataloader` gives them. Each alias SHALL be two names separated
+by `=`, the odds source's name first and the statistics source's name second. No tool SHALL take `odds_moments`.
 
 #### Scenario: An unknown statistics source
 - **WHEN** a client calls `available_params` with `stats='quidditch'`
@@ -186,7 +186,7 @@ fail with a tool error that names the invalid argument.
 Each data and model tool SHALL accept every parameter of the Python API it wraps, except `self`, `param_grid`, `key`,
 `classifier`, `X`, `Y`, `O` and `bettor`. `extract_train_data` wraps `extract_train_data`, `DataLoader` and `OddsApi`,
 `extract_exploration_data` wraps `DataLoader` except `odds_type`, and `backtest` wraps `backtest`. The `OddsApi` parameters SHALL be
-reached with the prefix `odds_`, as `odds_key_env`, `odds_markets`, `odds_regions` and `odds_moments`.
+reached with the prefix `odds_`, as `odds_key_env`, `odds_markets` and `odds_regions`.
 
 #### Scenario: A new API parameter
 - **WHEN** a parameter is added to `DataLoader.extract_train_data` and not to the `extract_train_data` tool
@@ -194,7 +194,8 @@ reached with the prefix `odds_`, as `odds_key_env`, `odds_markets`, `odds_region
 
 #### Scenario: Sources are configurable
 - **WHEN** the input schema of `extract_train_data` is read
-- **THEN** it includes `stats`, `odds`, `odds_key_env`, `odds_markets`, `odds_regions`, `odds_moments` and `aliases`
+- **THEN** it includes `stats`, `odds`, `odds_key_env`, `odds_markets`, `odds_regions` and `aliases`
+- **AND** it has no `odds_moments`
 
 ### Requirement: Build a dataloader from source names
 `sportsbet.mcp.build_dataloader` SHALL return a `DataLoader` from `stats`, `odds=None`, the lists `leagues`,
@@ -213,8 +214,8 @@ SHALL form the `param_grid`, and the two times SHALL be read from text such as `
 
 ### Requirement: Build errors
 `build_dataloader` SHALL raise `BuildError`, a subclass of `ValueError`, when `stats` or `odds` names no known source,
-when `odds='odds-api'` and the environment variable named by `odds_key_env` is empty, when an `odds_moments` entry is
-not `status:minutes` with a known status, or when an `aliases` entry is not two non-empty names joined by `=`.
+when `odds='odds-api'` and the environment variable named by `odds_key_env` is empty, or when an `aliases` entry is not
+two non-empty names joined by `=`.
 
 #### Scenario: An unknown statistics source
 - **WHEN** the user calls `build_dataloader(stats='unknown')`

@@ -73,7 +73,7 @@ def _read(euroleague, serve, content=GAMES, year=2025):
     """Return the data of a season, answered with the given games."""
     item = next(item for item in _get_items(euroleague, serve) if item.params['year'] == year)
     serve(MODULE, lambda url: content)
-    return euroleague.get_data([item])
+    return euroleague.get_data(items=[item])
 
 
 SAMPLE = Path(__file__).parents[1] / 'samples' / 'euroleague_2026.json'
@@ -163,7 +163,7 @@ def test_get_data_recorded_season_offline(euroleague, serve):
     """Test the first two rounds and the final of the 2025-26 season, as the API returned them, become snapshots."""
     serve(MODULE, lambda url: SAMPLE.read_bytes())
     item = Item(url='https://api-live.euroleague.net/v2/competitions/E/seasons/E2025/games', params=SEASON_2026)
-    snapshots = euroleague.get_data([item])
+    snapshots = euroleague.get_data(items=[item])
     assert snapshots['event_status'].value_counts().to_dict() == {'preplay': SAMPLE_GAMES, 'postplay': SAMPLE_GAMES}
     assert len(set(snapshots['home_team']) | set(snapshots['away_team'])) == SAMPLE_TEAMS
     postplay = snapshots[snapshots['event_status'] == 'postplay']

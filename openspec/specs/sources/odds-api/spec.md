@@ -9,14 +9,14 @@ pricing each match at the moments the statistics carry, with the key read from a
 
 ### Requirement: Odds API identity and settings
 
-`OddsApi(key_env, markets=None, regions=None, moments=None)` SHALL be an odds source with the name `odds_api` and the
-sport `None`. It MUST keep its arguments as attributes of the same names. `markets` defaults to
-`['h2h', 'totals', 'spreads']`, `regions` defaults to `['eu']`, and `moments` holds `(event_status, minutes)` pairs.
+`OddsApi(key_env, markets=None, regions=None)` SHALL be an odds source with the name `odds_api` and the sport `None`.
+It MUST keep its arguments as attributes of the same names. `markets` defaults to `['h2h', 'totals', 'spreads']`, and
+`regions` defaults to `['eu']`. It MUST NOT take a `moments` argument.
 
 #### Scenario: Settings kept
 
 - **WHEN** a user builds `OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])`
-- **THEN** `key_env`, `markets`, `regions` and `moments` are `ODDS_API_KEY`, `['h2h']`, `['eu']` and `None`
+- **THEN** `key_env`, `markets` and `regions` are `ODDS_API_KEY`, `['h2h']` and `['eu']`
 
 ### Requirement: Credential by variable name
 
@@ -32,7 +32,7 @@ item MUST carry the key. A missing variable MUST raise `KeyError` naming it.
 
 #### Scenario: Key never stored
 
-- **WHEN** the source gives the items of a schedule
+- **WHEN** the source gives the items of a grid naming a season and a kick-off date
 - **THEN** no item URL holds the key or `apiKey`
 
 ### Requirement: Mapped competitions
@@ -45,39 +45,25 @@ Ireland, Japan, Mexico, Norway, Poland, Russia, Sweden, Switzerland and USA, and
 
 #### Scenario: NBA mapped
 
-- **WHEN** the schedule holds a match of `NBA` division 1
+- **WHEN** the grid names `NBA` division 1
 - **THEN** the items request the vendor sport `basketball_nba`
 
-### Requirement: Schedule required
+#### Scenario: Unmapped season
 
-`needs_schedule` SHALL be `True`. `get_items` MUST return an empty list when the schedule is `None` or empty, since a
-season alone does not say when its matches are played.
-
-#### Scenario: No schedule
-
-- **WHEN** a caller calls `get_items()`
-- **THEN** it returns an empty list
-
-### Requirement: Priced moments
-
-When `moments` is `None`, the source SHALL price every distinct pair of `event_status` and `event_time` in minutes that
-the schedule carries, except `postplay`. When `moments` is given, it MUST price exactly those pairs.
-
-#### Scenario: Moments from the statistics
-
-- **WHEN** the schedule carries `preplay` at 0, `inplay` at 45 and `postplay` at 0
-- **THEN** the source declares historical items for `preplay` at 0 and `inplay` at 45 only
+- **WHEN** the grid names a league and division that map to no vendor sport
+- **THEN** the source gives no item for that season
 
 ### Requirement: Historical snapshot items
 
-For each league, division and year of the schedule that maps to a vendor sport, and each priced moment, the source
+For each season of the grid that maps to a vendor sport, each `date` of the grid and each priced moment, the source
 SHALL give one item per distinct snapshot instant: one minute before kick-off for `preplay`, and kick-off plus the
-minutes for `inplay`. Its `params` MUST carry the season and the moment, `event_status` and `event_time` in minutes.
-Matches sharing an instant MUST share the item. Instants before 2020-06-06 or not before now MUST be skipped.
+minutes for `inplay`. Its `params` MUST carry the season, the kick-off `date` and the moment, `event_status` and
+`event_time` in minutes. Matches sharing a kick-off MUST share the item. Instants before 2020-06-06 or not before now
+MUST be skipped.
 
 #### Scenario: Matches kicking off together
 
-- **WHEN** the schedule holds two matches with the same kick-off and two priced moments
+- **WHEN** the grid names one kick-off date shared by two matches and two priced moments
 - **THEN** the source gives two historical items
 
 ### Requirement: Historical request format
@@ -87,20 +73,20 @@ parameters `regions` and `markets` joined by commas, `oddsFormat=decimal` and `d
 
 #### Scenario: In-play item key
 
-- **WHEN** an England 2025 match kicks off at `2024-08-16 19:00` UTC and `inplay` at 45 is priced
+- **WHEN** the grid names England division 1 year 2025, the date `2024-08-16 19:00` UTC and `inplay` at 45
 - **THEN** one item requests `soccer_epl` at the date `2024-08-16T19:45:00Z` with the `params` of England division 1,
-  year 2025, `inplay` and 45
+  year 2025, the date `2024-08-16 19:00` UTC, `inplay` and 45
 
 ### Requirement: Live item
 
-For each league, division and year of the schedule that maps to a vendor sport, the source SHALL give one item
-requesting `https://api.the-odds-api.com/v4/sports/<sport>/odds` with the same `regions`, `markets` and `oddsFormat`
-query parameters and no `date`. Its `params` MUST carry the season alone.
+For each season of the grid that maps to a vendor sport, the source SHALL give one item requesting
+`https://api.the-odds-api.com/v4/sports/<sport>/odds` with the same `regions`, `markets` and `oddsFormat` query
+parameters and no `date`. Its `params` MUST carry the season alone.
 
 #### Scenario: Live item declared
 
-- **WHEN** the source gives the items of an England 2025 schedule
-- **THEN** one item requests the live `soccer_epl` odds and its `params` carry no `event_status`
+- **WHEN** the source gives the items of a grid naming England division 1 year 2025
+- **THEN** one item requests the live `soccer_epl` odds and its `params` carry no `event_status` and no `date`
 
 ### Requirement: Historical snapshot rows
 
@@ -120,7 +106,7 @@ division and year from the item rather than from the kick-off.
 
 #### Scenario: Season from the statistics
 
-- **WHEN** a match kicking off in August 2024 belongs to the 2025 schedule
+- **WHEN** a match kicking off in August 2024 is priced for a grid naming year 2025, as the statistics give it
 - **THEN** its item and rows have year 2025, league `England` and division 1
 
 ### Requirement: Live snapshot rows
@@ -190,3 +176,50 @@ since the vendor does not say whether its prices count overtime.
 
 - **WHEN** a bookmaker prices `totals_q4` for a `basketball_nba` event
 - **THEN** the row carries no market of the period `4q`
+
+### Requirement: Selection required
+
+Every dictionary of the grid given to `get_items` SHALL name `league`, `division` and `year`, since the vendor
+publishes no catalogue of seasons. Without a grid, or with a dictionary missing one of them, `get_items` and `get_data`
+MUST raise `ValueError` before any request is made. Its message MUST name the missing keys.
+
+#### Scenario: No grid
+
+- **WHEN** a caller calls `get_items()`
+- **THEN** Python raises `ValueError` whose message names `league`, `division` and `year`
+
+#### Scenario: No request without a selection
+
+- **WHEN** a caller calls `get_data()`
+- **THEN** Python raises `ValueError` and no URL is requested
+
+### Requirement: Live odds only without dates
+
+A dictionary of the grid naming no `date` SHALL give the live item of each of its seasons and no historical item.
+
+#### Scenario: No dates
+
+- **WHEN** the grid names England division 1 year 2025 and no `date`
+- **THEN** the source gives the live item alone
+
+### Requirement: Moments selected by the grid
+
+The source SHALL price the moments of each dictionary of the grid: each combination of its `event_status` and
+`event_time` values, `event_time` in minutes. A dictionary naming neither SHALL price the closing price, `preplay`
+at 0. A moment at `postplay`, or at `preplay` with a minute other than 0, MUST raise `ValueError` naming the moment.
+
+#### Scenario: Moments from the grid
+
+- **WHEN** the grid is `[{..., 'event_status': ['preplay'], 'event_time': [0]}, {..., 'event_status': ['inplay'],
+  'event_time': [45]}]`
+- **THEN** the source gives historical items for `preplay` at 0 and `inplay` at 45 only
+
+#### Scenario: Closing price by default
+
+- **WHEN** the grid names a season and a kick-off date and no moment
+- **THEN** the source gives one historical item, for `preplay` at 0
+
+#### Scenario: A moment that cannot be priced
+
+- **WHEN** the grid names `event_status` `['preplay', 'inplay']` and `event_time` `[0, 45]`
+- **THEN** Python raises `ValueError` naming `preplay` at 45

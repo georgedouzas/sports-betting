@@ -3,7 +3,7 @@
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
-from typing import Self
+from typing import Any, Self
 
 import pandas as pd
 
@@ -22,21 +22,21 @@ class FootballDataOdds(FootballDataSource, BaseOddsSource):
     Examples:
         >>> from sportsbet.sources import FootballDataOdds
         >>> source = FootballDataOdds()
-        >>> source.name, source.sport, source.needs_schedule
-        ('football_data', 'soccer', False)
+        >>> source.name, source.sport
+        ('football_data', 'soccer')
         >>> # It holds the same files as the statistics, read for their odds. No items have no data.
-        >>> source.get_data([]).empty
+        >>> source.get_data(items=[]).empty
         True
     """
 
-    def get_items(self: Self, schedule: pd.DataFrame | None = None) -> list[Item]:
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get the season files the feed lists, and the fixtures file of each league's latest season.
 
         It reads the feed's index pages, and its whole-history files, to learn which seasons it holds.
 
         Args:
-            schedule:
-                Ignored, since the feed carries its own schedule.
+            param_grid:
+                Ignored, since the source lists every item it holds and the grid selects among them.
 
         Returns:
             items:
@@ -44,7 +44,7 @@ class FootballDataOdds(FootballDataSource, BaseOddsSource):
         """
         return self._get_feed_items()
 
-    def get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
         """Get the long odds snapshots of the items.
 
         Args:

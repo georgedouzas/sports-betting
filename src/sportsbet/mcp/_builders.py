@@ -11,7 +11,7 @@ from sklearn.compose import make_column_transformer
 from sklearn.pipeline import make_pipeline
 from sklearn.utils import all_estimators
 
-from ..core import STATUSES, BuildError, ParamGrid, load_object
+from ..core import BuildError, ParamGrid, load_object
 from ..dataloaders import DataLoader
 from ..evaluation import (
     BaseBettor,
@@ -45,20 +45,6 @@ KEYED_SOURCES = {'odds-api'}
 DEFAULT_KEY_ENV = 'ODDS_API_KEY'
 
 
-def _parse_moments(moments: list[str] | None) -> list[tuple[str, int]] | None:
-    """Return the moments to price, each of them a status and how many minutes into the match it is."""
-    if not moments:
-        return None
-    parsed = []
-    for moment in moments:
-        status, _, minutes = moment.partition(':')
-        if status not in STATUSES or not minutes.isdigit():
-            msg = f'`{moment}` should be a status and a minute, as in `inplay:45`.'
-            raise BuildError(msg)
-        parsed.append((status, int(minutes)))
-    return parsed
-
-
 def _parse_aliases(aliases: list[str] | None) -> dict[str, str] | None:
     """Return the teams the two sources spell differently, each of them a name and the other name."""
     if not aliases:
@@ -78,7 +64,6 @@ def _build_odds_source(
     key_env: str,
     markets: list[str] | None,
     regions: list[str] | None,
-    moments: list[str] | None,
 ) -> BaseOddsSource:
     """Return the odds source a name asks for, reading a key from the environment when it needs one."""
     if odds not in ODDS_SOURCES:
@@ -89,7 +74,7 @@ def _build_odds_source(
     if not os.environ.get(key_env):
         msg = f'`{odds}` needs a key. Set `{key_env}`, or name another variable with `odds_key_env`.'
         raise BuildError(msg)
-    return OddsApi(key_env=key_env, markets=markets or None, regions=regions or None, moments=_parse_moments(moments))
+    return OddsApi(key_env=key_env, markets=markets or None, regions=regions or None)
 
 
 def build_dataloader(
@@ -101,7 +86,6 @@ def build_dataloader(
     odds_key_env: str = DEFAULT_KEY_ENV,
     odds_markets: list[str] | None = None,
     odds_regions: list[str] | None = None,
-    odds_moments: list[str] | None = None,
     aliases: list[str] | None = None,
     odds_type: str | None = None,
     target_event_status: str | None = None,
@@ -128,8 +112,6 @@ def build_dataloader(
             The markets the odds source should price, or `None` for its own default.
         odds_regions:
             The regions the odds source should price, or `None` for its own default.
-        odds_moments:
-            The moments the odds source should price, each as `status:minute`, or `None` for its default.
         aliases:
             The teams the sources spell differently, each as `odds name=stats name`.
         odds_type:
@@ -170,7 +152,7 @@ def build_dataloader(
     return DataLoader(
         param_grid=selected or None,
         stats=STATS_SOURCES[stats](),
-        odds=_build_odds_source(odds, odds_key_env, odds_markets, odds_regions, odds_moments) if odds else None,
+        odds=_build_odds_source(odds, odds_key_env, odds_markets, odds_regions) if odds else None,
         aliases=_parse_aliases(aliases),
         odds_type=odds_type,
         target_event_status=target_event_status,
