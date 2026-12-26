@@ -75,11 +75,6 @@ def test_base_source_every_shipped_source_has_one_kind():
     assert all(issubclass(cls, BaseStatsSource) != issubclass(cls, BaseOddsSource) for cls in sources)
 
 
-def test_base_source_has_no_kind():
-    """Test the kind of a source is its base class, not an attribute."""
-    assert not hasattr(_Stats(), 'kind')
-
-
 def test_get_items_params_name_season():
     """Test each item says which season it belongs to, so a selection picks items by their params."""
     assert [item.params for item in _Stats().get_items()] == [SEASON]

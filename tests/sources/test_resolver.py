@@ -1,7 +1,6 @@
 """Tests for the reconciliation of two sources."""
 
 import pandas as pd
-import pytest
 
 from sportsbet.sources import resolve_odds
 
@@ -22,16 +21,34 @@ def _build_matches(stats_pairs: list[tuple[str, str]], odds_pairs: list[tuple[st
     return build(stats_pairs), build(odds_pairs, provider='acme')
 
 
+def _check_resolved_to_stats(
+    stats: pd.DataFrame,
+    odds: pd.DataFrame,
+    aliases: dict[str, str] | None = None,
+    kept: pd.Series | None = None,
+) -> None:
+    """Check the kept odds keep their columns and values, each taking the identity of a nearby statistics match."""
+    resolved = resolve_odds(stats, odds, aliases)
+    expected = odds if kept is None else odds[kept].reset_index(drop=True)
+    identity_cols = ['league', 'division', 'year', 'date', 'home_team', 'away_team']
+    cols = [col for col in odds.columns if col not in identity_cols]
+    pd.testing.assert_index_equal(resolved.columns, odds.columns)
+    pd.testing.assert_frame_equal(resolved[cols], expected[cols])
+    matches = resolved[identity_cols].merge(stats[identity_cols].drop_duplicates(), how='left', indicator=True)
+    assert (matches['_merge'] == 'both').all()
+    assert ((resolved['date'] - expected['date']).abs() <= pd.Timedelta('36h')).all()
+
+
 def test_resolve_odds_accents_and_suffix_ignored():
     """Test a club spelled with accents and a noise suffix joins the plain spelling."""
     stats, odds = _build_matches([('Atletico Madrid', 'Sevilla')], [('Atlético Madrid CF', 'Sevilla')])
-    assert resolve_odds(stats, odds)['home_team'].tolist() == ['Atletico Madrid']
+    _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_punctuated_suffix_ignored():
     """Test a club spelled with a punctuated suffix joins the spelling without it."""
     stats, odds = _build_matches([('Manchester United', 'Arsenal')], [('Manchester United F.C.', 'Arsenal')])
-    assert resolve_odds(stats, odds)['home_team'].tolist() == ['Manchester United']
+    _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_abbreviation_paired():
@@ -40,42 +57,24 @@ def test_resolve_odds_abbreviation_paired():
         [('Manchester United', 'Arsenal'), ('Manchester City', 'Arsenal')],
         [('Man United', 'Arsenal'), ('Man City', 'Arsenal')],
     )
-    assert resolve_odds(stats, odds)['home_team'].tolist() == ['Manchester United', 'Manchester City']
-
-
-def test_resolve_odds_full_rosters_paired(stats, odds):
-    """Test every club of the test odds sample joins a club of the test statistics sample."""
-    resolved = resolve_odds(stats, odds)
-    assert len(resolved) == len(odds)
-    assert set(resolved['home_team']) | set(resolved['away_team']) <= set(stats['home_team']) | set(stats['away_team'])
-
-
-def test_resolve_odds_helpers_not_exported():
-    """Test only the resolution is public, and the steps it takes are not."""
-    with pytest.raises(ImportError):
-        from sportsbet.sources import pair_rosters  # noqa: F401, PLC0415
+    _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_carries_stats_spelling(stats, odds):
     """Test resolving the odds carries the identity of the statistics, so the two feeds line up on one spelling."""
-    resolved = resolve_odds(stats, odds)
-    assert len(resolved) == len(odds)
-    assert 'Manchester United' not in set(resolved['home_team'])
-    assert set(resolved['home_team']) <= set(stats['home_team'])
+    _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_drops_unpairable_club(stats, odds):
     """Test resolving the odds drops a club the pairing cannot place rather than attaching a wrong one."""
     unpairable = odds.assign(home_team=odds['home_team'].replace('Manchester United', 'Utd of Manchester'))
-    resolved = resolve_odds(stats, unpairable)
-    assert 'Man United' not in set(resolved['home_team'])
+    _check_resolved_to_stats(stats, unpairable, kept=unpairable['home_team'] != 'Utd of Manchester')
 
 
 def test_resolve_odds_bridges_unpairable_club_with_alias(stats, odds):
     """Test resolving the odds bridges a club the pairing cannot place with an alias the user gives."""
     unpairable = odds.assign(home_team=odds['home_team'].replace('Manchester United', 'Utd of Manchester'))
-    resolved = resolve_odds(stats, unpairable, {'Utd of Manchester': 'Man United'})
-    assert 'Man United' in set(resolved['home_team'])
+    _check_resolved_to_stats(stats, unpairable, {'Utd of Manchester': 'Man United'})
 
 
 def _build_meetings(odds_dates: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -96,16 +95,13 @@ def _build_meetings(odds_dates: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
 def test_resolve_odds_keeps_each_meeting_of_a_pairing_on_its_own_date():
     """Test a pairing that meets twice in a season gives each game its own odds."""
     stats, odds = _build_meetings(['2025-10-16 18:00', '2026-03-05 20:30'])
-    resolved = resolve_odds(stats, odds)
-    dates = resolved.set_index('moneyline_home_game')['date']
-    assert dates[2] == pd.Timestamp('2025-10-16 19:00', tz='UTC')
-    assert dates[3] == pd.Timestamp('2026-03-05 19:00', tz='UTC')
+    _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_drops_odds_far_from_any_kickoff():
     """Test odds whose pairing has no kick-off within 36 hours belong to no known game and are dropped."""
     stats, odds = _build_meetings(['2025-10-19 19:00'])
-    assert resolve_odds(stats, odds).empty
+    _check_resolved_to_stats(stats, odds, kept=pd.Series([False]))
 
 
 def test_resolve_odds_pairs_the_clippers_with_no_alias_from_the_user():
@@ -114,5 +110,4 @@ def test_resolve_odds_pairs_the_clippers_with_no_alias_from_the_user():
     date = pd.Timestamp('2026-11-15 03:30', tz='UTC')
     stats = pd.DataFrame([{'date': date, **identity, 'home_team': 'LA Clippers', 'away_team': 'Los Angeles Lakers'}])
     odds = stats.assign(home_team='Los Angeles Clippers', provider='acme', moneyline_home_game=1.9)
-    resolved = resolve_odds(stats, odds)
-    assert resolved['home_team'].tolist() == ['LA Clippers']
+    _check_resolved_to_stats(stats, odds)

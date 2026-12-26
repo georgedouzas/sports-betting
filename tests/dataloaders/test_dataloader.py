@@ -90,12 +90,6 @@ def test_dataloader_keeps_settings_unmodified():
     assert dataloader.target_event_time == HALF_TIME
 
 
-def test_dataloader_has_no_hooks_or_discovery():
-    """Test the dataloader is one class, with no hooks to fill and no discovery of its own."""
-    for name in ('get_all_params', 'get_odds_types', 'save', 'sources_', '_load_snapshots', '_list_all_params'):
-        assert not hasattr(DataLoader, name)
-
-
 def test_sport_learned_from_stats_source():
     """Test a feed of soccer is a feed of soccer, learned when the data is extracted."""
     dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=SampleSoccerOdds())

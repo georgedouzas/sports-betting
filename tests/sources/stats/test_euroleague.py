@@ -86,13 +86,15 @@ def test_get_items_seasons_from_api(euroleague, serve):
 
 def test_get_items_names_season_by_end_year(euroleague, serve):
     """Test the API's `E2024` is the 2024-25 season, so the library calls it 2025."""
-    item = next(item for item in _get_items(euroleague, serve) if item.params['year'] == 2025)  # noqa: PLR2004
+    year = 2025
+    item = next(item for item in _get_items(euroleague, serve) if item.params['year'] == year)
     assert 'seasons/E2024/games' in item.url
 
 
 def test_get_items_one_request_per_season(euroleague, serve):
     """Test a season comes back in a single response, so it costs one request rather than one per round."""
-    items = [item for item in _get_items(euroleague, serve) if item.params['year'] == 2025]  # noqa: PLR2004
+    year = 2025
+    items = [item for item in _get_items(euroleague, serve) if item.params['year'] == year]
     assert len(items) == 1
 
 
