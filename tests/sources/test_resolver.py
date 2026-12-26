@@ -21,6 +21,21 @@ def _build_matches(stats_pairs: list[tuple[str, str]], odds_pairs: list[tuple[st
     return build(stats_pairs), build(odds_pairs, provider='acme')
 
 
+def _build_meetings(odds_dates: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the statistics of two meetings of one pairing in a season, and odds on the given days."""
+    identity = {'league': 'Euroleague', 'division': 1, 'year': 2026, 'event_status': 'preplay', 'event_time': 0}
+    teams = {'home_team': 'Olympiacos', 'away_team': 'Real Madrid'}
+    kickoffs = ['2025-10-16 19:00', '2026-03-05 19:00']
+    stats = pd.DataFrame([{'date': pd.Timestamp(day, tz='UTC'), **identity, **teams} for day in kickoffs])
+    odds = pd.DataFrame(
+        [
+            {'date': pd.Timestamp(day, tz='UTC'), **identity, **teams, 'provider': 'acme', 'moneyline_home_game': price}
+            for price, day in enumerate(odds_dates, start=2)
+        ],
+    )
+    return stats, odds
+
+
 def _check_resolved_to_stats(
     stats: pd.DataFrame,
     odds: pd.DataFrame,
@@ -75,21 +90,6 @@ def test_resolve_odds_bridges_unpairable_club_with_alias(stats, odds):
     """Test resolving the odds bridges a club the pairing cannot place with an alias the user gives."""
     unpairable = odds.assign(home_team=odds['home_team'].replace('Manchester United', 'Utd of Manchester'))
     _check_resolved_to_stats(stats, unpairable, {'Utd of Manchester': 'Man United'})
-
-
-def _build_meetings(odds_dates: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return the statistics of two meetings of one pairing in a season, and odds on the given days."""
-    identity = {'league': 'Euroleague', 'division': 1, 'year': 2026, 'event_status': 'preplay', 'event_time': 0}
-    teams = {'home_team': 'Olympiacos', 'away_team': 'Real Madrid'}
-    kickoffs = ['2025-10-16 19:00', '2026-03-05 19:00']
-    stats = pd.DataFrame([{'date': pd.Timestamp(day, tz='UTC'), **identity, **teams} for day in kickoffs])
-    odds = pd.DataFrame(
-        [
-            {'date': pd.Timestamp(day, tz='UTC'), **identity, **teams, 'provider': 'acme', 'moneyline_home_game': price}
-            for price, day in enumerate(odds_dates, start=2)
-        ],
-    )
-    return stats, odds
 
 
 def test_resolve_odds_keeps_each_meeting_of_a_pairing_on_its_own_date():

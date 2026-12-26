@@ -56,6 +56,13 @@ def _answer_feed(url):
     return b''
 
 
+TIMED_FEED = (
+    'Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
+    'E0,10/08/2024,20:00,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20\n'
+    'E0,26/12/2024,15:00,Liverpool,Everton,0,0,0,0,1.50,4.00,6.00\n'
+)
+
+
 def test_get_items_lists_index_seasons(serve):
     """Test a season the index page links to is an item, its file at the link and its season in its params."""
     serve(MODULE, _answer_feed)
@@ -173,13 +180,6 @@ def test_get_data_adjusted_goals_weigh_each_statistic_once(sources, serve):
     snapshots = _read(stats, serve, feed)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team')
     assert preplay.loc['Liverpool', 'home_adj_goals_for_avg'] == pytest.approx(3.84)
-
-
-TIMED_FEED = (
-    'Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
-    'E0,10/08/2024,20:00,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20\n'
-    'E0,26/12/2024,15:00,Liverpool,Everton,0,0,0,0,1.50,4.00,6.00\n'
-)
 
 
 def test_get_data_date_is_utc_kickoff(sources, serve):

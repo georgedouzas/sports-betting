@@ -18,6 +18,60 @@ from sportsbet.evaluation import (
 )
 from tests.evaluation import O_train, PushBettor, TestBettor, X_train, Y_train, build_totals_data
 
+SOCCER = [
+    'moneyline_home_regulation',
+    'moneyline_draw_regulation',
+    'moneyline_away_regulation',
+    'total_over_regulation',
+    'total_under_regulation',
+]
+
+BASKETBALL = ['moneyline_home_game', 'moneyline_away_game', 'total_over_game', 'total_under_game']
+
+
+class ReversedGroupsBettor(TestBettor):
+    """Test bettor whose complementary groups list the over/under group before the result group."""
+
+    __test__ = False
+    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [
+        ['total_over_regulation', 'total_under_regulation'],
+        ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+    ]
+
+
+class PartialGroupsBettor(TestBettor):
+    """Test bettor whose complementary groups leave out the over/under markets."""
+
+    __test__ = False
+    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [
+        ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
+    ]
+
+
+class BttsBettor(TestBettor):
+    """Test bettor of a market outside the market model, grouped by its class."""
+
+    __test__ = False
+    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [['btts_yes', 'btts_no']]
+
+
+class OneColumnBettor(TestBettor):
+    """Test bettor that predicts one column of probabilities whatever the number of markets."""
+
+    __test__ = False
+
+    def _predict_proba(self, X, O):
+        return np.full((len(X), 1), 0.5)
+
+
+class OneColumnRefundBettor(TestBettor):
+    """Test bettor that predicts one column of refund probabilities whatever the number of markets."""
+
+    __test__ = False
+
+    def _predict_refund_proba(self, X, O):
+        return np.zeros((len(X), 1))
+
 
 def test_base_bettor_abstract_raises():
     """Test abstract method missing implementation."""
@@ -229,16 +283,6 @@ def test_bet_shape_and_dtype():
     assert B.dtype == bool
 
 
-SOCCER = [
-    'moneyline_home_regulation',
-    'moneyline_draw_regulation',
-    'moneyline_away_regulation',
-    'total_over_regulation',
-    'total_under_regulation',
-]
-BASKETBALL = ['moneyline_home_game', 'moneyline_away_game', 'total_over_game', 'total_under_game']
-
-
 def test_fit_complementary_events_soccer_markets(bettor_data):
     """Test the soccer markets group as the three moneyline markets and the two totals."""
     bettor = TestBettor().fit(*bettor_data(SOCCER)[:2])
@@ -279,25 +323,6 @@ def test_predict_proba_moneyline_group_scaled(bettor_data):
     assert TestBettor().fit(X, Y, O).predict_proba(X).sum(axis=1) == pytest.approx(1.0)
 
 
-class ReversedGroupsBettor(TestBettor):
-    """Test bettor whose complementary groups list the over/under group before the result group."""
-
-    __test__ = False
-    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [
-        ['total_over_regulation', 'total_under_regulation'],
-        ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
-    ]
-
-
-class PartialGroupsBettor(TestBettor):
-    """Test bettor whose complementary groups leave out the over/under markets."""
-
-    __test__ = False
-    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [
-        ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'],
-    ]
-
-
 def test_bet_columns_follow_betting_markets_whatever_the_group_order():
     """Test the value bets keep the order of the betting markets when the groups are ordered against it."""
     expected = TestBettor().fit(X_train, Y_train).bet(X_train, O_train)
@@ -315,13 +340,6 @@ def test_fit_market_outside_every_group_value_error():
     bettor = PartialGroupsBettor(betting_markets=['moneyline_home_regulation', 'total_over_regulation'])
     with pytest.raises(ValueError, match=re.escape('total_over_regulation')):
         bettor.fit(X_train, Y_train)
-
-
-class BttsBettor(TestBettor):
-    """Test bettor of a market outside the market model, grouped by its class."""
-
-    __test__ = False
-    COMPLEMENTARY_EVENTS: ClassVar[list[list[str]] | None] = [['btts_yes', 'btts_no']]
 
 
 def test_fit_custom_market_grouped_by_class(bettor_data):
@@ -402,29 +420,11 @@ def test_bet_odds_without_selected_market_value_error():
         bettor.bet(X_train, O)
 
 
-class OneColumnBettor(TestBettor):
-    """Test bettor that predicts one column of probabilities whatever the number of markets."""
-
-    __test__ = False
-
-    def _predict_proba(self, X, O):
-        return np.full((len(X), 1), 0.5)
-
-
 def test_predict_proba_incompatible_shape_type_error():
     """Raise a type error when the probabilities do not have one column per selected market."""
     bettor = OneColumnBettor().fit(X_train, Y_train)
     with pytest.raises(TypeError, match='Predicted probabilities and selected betting markets'):
         bettor.predict_proba(X_train)
-
-
-class OneColumnRefundBettor(TestBettor):
-    """Test bettor that predicts one column of refund probabilities whatever the number of markets."""
-
-    __test__ = False
-
-    def _predict_refund_proba(self, X, O):
-        return np.zeros((len(X), 1))
 
 
 def test_bet_incompatible_refund_shape_type_error():

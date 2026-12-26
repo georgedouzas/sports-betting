@@ -35,14 +35,6 @@ from tests.evaluation import (
 CV_MSG = re.escape('Parameter `cv` should be a TimeSeriesSplit cross-validator object.')
 
 
-@pytest.mark.parametrize('cv', [3, 'cv'])
-def test_backtest_params_cv_raise_error(cv):
-    """Test raising an error on the wrong backtest cv param."""
-    bettor = TestBettor()
-    with pytest.raises(TypeError, match=CV_MSG):
-        backtest(bettor, X_train, Y_train, O_train, cv=cv)
-
-
 RECORDED_BACKTEST = {
     'Number of bets': [43, 43],
     'Yield percentage per bet': [-0.3, 10.1],
@@ -53,8 +45,74 @@ RECORDED_BACKTEST = {
     'Yield percentage per bet (moneyline_home_regulation)': [-13.3, 11.1],
     'Yield percentage per bet (moneyline_away_regulation)': [29.8, 8.0],
 }
+
 DAILY_SCORE = 1.146740496606021
+
 BETTING_DAYS = [44, 40]
+
+
+class _OneUnit(BaseStaking):
+    """Stake one unit on every value bet."""
+
+    def compute_stakes(self, probabilities, odds, value_bets, cash):
+        return value_bets.astype(float)
+
+
+class _Negative(BaseStaking):
+    """Stake minus one on every value bet."""
+
+    def compute_stakes(self, probabilities, odds, value_bets, cash):
+        return -value_bets.astype(float)
+
+
+class _Everywhere(BaseStaking):
+    """Stake one on every match and market."""
+
+    def compute_stakes(self, probabilities, odds, value_bets, cash):
+        return np.ones(value_bets.shape)
+
+
+class _Infinite(BaseStaking):
+    """Stake an infinite amount on every value bet."""
+
+    def compute_stakes(self, probabilities, odds, value_bets, cash):
+        return np.where(value_bets, np.inf, 0.0)
+
+
+class _WrongShape(BaseStaking):
+    """Stake a single number on the whole day."""
+
+    def compute_stakes(self, probabilities, odds, value_bets, cash):
+        return np.ones(1)
+
+
+def _make_one_value_bet_data(days: list[int], away_wins: list[bool]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Return matches whose one value bet each is the away win, on the given days of January 2024."""
+    index = pd.DatetimeIndex([pd.Timestamp(2024, 1, day, 15, tz='UTC') for day in days], name='date')
+    X = pd.DataFrame({'feature': np.arange(len(days), dtype=float)}, index=index)
+    Y = pd.DataFrame(
+        {
+            'moneyline_home_regulation__postplay__0min': [not win for win in away_wins],
+            'moneyline_draw_regulation__postplay__0min': [False] * len(days),
+            'moneyline_away_regulation__postplay__0min': away_wins,
+        },
+    )
+    O = pd.DataFrame(
+        {
+            'market_average__moneyline_home_regulation__preplay__0min': [4.0] * len(days),
+            'market_average__moneyline_draw_regulation__preplay__0min': [5.0] * len(days),
+            'market_average__moneyline_away_regulation__preplay__0min': [6.0] * len(days),
+        },
+    )
+    return X, Y, O
+
+
+@pytest.mark.parametrize('cv', [3, 'cv'])
+def test_backtest_params_cv_raise_error(cv):
+    """Test raising an error on the wrong backtest cv param."""
+    bettor = TestBettor()
+    with pytest.raises(TypeError, match=CV_MSG):
+        backtest(bettor, X_train, Y_train, O_train, cv=cv)
 
 
 def test_backtest_params_non_df_raise_value_error():
@@ -125,62 +183,6 @@ def test_score_fixed_stake_equals_unit_stake():
     default = OddsComparisonBettor(alpha=0.03).fit(X_ENGLAND, Y_ENGLAND, O_ENGLAND)
     unit = OddsComparisonBettor(alpha=0.03, stake=1.0).fit(X_ENGLAND, Y_ENGLAND, O_ENGLAND)
     assert default.score(X_ENGLAND, Y_ENGLAND, O_ENGLAND) == pytest.approx(unit.score(X_ENGLAND, Y_ENGLAND, O_ENGLAND))
-
-
-class _OneUnit(BaseStaking):
-    """Stake one unit on every value bet."""
-
-    def compute_stakes(self, probabilities, odds, value_bets, cash):
-        return value_bets.astype(float)
-
-
-class _Negative(BaseStaking):
-    """Stake minus one on every value bet."""
-
-    def compute_stakes(self, probabilities, odds, value_bets, cash):
-        return -value_bets.astype(float)
-
-
-class _Everywhere(BaseStaking):
-    """Stake one on every match and market."""
-
-    def compute_stakes(self, probabilities, odds, value_bets, cash):
-        return np.ones(value_bets.shape)
-
-
-class _Infinite(BaseStaking):
-    """Stake an infinite amount on every value bet."""
-
-    def compute_stakes(self, probabilities, odds, value_bets, cash):
-        return np.where(value_bets, np.inf, 0.0)
-
-
-class _WrongShape(BaseStaking):
-    """Stake a single number on the whole day."""
-
-    def compute_stakes(self, probabilities, odds, value_bets, cash):
-        return np.ones(1)
-
-
-def _make_one_value_bet_data(days: list[int], away_wins: list[bool]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Return matches whose one value bet each is the away win, on the given days of January 2024."""
-    index = pd.DatetimeIndex([pd.Timestamp(2024, 1, day, 15, tz='UTC') for day in days], name='date')
-    X = pd.DataFrame({'feature': np.arange(len(days), dtype=float)}, index=index)
-    Y = pd.DataFrame(
-        {
-            'moneyline_home_regulation__postplay__0min': [not win for win in away_wins],
-            'moneyline_draw_regulation__postplay__0min': [False] * len(days),
-            'moneyline_away_regulation__postplay__0min': away_wins,
-        },
-    )
-    O = pd.DataFrame(
-        {
-            'market_average__moneyline_home_regulation__preplay__0min': [4.0] * len(days),
-            'market_average__moneyline_draw_regulation__preplay__0min': [5.0] * len(days),
-            'market_average__moneyline_away_regulation__preplay__0min': [6.0] * len(days),
-        },
-    )
-    return X, Y, O
 
 
 def test_backtest_stakes_scaled_down_to_cash():

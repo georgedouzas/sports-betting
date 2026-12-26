@@ -84,6 +84,22 @@ def _read(odds_api, serve, item, content):
     return odds_api.get_data([item])
 
 
+def _basketball_event(markets):
+    """Build a basketball event priced by one bookmaker in the given markets."""
+    event = _event('Boston Celtics', 'New York Knicks')
+    event['sport_key'] = 'basketball_nba'
+    event['bookmakers'][0]['markets'] = markets
+    return event
+
+
+def _read_basketball(odds_api, serve, markets):
+    """Return the one snapshot row of a basketball event priced in the given markets."""
+    event = _basketball_event(markets)
+    content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [event]}).encode()
+    schedule = SCHEDULE.assign(home_team='Boston Celtics', away_team='New York Knicks')
+    return _read(odds_api, serve, _find_item(odds_api, 'preplay', schedule=schedule), content).iloc[0]
+
+
 def test_get_items_shares_snapshot_per_kickoff(odds_api):
     """Test one snapshot prices every match played at that instant, so it is paid for once."""
     items = odds_api.get_items(SCHEDULE)
@@ -148,22 +164,6 @@ def test_get_data_renames_vendor_markets(odds_api, serve):
         'total_line_regulation',
     ]
     assert row[markets].tolist() == pytest.approx([1.8, 4.2, 3.5, 1.9, 1.95, 2.5])
-
-
-def _basketball_event(markets):
-    """Build a basketball event priced by one bookmaker in the given markets."""
-    event = _event('Boston Celtics', 'New York Knicks')
-    event['sport_key'] = 'basketball_nba'
-    event['bookmakers'][0]['markets'] = markets
-    return event
-
-
-def _read_basketball(odds_api, serve, markets):
-    """Return the one snapshot row of a basketball event priced in the given markets."""
-    event = _basketball_event(markets)
-    content = json.dumps({'timestamp': '2024-08-16T18:59:00Z', 'data': [event]}).encode()
-    schedule = SCHEDULE.assign(home_team='Boston Celtics', away_team='New York Knicks')
-    return _read(odds_api, serve, _find_item(odds_api, 'preplay', schedule=schedule), content).iloc[0]
 
 
 def test_get_data_basketball_total_keeps_own_line(odds_api, serve):

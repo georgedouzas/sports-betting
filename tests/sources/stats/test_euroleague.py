@@ -76,6 +76,15 @@ def _read(euroleague, serve, content=GAMES, year=2025):
     return euroleague.get_data([item])
 
 
+SAMPLE = Path(__file__).parents[1] / 'samples' / 'euroleague_2026.json'
+
+SAMPLE_GAMES = 21
+
+SAMPLE_TEAMS = 20
+
+SEASON_2026 = {'league': 'Euroleague', 'division': 1, 'year': 2026}
+
+
 def test_get_items_seasons_from_api(euroleague, serve):
     """Test the seasons are read from the competition, never fabricated from a range of years."""
     assert [item.params for item in _get_items(euroleague, serve)] == [
@@ -148,12 +157,6 @@ def test_get_data_form_excludes_own_game(euroleague, serve):
     later = preplay[preplay['home_team'] == 'Panathinaikos Athens'].iloc[0]
     assert later['home_points_for_avg'] == FORM_POINTS
     assert later['home_wins_avg'] == 1
-
-
-SAMPLE = Path(__file__).parents[1] / 'samples' / 'euroleague_2026.json'
-SAMPLE_GAMES = 21
-SAMPLE_TEAMS = 20
-SEASON_2026 = {'league': 'Euroleague', 'division': 1, 'year': 2026}
 
 
 def test_get_data_recorded_season_offline(euroleague, serve):

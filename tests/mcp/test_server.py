@@ -33,14 +33,29 @@ def _call(name, **arguments):
     return structured.get('result', structured) if isinstance(structured, dict) else structured
 
 
+SELECTS = {'available_params', 'odds_types', 'extract_train_data', 'extract_exploration_data'}
+
+READS = {'extract_fixtures_data', 'backtest', 'fit', 'bet'}
+
+UNREACHABLE = {'self', 'param_grid', 'key', 'classifier', 'X', 'Y', 'O', 'bettor'}
+
+ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'regions', 'moments')}
+
+
+def _tools():
+    """Return every tool and what it can be told."""
+    return {tool.name: set(tool.input_schema['properties']) for tool in asyncio.run(server.list_tools())}
+
+
+def _parameters(callable_):
+    """Return the parameters of an API callable that a tool should be able to reach."""
+    return {name for name in inspect.signature(callable_).parameters if name not in UNREACHABLE}
+
+
 def test_server_lists_every_tool():
     """Test an assistant can find every capability the Python API has."""
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == TOOLS
-
-
-SELECTS = {'available_params', 'odds_types', 'extract_train_data', 'extract_exploration_data'}
-READS = {'extract_fixtures_data', 'backtest', 'fit', 'bet'}
 
 
 def test_server_tools_take_selection_or_saved_file():
@@ -152,22 +167,6 @@ def test_backtest_staking_strategy_reaches_model(offline_dataloader, tmp_path):
     _call('extract_train_data', **SELECTION, odds_type='market_average', output=saved)
     results = _call('backtest', dataloader=saved, model='OddsComparisonBettor(stake=KellyStaking())', cv=2)
     assert {'Total staked', 'Yield percentage', 'Max drawdown percentage', 'Sharpe ratio'} <= set(results[0])
-
-
-UNREACHABLE = {'self', 'param_grid', 'key', 'classifier', 'X', 'Y', 'O', 'bettor'}
-
-
-ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'regions', 'moments')}
-
-
-def _tools():
-    """Return every tool and what it can be told."""
-    return {tool.name: set(tool.input_schema['properties']) for tool in asyncio.run(server.list_tools())}
-
-
-def _parameters(callable_):
-    """Return the parameters of an API callable that a tool should be able to reach."""
-    return {name for name in inspect.signature(callable_).parameters if name not in UNREACHABLE}
 
 
 @pytest.mark.parametrize(
