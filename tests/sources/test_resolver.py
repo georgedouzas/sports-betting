@@ -4,25 +4,31 @@ import pandas as pd
 
 from sportsbet.sources import resolve_odds
 
-IDENTITY = {'league': 'England', 'division': 1, 'year': 2025, 'event_status': 'preplay', 'event_time': 0}
 
-
-def _build_matches(stats_pairs: list[tuple[str, str]], odds_pairs: list[tuple[str, str]]) -> tuple[pd.DataFrame, ...]:
-    """Return the statistics and odds of one match a day, the two feeds spelling their clubs as given."""
+def _build_one_match_stats_odds(
+    stats_pairs: list[tuple[str, str]],
+    odds_pairs: list[tuple[str, str]],
+) -> tuple[pd.DataFrame, ...]:
+    """Return the statistics and odds of one match."""
+    identity = {'league': 'England', 'division': 1, 'year': 2025, 'event_status': 'preplay', 'event_time': 0}
     dates = [pd.Timestamp('2025-08-16', tz='UTC') + pd.Timedelta(days=day) for day in range(len(stats_pairs))]
+    stats = pd.DataFrame(
+        [
+            {'date': date, **identity, 'home_team': home, 'away_team': away}
+            for date, (home, away) in zip(dates, stats_pairs, strict=True)
+        ],
+    )
+    odds = pd.DataFrame(
+        [
+            {'date': date, **identity, 'home_team': home, 'away_team': away, 'provider': 'acme'}
+            for date, (home, away) in zip(dates, odds_pairs, strict=True)
+        ],
+    )
+    return stats, odds
 
-    def build(pairs: list[tuple[str, str]], **extra: object) -> pd.DataFrame:
-        rows = [
-            {'date': date, **IDENTITY, 'home_team': home, 'away_team': away, **extra}
-            for date, (home, away) in zip(dates, pairs, strict=True)
-        ]
-        return pd.DataFrame(rows)
 
-    return build(stats_pairs), build(odds_pairs, provider='acme')
-
-
-def _build_meetings(odds_dates: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return the statistics of two meetings of one pairing in a season, and odds on the given days."""
+def _build_two_matches_stats_odds(odds_dates: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return the statistics of two meetings of one pairing, and odds on the given days."""
     identity = {'league': 'Euroleague', 'division': 1, 'year': 2026, 'event_status': 'preplay', 'event_time': 0}
     teams = {'home_team': 'Olympiacos', 'away_team': 'Real Madrid'}
     kickoffs = ['2025-10-16 19:00', '2026-03-05 19:00']
@@ -44,31 +50,37 @@ def _check_resolved_to_stats(
 ) -> None:
     """Check the kept odds keep their columns and values, each taking the identity of a nearby statistics match."""
     resolved = resolve_odds(stats, odds, aliases)
-    expected = odds if kept is None else odds[kept].reset_index(drop=True)
+    kept_odds = odds if kept is None else odds[kept].reset_index(drop=True)
     identity_cols = ['league', 'division', 'year', 'date', 'home_team', 'away_team']
-    cols = [col for col in odds.columns if col not in identity_cols]
+    other_cols = [col for col in odds.columns if col not in identity_cols]
+    stats_matches = set(stats[identity_cols].itertuples(index=False))
+    resolved_matches = set(resolved[identity_cols].itertuples(index=False))
+    hours_apart = (resolved['date'] - kept_odds['date']).abs() / pd.Timedelta(hours=1)
+    max_hours_apart = 36
     pd.testing.assert_index_equal(resolved.columns, odds.columns)
-    pd.testing.assert_frame_equal(resolved[cols], expected[cols])
-    matches = resolved[identity_cols].merge(stats[identity_cols].drop_duplicates(), how='left', indicator=True)
-    assert (matches['_merge'] == 'both').all()
-    assert ((resolved['date'] - expected['date']).abs() <= pd.Timedelta('36h')).all()
+    pd.testing.assert_frame_equal(resolved[other_cols], kept_odds[other_cols])
+    assert resolved_matches <= stats_matches
+    assert all(hours_apart <= max_hours_apart)
 
 
 def test_resolve_odds_accents_and_suffix_ignored():
     """Test a club spelled with accents and a noise suffix joins the plain spelling."""
-    stats, odds = _build_matches([('Atletico Madrid', 'Sevilla')], [('Atlético Madrid CF', 'Sevilla')])
+    stats, odds = _build_one_match_stats_odds([('Atletico Madrid', 'Sevilla')], [('Atlético Madrid CF', 'Sevilla')])
     _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_punctuated_suffix_ignored():
     """Test a club spelled with a punctuated suffix joins the spelling without it."""
-    stats, odds = _build_matches([('Manchester United', 'Arsenal')], [('Manchester United F.C.', 'Arsenal')])
+    stats, odds = _build_one_match_stats_odds(
+        [('Manchester United', 'Arsenal')],
+        [('Manchester United F.C.', 'Arsenal')],
+    )
     _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_abbreviation_paired():
     """Test an abbreviated club joins the club its words abbreviate best, not a club that only shares a word."""
-    stats, odds = _build_matches(
+    stats, odds = _build_one_match_stats_odds(
         [('Manchester United', 'Arsenal'), ('Manchester City', 'Arsenal')],
         [('Man United', 'Arsenal'), ('Man City', 'Arsenal')],
     )
@@ -94,13 +106,13 @@ def test_resolve_odds_bridges_unpairable_club_with_alias(stats, odds):
 
 def test_resolve_odds_keeps_each_meeting_of_a_pairing_on_its_own_date():
     """Test a pairing that meets twice in a season gives each game its own odds."""
-    stats, odds = _build_meetings(['2025-10-16 18:00', '2026-03-05 20:30'])
+    stats, odds = _build_two_matches_stats_odds(['2025-10-16 18:00', '2026-03-05 20:30'])
     _check_resolved_to_stats(stats, odds)
 
 
 def test_resolve_odds_drops_odds_far_from_any_kickoff():
     """Test odds whose pairing has no kick-off within 36 hours belong to no known game and are dropped."""
-    stats, odds = _build_meetings(['2025-10-19 19:00'])
+    stats, odds = _build_two_matches_stats_odds(['2025-10-19 19:00'])
     _check_resolved_to_stats(stats, odds, kept=pd.Series([False]))
 
 
