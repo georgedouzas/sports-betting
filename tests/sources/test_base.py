@@ -1,6 +1,7 @@
 """Tests for the base a data source implements: the items it holds, and a way to get their data."""
 
 import inspect
+from typing import ClassVar
 
 import pandas as pd
 import pytest
@@ -45,6 +46,44 @@ class _ItemsOnly(BaseStatsSource):
         return []
 
 
+class _Fixtures(BaseStatsSource):
+    """A statistics source holding the results and the fixtures of one season, each its own item."""
+
+    name = 'fixtures'
+
+    def _get_items(self, param_grid):
+        return [Item(url=f'file:///{kind}.csv', params=ENGLAND) for kind in ('results', 'fixtures')]
+
+    def _get_data(self, items):
+        return pd.DataFrame([item.params for item in items])
+
+
+class _Dated(BaseOddsSource):
+    """An odds source that cannot list its kick-offs, so every grid names them, recording the grids it is given."""
+
+    name = 'dated'
+    required_params: ClassVar[list[str]] = ['date']
+
+    def __init__(self):
+        self.grids = []
+
+    def _get_items(self, param_grid):
+        self.grids.append(param_grid)
+        return []
+
+    def _get_data(self, items):
+        return pd.DataFrame()
+
+
+def _list_shipped_sources():
+    """Return every source the library ships."""
+    return [
+        cls
+        for cls in vars(sportsbet.sources).values()
+        if inspect.isclass(cls) and issubclass(cls, BaseSource) and not inspect.isabstract(cls)
+    ]
+
+
 def _select_params(param_grid):
     """Return the params of the items a grid selects from the two-season source."""
     return [item.params for item in _Stats().get_items(param_grid=param_grid)]
@@ -72,11 +111,7 @@ def test_base_stats_source_distinct_from_odds():
 
 def test_base_source_every_shipped_source_has_one_kind():
     """Test every source the library ships is a statistics or an odds source, and never both."""
-    sources = [
-        cls
-        for cls in vars(sportsbet.sources).values()
-        if inspect.isclass(cls) and issubclass(cls, BaseSource) and not inspect.isabstract(cls)
-    ]
+    sources = _list_shipped_sources()
     assert sources
     assert all(issubclass(cls, BaseStatsSource) != issubclass(cls, BaseOddsSource) for cls in sources)
 
@@ -113,6 +148,39 @@ def test_get_items_unknown_key_raises():
     """Test a key outside the grid keys is refused, so a typo cannot select every item."""
     with pytest.raises(ValueError, match='`leauge`'):
         _Stats().get_items(param_grid={'leauge': ['England']})
+
+
+def test_get_items_required_key_left_out_raises():
+    """Test a grid leaving out a key the source requires is refused before the source is asked for items."""
+    source = _Dated()
+    with pytest.raises(ValueError, match='`_Dated` requires every grid to name `date`'):
+        source.get_items(param_grid=[{'date': []}, {'league': ['England']}])
+    assert source.grids == []
+
+
+def test_get_items_required_key_named():
+    """Test a grid naming every required key reaches the source."""
+    source = _Dated()
+    source.get_items(param_grid={'date': []})
+    assert source.grids == [[{'date': []}]]
+
+
+def test_get_data_without_items_raises_for_required_keys():
+    """Test getting every item of a source that requires keys is refused, so nothing is requested by accident."""
+    source = _Dated()
+    with pytest.raises(ValueError, match='`date`'):
+        source.get_data()
+    assert source.grids == []
+
+
+def test_get_all_params_lists_catalogue():
+    """Test the params a grid may select are the params of the items, in the source's order."""
+    assert _Stats().get_all_params() == [ENGLAND, SPAIN]
+
+
+def test_get_all_params_lists_shared_params_once():
+    """Test items of the same season are listed once."""
+    assert _Fixtures().get_all_params() == [ENGLAND]
 
 
 def test_get_data_of_given_items():

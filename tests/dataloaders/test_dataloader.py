@@ -10,7 +10,13 @@ import pytest
 
 from sportsbet.core import NotExtractedError
 from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
-from sportsbet.sources import FootballDataOdds, FootballDataStats, NBAStats, SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import (
+    FootballDataOdds,
+    FootballDataStats,
+    NBAStats,
+    SampleSoccerOdds,
+    SampleSoccerStats,
+)
 from tests import build_snapshots_dataloader
 
 VOID = 0.5
@@ -48,6 +54,14 @@ class _RecordingOdds(SampleSoccerOdds):
     def _get_items(self, param_grid):
         self.grids.append(param_grid)
         return super()._get_items(param_grid)
+
+
+class _ResultsStats(SampleSoccerStats):
+    """The sample statistics with their results alone, so no moment of theirs is priced."""
+
+    def _get_data(self, items):
+        stats = super()._get_data(items)
+        return stats[stats['event_status'] == 'postplay']
 
 
 class _UnknownFormatOdds(SampleSoccerOdds):
@@ -450,6 +464,14 @@ def test_extract_exploration_data_prices_odds_at_moments_of_stats():
             {**SAMPLE, 'date': kickoffs, 'event_status': ['inplay'], 'event_time': [45]},
         ],
     ]
+
+
+def test_extract_exploration_data_prices_results_alone_at_closing():
+    """Test statistics carrying their results alone are priced at the closing moment, which every odds source prices."""
+    odds = _RecordingOdds()
+    DataLoader(param_grid=SAMPLE, stats=_ResultsStats(), odds=odds).extract_exploration_data()
+    [[grid]] = odds.grids
+    assert (grid['event_status'], grid['event_time']) == (['preplay'], [0])
 
 
 def test_extract_train_data_odds_of_own_items_ignore_dates():

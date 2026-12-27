@@ -73,9 +73,11 @@ Time-stamped odds for any sport, live and historical, from [The Odds API](https:
 has no sport of its own until you pair it with a statistics source, so its `sport` is `None`. It takes its settings at
 construction and carries them as attributes: the markets and regions to price, and the environment variable that holds
 the key. The vendor sells snapshots of an instant and lists no seasons, so a grid names what to buy: the seasons as
-`league`, `division` and `year`, the kick-offs as `date`, and the moments as `event_status` and `event_time` in minutes,
-the closing price when it names none. A grid that names no season is refused before any credit is spent. The dataloader
-builds the grid from the statistics, their kick-offs and their moments.
+`league`, `division` and `year`, the kick-offs as `date`, and the moments as `event_status` and `event_time` in minutes.
+They are its `required_params`: a grid leaving one out is refused before any credit is spent, and so is `get_data()`
+with no items. The closing price is `preplay` at 0. `get_all_params()` lists the seasons it can ask for, its leagues and
+each year since its history starts, without a request, though the vendor may hold no odds of one. The dataloader builds
+the grid from the statistics, their kick-offs and their moments.
 
 ```python exec="1" source="block" result="text"
 import pandas as pd
@@ -85,7 +87,9 @@ odds = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
 print((odds.name, odds.sport))
 print((odds.key_env, odds.markets, odds.regions))
 kickoff = pd.Timestamp('2024-08-16 19:00', tz='UTC')
-grid = {'league': ['England'], 'division': [1], 'year': [2025], 'date': [kickoff]}
+print(odds.get_all_params()[:2])
+grid = {'league': ['England'], 'division': [1], 'year': [2025], 'date': [kickoff], 'event_status': ['preplay'],
+        'event_time': [0]}
 print([item.params for item in odds.get_items(param_grid=grid)])
 ```
 
@@ -128,12 +132,16 @@ Subclass [`BaseStatsSource`][sportsbet.sources.BaseStatsSource] or
   catalogue, such as a vendor selling odds by kick-off, builds its items from the grid instead.
 - `_get_data(items)` gets the data of some of those items, as long snapshots.
 
-Every source then shares the same two public methods. `get_items(param_grid=...)` selects the items whose `params` match
+Every source then shares the same public methods. `get_items(param_grid=...)` selects the items whose `params` match
 the grid, a dictionary of lists or a list of them, in the manner of the dataloader's `param_grid`. A grid names keys
 among `sportsbet.core.GRID_KEYS`: the season keys `league`, `division` and `year`, the kick-off `date`, and the moment,
 `event_status` and `event_time`. Another key raises `ValueError`, so a typo cannot select every item. A key the `params`
-of an item lack does not constrain it. `get_data(items=...)` gets the data of the items given, or of every item without
-them, which for a feed of many seasons downloads all of them.
+of an item lack does not constrain it, and a key a grid leaves out allows every value. `get_data(items=...)` gets the
+data of the items given, or of every item without them, which for a feed of many seasons downloads all of them.
+`get_all_params()` lists the params a grid may select, as a list of dictionaries in the manner of
+`list(ParameterGrid(...))`: by default the distinct `params` of the items. A source that cannot list a key, such as a
+vendor that publishes no kick-offs, leaves it out and names it in the class attribute `required_params`, so that every
+grid must name it.
 
 An item is a `url`, or a `file://` path, and its `params`, the `league`, `division` and `year` it belongs to. The
 dataloader picks the items of the seasons you select and gets their data. A source reads its items with

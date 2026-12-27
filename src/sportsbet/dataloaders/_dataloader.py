@@ -41,6 +41,7 @@ from ._schemas import BaseOddsSchema, BaseSchema, BaseStatsSchema, optional_col,
 DAY = pd.Timedelta('1D')
 IN_PLAY_PERIODS = ('regulation', 'game')
 ZERO_MINUTES = pd.Timedelta('0min')
+CLOSING_MOMENT = ('preplay', ZERO_MINUTES)
 
 
 class DataLoader:
@@ -360,24 +361,22 @@ class DataLoader:
 
     @staticmethod
     def _build_odds_grid(matches: pd.DataFrame, seasons: list[dict]) -> list[dict[str, list[Any]]]:
-        """Return one grid per season and priced moment, naming the kick-offs of the season's matches."""
+        """Return one grid per season with matches and priced moment, naming the kick-offs of the season's matches.
+
+        A season whose statistics carry no priced moment, its results alone, is priced at the closing moment.
+        """
         matches_per_season = dict(list(matches.groupby(GROUPS_COLS))) if not matches.empty else {}
         grids: list[dict[str, list[Any]]] = []
         for season in seasons:
-            grid: dict[str, list[Any]] = {key: [value] for key, value in season.items()}
             season_matches = matches_per_season.get(DataLoader._get_season(season))
             if season_matches is None:
-                grids.append(grid)
                 continue
-            grid['date'] = list(season_matches['date'].drop_duplicates())
+            grid = {**{key: [value] for key, value in season.items()}, 'date': list(season_matches['date'].unique())}
             priced = season_matches[season_matches['event_status'] != 'postplay']
-            moments = priced[list(EVENT_COLS)].drop_duplicates().itertuples(index=False)
+            moments = list(priced[list(EVENT_COLS)].drop_duplicates().itertuples(index=False)) or [CLOSING_MOMENT]
             grids.extend(
-                [
-                    {**grid, 'event_status': [event_status], 'event_time': [int(event_time.total_seconds() // 60)]}
-                    for event_status, event_time in moments
-                ]
-                or [grid],
+                {**grid, 'event_status': [event_status], 'event_time': [int(event_time.total_seconds() // 60)]}
+                for event_status, event_time in moments
             )
         return grids
 
@@ -392,7 +391,10 @@ class DataLoader:
         if odds_source is None:
             return stats, self._build_empty_odds()
         matches = stats.loc[self._is_upcoming(stats)] if upcoming and not stats.empty else stats
-        odds_items = odds_source.get_items(param_grid=self._build_odds_grid(matches, seasons))
+        odds_grid = self._build_odds_grid(matches, seasons)
+        if not odds_grid:
+            return stats, self._build_empty_odds()
+        odds_items = odds_source.get_items(param_grid=odds_grid)
         priced = {self._get_season(item.params) for item in odds_items}
         if not stats.empty:
             stats = stats[[season in priced for season in stats[GROUPS_COLS].itertuples(index=False, name=None)]]

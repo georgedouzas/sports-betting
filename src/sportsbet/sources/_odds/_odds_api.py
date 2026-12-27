@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import pandas as pd
 
-from ...core import GROUPS_COLS
+from ...core import GRID_KEYS, GROUPS_COLS
 from .._base import BaseOddsSource
 from .._fetcher import Item, download
 
@@ -176,9 +176,10 @@ def _derive_outcomes(bookmaker: dict, home_team: str, away_team: str, sport_key:
 class OddsApi(BaseOddsSource):
     """The time-stamped odds of The Odds API, quoting a match at each moment it reaches.
 
-    The key is read from the environment variable named by `key_env`. It holds no catalogue, so a `param_grid` names
-    every key its items carry: `league`, `division` and `year`, the kick-off `date`, and the moment, `event_status` and
-    `event_time`. A live item carries the season keys alone.
+    The key is read from the environment variable named by `key_env`. It holds no catalogue, so every `param_grid` names
+    each key its items carry, the `required_params`: `league`, `division` and `year`, the kick-off `date`, and the
+    moment, `event_status` and `event_time` in minutes. A live item carries the season keys alone.
+    `get_all_params` lists the seasons it can ask for without a request, though the vendor may hold no odds of one.
 
     Read more in the [user guide][user-guide].
 
@@ -201,15 +202,18 @@ class OddsApi(BaseOddsSource):
         >>> # It carries no sport of its own and takes the sport it is paired with.
         >>> source.sport is None
         True
+        >>> # The seasons it can ask for are listed without a request.
+        >>> {'league': 'England', 'division': 1, 'year': 2025} in source.get_all_params()
+        True
         >>> # The vendor sells snapshots of an instant, so a grid names the seasons, the kick-offs and the moments.
         >>> kickoff = pd.Timestamp('2024-08-16 19:00', tz='UTC')
+        >>> season = {'league': ['England'], 'division': [1], 'year': [2025], 'date': [kickoff]}
         >>> grid = [
-        ...     {'league': ['England'], 'division': [1], 'year': [2025], 'date': [kickoff]},
-        ...     {'league': ['England'], 'division': [1], 'year': [2025], 'date': [kickoff],
-        ...      'event_status': ['inplay'], 'event_time': [45]},
+        ...     {**season, 'event_status': ['preplay'], 'event_time': [0]},
+        ...     {**season, 'event_status': ['inplay'], 'event_time': [45]},
         ... ]
         >>> items = source.get_items(param_grid=grid)
-        >>> # Each kick-off is priced at its moments, the closing price by default, and each season live.
+        >>> # Each kick-off is priced at its moments, and each season live.
         >>> [(item.params.get('event_status'), item.params.get('event_time')) for item in items]
         [('preplay', 0), (None, None), ('inplay', 45)]
         >>> # The key is added only when the request is made, so it is never in an item.
@@ -218,6 +222,7 @@ class OddsApi(BaseOddsSource):
     """
 
     name: ClassVar[str] = 'odds_api'
+    required_params: ClassVar[list[str]] = GRID_KEYS
 
     def __init__(
         self: Self,
@@ -236,19 +241,9 @@ class OddsApi(BaseOddsSource):
         return markets, regions
 
     @staticmethod
-    def _check_seasons(grid: dict[str, list[Any]]) -> None:
-        """Check a grid names the seasons, which the vendor does not list."""
-        missing = [key for key in GROUPS_COLS if key not in grid]
-        if missing:
-            error_msg = f'`OddsApi` holds no catalogue of seasons, so every grid should name {", ".join(missing)}.'
-            raise ValueError(error_msg)
-
-    @staticmethod
     def _list_moments(grid: dict[str, list[Any]]) -> list[tuple[str, int]]:
-        """Return the moments a grid prices, the closing price unless it names others."""
-        statuses = grid.get('event_status', [CLOSING_MOMENT[0]])
-        minutes = grid.get('event_time', [CLOSING_MOMENT[1]])
-        moments = list(product(statuses, minutes))
+        """Return the moments a grid names, raising `ValueError` for one the vendor cannot price."""
+        moments = list(product(grid['event_status'], grid['event_time']))
         for event_status, minute in moments:
             if event_status not in PRICED_STATUSES or (event_status == CLOSING_MOMENT[0] and minute != 0):
                 error_msg = f'`OddsApi` cannot price the moment `{event_status}` at {minute} minutes.'
@@ -326,6 +321,24 @@ class OddsApi(BaseOddsSource):
         separator = '&' if '?' in url else '?'
         return f'{url}{separator}apiKey={os.environ[self.key_env]}'
 
+    def get_all_params(self: Self) -> list[dict[str, Any]]:
+        """Get the seasons the source can ask for, without a request.
+
+        The vendor publishes no list of what it holds, so each mapped league is listed with each year from that of
+        `HISTORICAL_START` to the year after the current one, a season being named by the year it ends in. A listed
+        season may hold no odds. The kick-offs and the moments cannot be listed, and every grid names them.
+
+        Returns:
+            params:
+                The seasons, each naming `league`, `division` and `year`.
+        """
+        years = range(HISTORICAL_START.year, _get_now().year + 2)
+        return [
+            dict(zip(GROUPS_COLS, (league, division, year), strict=True))
+            for league, division in dict.fromkeys(LEAGUES_MAPPING.values())
+            for year in years
+        ]
+
     def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get one item per kick-off and moment of each season the grid names, and one item for its live odds.
 
@@ -335,7 +348,7 @@ class OddsApi(BaseOddsSource):
         Args:
             param_grid:
                 The seasons to price, naming `league`, `division` and `year`, the kick-offs as `date` and the moments as
-                `event_status` and `event_time` in minutes.
+                `event_status` and `event_time` in minutes. The base checks every grid names them.
 
         Returns:
             items:
@@ -343,17 +356,13 @@ class OddsApi(BaseOddsSource):
 
         Raises:
             ValueError:
-                When the grid does not name the seasons, or names a moment the vendor cannot price.
+                When the grid names a moment the vendor cannot price.
         """
-        if param_grid is None:
-            error_msg = f'`OddsApi` holds no catalogue of seasons, so every grid should name {", ".join(GROUPS_COLS)}.'
-            raise ValueError(error_msg)
         sports = {(league, division): sport for sport, (league, division) in LEAGUES_MAPPING.items()}
         query = self._build_query()
         now = _get_now()
         items: dict[tuple, Item] = {}
-        for grid in param_grid:
-            self._check_seasons(grid)
+        for grid in param_grid or []:
             moments = self._list_moments(grid)
             for league, division, year in product(grid['league'], grid['division'], grid['year']):
                 sport = sports.get((league, division))

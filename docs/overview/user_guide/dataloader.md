@@ -94,14 +94,14 @@ available.
 ```python
 from sportsbet.sources import FootballDataStats
 
-params = [item.params for item in FootballDataStats().get_items()]
+params = FootballDataStats().get_all_params()
 # Only the league/division/year combinations the feed actually publishes are
 # ever offered, so an invalid one can never be requested.
 assert {'league': 'England', 'division': 1, 'year': 2024} in params
 assert all({'league', 'division', 'year'} == set(combination) for combination in params)
 ```
 
-`get_items` is an instance method, because what a source holds depends on its configuration. A credential may cover
+`get_all_params` is an instance method, because what a source holds depends on its configuration. A credential may cover
 part of it. The source reads its items fresh on each call, so a new season appears as soon as the feed publishes it.
 
 The dataloader offers the seasons that both your statistics and odds sources publish. It takes their intersection, so

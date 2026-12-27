@@ -43,14 +43,15 @@ odds.name
 # -------------------------------
 #
 # The vendor sells a snapshot of an instant and lists no seasons, so a grid names what to buy: the season, the kick-offs
-# as `date`, and the moments as `event_status` and `event_time` in minutes, one dictionary per moment. Without a moment
-# it buys the closing price. Each kick-off and moment is one snapshot, and each season also gets its live odds. The
-# source adds the key to a request at the moment it makes it, so the key is never part of an item and is never written
-# to disk.
+# as `date`, and the moments as `event_status` and `event_time` in minutes, one dictionary per moment. Every grid names
+# all of them, so nothing is bought by accident, and the closing price is `preplay` at 0. Each kick-off and moment is
+# one snapshot, and each season also gets its live odds. The source adds the key to a request at the moment it makes it,
+# so the key is never part of an item and is never written to disk.
 
 kickoff = pd.Timestamp('2024-11-15 00:30', tz='UTC')
 season = {'league': ['NBA'], 'division': [1], 'year': [2025], 'date': [kickoff]}
-items = odds.get_items(param_grid=[season, {**season, 'event_status': ['inplay'], 'event_time': [24]}])
+closing = {**season, 'event_status': ['preplay'], 'event_time': [0]}
+items = odds.get_items(param_grid=[closing, {**season, 'event_status': ['inplay'], 'event_time': [24]}])
 [item.params for item in items]
 
 # %%

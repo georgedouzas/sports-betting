@@ -19,9 +19,10 @@ class BaseSource(ABC):
 
     A source is the items it holds, each a piece of data of one season, and a way to get their data as long snapshots.
     `get_items` selects the items by their `params`, and `get_data` returns the snapshots of the items it is given, or
-    of every item. A source implements `_get_items` and `_get_data`. `sport` names the one sport it carries. `sport` is
-    `None` for a vendor that carries several sports and takes the sport of the source it is paired with. Its kind is its
-    base class, `BaseStatsSource` or `BaseOddsSource`.
+    of every item. `get_all_params` lists the params a grid may select. `required_params` names the keys every grid must
+    name, for a source that cannot list them. A source implements `_get_items` and `_get_data`. `sport` names the one
+    sport it carries. `sport` is `None` for a vendor that carries several sports and takes the sport of the source it is
+    paired with. Its kind is its base class, `BaseStatsSource` or `BaseOddsSource`.
 
     Examples:
         >>> from sportsbet.sources import BaseStatsSource, OddsApi, SampleSoccerStats
@@ -37,15 +38,29 @@ class BaseSource(ABC):
         >>> # A grid selects the items by their params.
         >>> [item.params for item in stats.get_items(param_grid={'league': ['Spain']})]
         [{'league': 'Spain', 'division': 1, 'year': 2024}]
+        >>> # The params a grid may select are listed up front.
+        >>> stats.get_all_params()
+        [{'league': 'England', 'division': 1, 'year': 2024}, {'league': 'Spain', 'division': 1, 'year': 2024}]
     """
 
     name: ClassVar[str]
     sport: ClassVar[str | None] = None
+    required_params: ClassVar[list[str]] = []
 
     @staticmethod
     def _is_selected(params: dict[str, Any], grids: list[dict[str, list[Any]]]) -> bool:
         """Return whether the params hold a listed value for each key of one grid they carry."""
         return any(all(params[key] in values for key, values in grid.items() if key in params) for grid in grids)
+
+    def _check_required_params(self: Self, grids: list[dict[str, list[Any]]] | None) -> None:
+        """Check every grid names the required params, raising `ValueError` naming those a grid leaves out."""
+        missing = [key for key in self.required_params if grids is None or any(key not in grid for grid in grids)]
+        if missing:
+            msg = (
+                f'`{type(self).__name__}` requires every grid to name '
+                f'{", ".join(f"`{key}`" for key in missing)}, which it cannot list.'
+            )
+            raise ValueError(msg)
 
     @abstractmethod
     def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
@@ -63,7 +78,8 @@ class BaseSource(ABC):
                 The params to select, a dictionary of lists or a list of such dictionaries, matched as their union. Its
                 keys are among `GRID_KEYS`: `league`, `division`, `year`, `date`, `event_status` and `event_time`. An
                 item matches a dictionary when each key its params carry holds a listed value, so a key the params lack
-                does not constrain it. The default `None` selects every item.
+                does not constrain it. A key left out allows every value, except one of `required_params`, which every
+                dictionary must name. The default `None` selects every item.
 
         Returns:
             items:
@@ -71,9 +87,10 @@ class BaseSource(ABC):
 
         Raises:
             TypeError: If the grid is not a dictionary of lists or a list of such dictionaries.
-            ValueError: If the grid names a key outside `GRID_KEYS`.
+            ValueError: If the grid names a key outside `GRID_KEYS`, or leaves out one of `required_params`.
         """
         grids = check_param_grid(param_grid, GRID_KEYS)
+        self._check_required_params(grids)
         items = self._get_items(grids)
         return items if grids is None else [item for item in items if self._is_selected(item.params, grids)]
 
@@ -90,6 +107,20 @@ class BaseSource(ABC):
                 The long snapshots of the items, one row per match and moment.
         """
         return self._get_data(self.get_items() if items is None else items)
+
+    def get_all_params(self: Self) -> list[dict[str, Any]]:
+        """Get the params a grid may select, as a list of dictionaries.
+
+        Each dictionary is one combination of values, as `list(ParameterGrid(...))` lists a grid. A source holding a
+        catalogue lists the distinct params of its items. A source that cannot list a key leaves it out, and names it
+        in `required_params`.
+
+        Returns:
+            params:
+                The params, each combination once, in the source's order.
+        """
+        distinct = {tuple(item.params.items()): item.params for item in self.get_items()}
+        return list(distinct.values())
 
 
 class BaseStatsSource(BaseSource):
