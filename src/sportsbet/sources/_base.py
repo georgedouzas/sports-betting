@@ -14,11 +14,6 @@ from ..core import GRID_KEYS, ParamGrid, check_param_grid
 from ._fetcher import Item
 
 
-def _match_params(params: dict[str, Any], grids: list[dict[str, list[Any]]]) -> bool:
-    """Return whether the params hold a listed value for each key of one grid they carry."""
-    return any(all(params[key] in values for key, values in grid.items() if key in params) for grid in grids)
-
-
 class BaseSource(ABC):
     """The abstract base class for data sources.
 
@@ -47,6 +42,19 @@ class BaseSource(ABC):
     name: ClassVar[str]
     sport: ClassVar[str | None] = None
 
+    @staticmethod
+    def _is_selected(params: dict[str, Any], grids: list[dict[str, list[Any]]]) -> bool:
+        """Return whether the params hold a listed value for each key of one grid they carry."""
+        return any(all(params[key] in values for key, values in grid.items() if key in params) for grid in grids)
+
+    @abstractmethod
+    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
+        """Get the items a grid may select, every item of a source holding a catalogue."""
+
+    @abstractmethod
+    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
+        """Get the data of the items as long snapshots."""
+
     def get_items(self: Self, *, param_grid: ParamGrid | None = None) -> list[Item]:
         """Get the items the source holds whose params match a grid.
 
@@ -67,7 +75,7 @@ class BaseSource(ABC):
         """
         grids = check_param_grid(param_grid, GRID_KEYS)
         items = self._get_items(grids)
-        return items if grids is None else [item for item in items if _match_params(item.params, grids)]
+        return items if grids is None else [item for item in items if self._is_selected(item.params, grids)]
 
     def get_data(self: Self, *, items: list[Item] | None = None) -> pd.DataFrame:
         """Get the data of the items as long snapshots.
@@ -82,14 +90,6 @@ class BaseSource(ABC):
                 The long snapshots of the items, one row per match and moment.
         """
         return self._get_data(self.get_items() if items is None else items)
-
-    @abstractmethod
-    def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
-        """Get the items a grid may select, every item of a source holding a catalogue."""
-
-    @abstractmethod
-    def _get_data(self: Self, items: list[Item]) -> pd.DataFrame:
-        """Get the data of the items as long snapshots."""
 
 
 class BaseStatsSource(BaseSource):
