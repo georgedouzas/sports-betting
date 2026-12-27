@@ -15,7 +15,6 @@ import aiohttp
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
-CONNECTIONS_LIMIT = 20
 ENCODING = 'ISO-8859-1'
 FILE_SCHEME = 'file://'
 
@@ -43,10 +42,10 @@ async def _download_remote_content(client: aiohttp.ClientSession, url: str) -> s
 
 async def _download_remote_contents(urls: list[str]) -> list[str]:
     """Return the text of several URLs, read over the network at once."""
-
+    connections_limit = 20
     async with aiohttp.ClientSession(
         raise_for_status=True,
-        connector=aiohttp.TCPConnector(limit=CONNECTIONS_LIMIT),
+        connector=aiohttp.TCPConnector(limit=connections_limit),
     ) as client:
         return await asyncio.gather(*[_download_remote_content(client, url) for url in urls])
 
