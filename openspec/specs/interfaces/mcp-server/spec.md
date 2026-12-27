@@ -47,7 +47,7 @@ by `=`, the odds source's name first and the statistics source's name second. No
 
 #### Scenario: An unknown statistics source
 - **WHEN** a client calls `available_params` with `stats='quidditch'`
-- **THEN** the call fails with a message that lists `euroleague`, `football-data` and `nba`
+- **THEN** the call fails with a message that lists `euro_league`, `football_data` and `nba`
 
 ### Requirement: Secrets are never arguments
 No tool SHALL take a key, password, secret, token, app key, username or credential as an argument. A data tool SHALL
@@ -72,7 +72,7 @@ frame columns and not the frame index.
 and season combination the statistics source publishes.
 
 #### Scenario: Parameters are returned
-- **WHEN** a client calls `available_params` with `stats='football-data'`, `odds='football-data'` and
+- **WHEN** a client calls `available_params` with `stats='football_data'`, `odds='football_data'` and
   `leagues=['England']`
 - **THEN** the result is a non-empty list
 
@@ -184,8 +184,8 @@ fail with a tool error that names the invalid argument.
 
 ### Requirement: Surface parity with the Python API
 Each data and model tool SHALL accept every parameter of the Python API it wraps, except `self`, `param_grid`, `key`,
-`classifier`, `X`, `Y`, `O` and `bettor`. `extract_train_data` wraps `extract_train_data`, `DataLoader` and `OddsApi`,
-`extract_exploration_data` wraps `DataLoader` except `odds_type`, and `backtest` wraps `backtest`. The `OddsApi` parameters SHALL be
+`classifier`, `X`, `Y`, `O` and `bettor`. `extract_train_data` wraps `extract_train_data`, `DataLoader` and `OddsApiOddsSource`,
+`extract_exploration_data` wraps `DataLoader` except `odds_type`, and `backtest` wraps `backtest`. The `OddsApiOddsSource` parameters SHALL be
 reached with the prefix `odds_`, as `odds_key_env`, `odds_markets` and `odds_regions`.
 
 #### Scenario: A new API parameter
@@ -199,22 +199,22 @@ reached with the prefix `odds_`, as `odds_key_env`, `odds_markets` and `odds_reg
 
 ### Requirement: Build a dataloader from source names
 `sportsbet.mcp.build_dataloader` SHALL return a `DataLoader` from `stats`, `odds=None`, the lists `leagues`,
-`divisions` and `years`, the `odds_` settings of `OddsApi`, `aliases`, `odds_type` and the four moments. `stats` SHALL be one of
-`football-data`, `euroleague` and `nba`, and `odds` SHALL be `None`, `football-data` or `odds-api`. The non-empty lists
-SHALL form the `param_grid`, and the two times SHALL be read from text such as `45min`.
+`divisions` and `years`, the `odds_` settings of `OddsApiOddsSource`, `aliases`, `odds_type` and the four moments.
+`stats` SHALL be `football_data`, `euro_league` or `nba`, and `odds` `None`, `football_data` or `odds_api`, the `name`
+of each source. The non-empty lists SHALL form the `param_grid`, and the times SHALL be read from text such as `45min`.
 
 #### Scenario: Sources by name
-- **WHEN** the user calls `build_dataloader(stats='football-data', odds='football-data', leagues=['England'],
+- **WHEN** the user calls `build_dataloader(stats='football_data', odds='football_data', leagues=['England'],
   divisions=[1], years=[2025])`
-- **THEN** the dataloader's `stats` is a `FootballDataStats` and its `odds` is a `FootballDataOdds`
+- **THEN** the dataloader's `stats` is a `FootballDataStatsSource` and its `odds` is a `FootballDataOddsSource`
 
 #### Scenario: A moment from text
-- **WHEN** the user calls `build_dataloader(stats='football-data', target_event_time='45min')`
+- **WHEN** the user calls `build_dataloader(stats='football_data', target_event_time='45min')`
 - **THEN** the dataloader's `target_event_time` is `pd.Timedelta('45min')`
 
 ### Requirement: Build errors
 `build_dataloader` SHALL raise `BuildError`, a subclass of `ValueError`, when `stats` or `odds` names no known source,
-when `odds='odds-api'` and the environment variable named by `odds_key_env` is empty, or when an `aliases` entry is not
+when `odds='odds_api'` and the environment variable named by `odds_key_env` is empty, or when an `aliases` entry is not
 two non-empty names joined by `=`.
 
 #### Scenario: An unknown statistics source
@@ -223,7 +223,7 @@ two non-empty names joined by `=`.
 
 #### Scenario: A keyed odds source without its key
 - **GIVEN** the variable `ODDS_API_KEY` is unset
-- **WHEN** the user calls `build_dataloader(stats='football-data', odds='odds-api')`
+- **WHEN** the user calls `build_dataloader(stats='football_data', odds='odds_api')`
 - **THEN** a `BuildError` is raised whose message names `ODDS_API_KEY`
 
 ### Requirement: Build a bettor from text

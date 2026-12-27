@@ -913,7 +913,7 @@ def _parse_index(league: str, content: bytes) -> list[tuple[str, int, int, str]]
 class FootballDataSource:
     """The part the football-data.co.uk statistics and odds share, both read from one file.
 
-    It is not a source itself. `FootballDataStats` and `FootballDataOdds` each pair it with their base.
+    It is not a source itself. `FootballDataStatsSource` and `FootballDataOddsSource` each pair it with their base.
     """
 
     sport: ClassVar[str | None] = 'soccer'

@@ -12,7 +12,7 @@ training data and the fixtures, and plots the odds.
 import matplotlib.pyplot as plt
 
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 # %%
 # One dataloader for every sport
@@ -23,8 +23,8 @@ from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 
 dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2024]},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
 )
 

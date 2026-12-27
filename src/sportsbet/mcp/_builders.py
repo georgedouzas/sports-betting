@@ -25,23 +25,20 @@ from ..evaluation import (
 from ..sources import (
     BaseOddsSource,
     BaseStatsSource,
-    EuroLeagueStats,
-    FootballDataOdds,
-    FootballDataStats,
-    NBAStats,
-    OddsApi,
+    EuroLeagueStatsSource,
+    FootballDataOddsSource,
+    FootballDataStatsSource,
+    NBAStatsSource,
+    OddsApiOddsSource,
 )
 
 STATS_SOURCES: dict[str, type[BaseStatsSource]] = {
-    'football-data': FootballDataStats,
-    'euroleague': EuroLeagueStats,
-    'nba': NBAStats,
+    source.name: source for source in (FootballDataStatsSource, EuroLeagueStatsSource, NBAStatsSource)
 }
 ODDS_SOURCES: dict[str, type[BaseOddsSource]] = {
-    'football-data': FootballDataOdds,
-    'odds-api': OddsApi,
+    source.name: source for source in (FootballDataOddsSource, OddsApiOddsSource)
 }
-KEYED_SOURCES = {'odds-api'}
+KEYED_SOURCES = {OddsApiOddsSource.name}
 DEFAULT_KEY_ENV = 'ODDS_API_KEY'
 
 
@@ -74,7 +71,7 @@ def _build_odds_source(
     if not os.environ.get(key_env):
         msg = f'`{odds}` needs a key. Set `{key_env}`, or name another variable with `odds_key_env`.'
         raise BuildError(msg)
-    return OddsApi(key_env=key_env, markets=markets or None, regions=regions or None)
+    return OddsApiOddsSource(key_env=key_env, markets=markets or None, regions=regions or None)
 
 
 def build_dataloader(
@@ -97,7 +94,7 @@ def build_dataloader(
 
     Args:
         stats:
-            The statistics source to read, one of the ready-made names (`football-data`, `euroleague`, `nba`).
+            The statistics source to read, one of the ready-made names (`football_data`, `euro_league`, `nba`).
         odds:
             The odds source to pair with the statistics, or `None` for a dataloader with no odds.
         leagues:
@@ -136,11 +133,11 @@ def build_dataloader(
     Examples:
         >>> from sportsbet.mcp import build_dataloader
         >>> dataloader = build_dataloader(
-        ...     stats='football-data', odds='football-data', leagues=['England'], divisions=[1], years=[2025]
+        ...     stats='football_data', odds='football_data', leagues=['England'], divisions=[1], years=[2025]
         ... )
         >>> type(dataloader.stats).__name__, type(dataloader.odds).__name__
-        ('FootballDataStats', 'FootballDataOdds')
-        >>> build_dataloader(stats='football-data', target_event_time='45min').target_event_time
+        ('FootballDataStatsSource', 'FootballDataOddsSource')
+        >>> build_dataloader(stats='football_data', target_event_time='45min').target_event_time
         Timedelta('0 days 00:45:00')
     """
     if stats not in STATS_SOURCES:

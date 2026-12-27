@@ -6,20 +6,20 @@ import pytest
 from sportsbet.core import BuildError
 from sportsbet.evaluation import KellyStaking, OddsComparisonBettor
 from sportsbet.mcp import build_bettor, build_dataloader
-from sportsbet.sources import FootballDataOdds, NBAStats, OddsApi
+from sportsbet.sources import FootballDataOddsSource, NBAStatsSource, OddsApiOddsSource
 
 
 def test_build_dataloader_sources_by_name():
     """Build the named sources and select the given seasons."""
     dataloader = build_dataloader(stats='nba', leagues=['NBA'], years=[2025])
-    assert isinstance(dataloader.stats, NBAStats)
+    assert isinstance(dataloader.stats, NBAStatsSource)
     assert dataloader.odds is None
     assert dataloader.param_grid == {'league': ['NBA'], 'year': [2025]}
 
 
 def test_build_dataloader_no_selection_selects_everything():
     """Select every season when no league, division or year is given."""
-    assert build_dataloader(stats='football-data', odds='football-data').param_grid is None
+    assert build_dataloader(stats='football_data', odds='football_data').param_grid is None
 
 
 def test_build_dataloader_unknown_stats_raise_build_error():
@@ -31,14 +31,14 @@ def test_build_dataloader_unknown_stats_raise_build_error():
 def test_build_dataloader_unknown_odds_raise_build_error():
     """Raise a build error for an odds source nobody ships."""
     with pytest.raises(BuildError, match='is not an odds source'):
-        build_dataloader(stats='football-data', odds='unknown')
+        build_dataloader(stats='football_data', odds='unknown')
 
 
 def test_build_dataloader_keyed_odds_without_key_raise_build_error(monkeypatch: pytest.MonkeyPatch):
     """Raise a build error naming the argument and variable when the odds key is unset."""
     monkeypatch.delenv('ODDS_API_KEY', raising=False)
     with pytest.raises(BuildError, match='Set `ODDS_API_KEY`, or name another variable with `odds_key_env`'):
-        build_dataloader(stats='football-data', odds='odds-api')
+        build_dataloader(stats='football_data', odds='odds_api')
 
 
 def test_build_dataloader_keyed_odds_reads_settings(monkeypatch: pytest.MonkeyPatch):
@@ -46,20 +46,20 @@ def test_build_dataloader_keyed_odds_reads_settings(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv('SECRET_ODDS', 'key')
     dataloader = build_dataloader(
         stats='nba',
-        odds='odds-api',
+        odds='odds_api',
         odds_key_env='SECRET_ODDS',
         odds_markets=['h2h'],
         odds_regions=['us'],
     )
     odds = dataloader.odds
-    assert isinstance(odds, OddsApi)
+    assert isinstance(odds, OddsApiOddsSource)
     assert (odds.key_env, odds.markets, odds.regions) == ('SECRET_ODDS', ['h2h'], ['us'])
 
 
 def test_build_dataloader_aliases_pair_names():
     """Pair each odds name with the statistics name it stands for."""
-    dataloader = build_dataloader(stats='football-data', odds='football-data', aliases=['Man Utd=Manchester United'])
-    assert isinstance(dataloader.odds, FootballDataOdds)
+    dataloader = build_dataloader(stats='football_data', odds='football_data', aliases=['Man Utd=Manchester United'])
+    assert isinstance(dataloader.odds, FootballDataOddsSource)
     assert dataloader.aliases == {'Man Utd': 'Manchester United'}
 
 
@@ -67,13 +67,13 @@ def test_build_dataloader_aliases_pair_names():
 def test_build_dataloader_malformed_alias_raise_build_error(alias: str):
     """Raise a build error for an alias that is not two names joined by an equals sign."""
     with pytest.raises(BuildError, match='should be two names'):
-        build_dataloader(stats='football-data', aliases=[alias])
+        build_dataloader(stats='football_data', aliases=[alias])
 
 
 def test_build_dataloader_text_times_become_timedeltas():
     """Turn the text times of the moments into timedeltas, and keep the other settings as given."""
     dataloader = build_dataloader(
-        stats='football-data',
+        stats='football_data',
         odds_type='market_average',
         target_event_status='inplay',
         input_event_time='30min',

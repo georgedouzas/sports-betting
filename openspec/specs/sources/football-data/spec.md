@@ -2,25 +2,25 @@
 
 ## Purpose
 
-Defines `FootballDataStats` and `FootballDataOdds`, the free soccer statistics and odds sources read from the
+Defines `FootballDataStatsSource` and `FootballDataOddsSource`, the free soccer statistics and odds sources read from the
 football-data.co.uk feed, which publishes the schedule, results, match statistics and bookmaker prices in one file.
 
 ## Requirements
 
 ### Requirement: Football-data source identity
 
-`FootballDataStats` and `FootballDataOdds` SHALL share the name `football_data` and the sport `soccer`, one a
+`FootballDataStatsSource` and `FootballDataOddsSource` SHALL share the name `football_data` and the sport `soccer`, one a
 statistics and the other an odds source by their base class. They read the same files and need no credential.
 
 #### Scenario: Statistics identity
 
-- **WHEN** a user reads `name` and `sport` of `FootballDataStats()`
+- **WHEN** a user reads `name` and `sport` of `FootballDataStatsSource()`
 - **THEN** they are `football_data` and `soccer`
 - **AND** it is a `BaseStatsSource` and not a `BaseOddsSource`
 
 #### Scenario: Shared files declared once
 
-- **WHEN** a caller gets the items of `FootballDataStats()` and of `FootballDataOdds()` from the same feed
+- **WHEN** a caller gets the items of `FootballDataStatsSource()` and of `FootballDataOddsSource()` from the same feed
 - **THEN** the two lists are equal
 
 ### Requirement: Covered leagues
@@ -32,12 +32,12 @@ Switzerland and USA through one whole-history file each at `https://www.football
 
 #### Scenario: Index page of a league
 
-- **WHEN** a user gets the items of `FootballDataStats()`
+- **WHEN** a user gets the items of `FootballDataStatsSource()`
 - **THEN** the source reads `https://www.football-data.co.uk/italym.php`
 
 #### Scenario: Whole-history league
 
-- **WHEN** a user gets the items of `FootballDataStats()`
+- **WHEN** a user gets the items of `FootballDataStatsSource()`
 - **THEN** the source reads `https://www.football-data.co.uk/new/BRA.csv`
 
 ### Requirement: Football-data catalogue
@@ -69,7 +69,7 @@ The sources SHALL set `date` to the kick-off instant in UTC, read from the feed'
 
 ### Requirement: Football-data statistics moments
 
-`FootballDataStats.get_data` SHALL return for each played match a `preplay` row at time zero with form features,
+`FootballDataStatsSource.get_data` SHALL return for each played match a `preplay` row at time zero with form features,
 an `inplay` row at 45 minutes with the half-time score when the feed has it, and a `postplay` row at time zero with
 the full-time score. The in-play and post-play rows MUST carry the running score as `home_score` and `away_score`.
 `event_time` is given in minutes.
@@ -117,7 +117,7 @@ its corners, and the adjusted goals against SHALL be the same sum over the oppon
 
 ### Requirement: Football-data odds snapshots
 
-`FootballDataOdds.get_data` SHALL return one `preplay` row at time zero per match and provider, for the providers
+`FootballDataOddsSource.get_data` SHALL return one `preplay` row at time zero per match and provider, for the providers
 `market_average` and `market_maximum`, with the prices of the three regulation moneyline markets,
 `total_over_regulation` and `total_under_regulation`, and `total_line_regulation` 2.5. A price column the feed lacks or
 leaves empty MUST be filled from its closing price column.

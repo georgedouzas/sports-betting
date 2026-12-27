@@ -12,7 +12,7 @@ from .._common._football_data import FootballDataSource
 from .._fetcher import Item
 
 
-class FootballDataStats(FootballDataSource, BaseStatsSource):
+class FootballDataStatsSource(FootballDataSource, BaseStatsSource):
     """The soccer schedule, results and match statistics from the football-data.co.uk feed.
 
     Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
@@ -20,8 +20,8 @@ class FootballDataStats(FootballDataSource, BaseStatsSource):
     Read more in the [user guide][user-guide].
 
     Examples:
-        >>> from sportsbet.sources import FootballDataStats
-        >>> source = FootballDataStats()
+        >>> from sportsbet.sources import FootballDataStatsSource
+        >>> source = FootballDataStatsSource()
         >>> source.name, source.sport
         ('football_data', 'soccer')
         >>> # Getting its items reads the feed's index pages, one per league. No items have no data.

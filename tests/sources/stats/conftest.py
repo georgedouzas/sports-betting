@@ -2,16 +2,16 @@
 
 import pytest
 
-from sportsbet.sources import EuroLeagueStats, NBAStats
+from sportsbet.sources import EuroLeagueStatsSource, NBAStatsSource
 
 
 @pytest.fixture
-def nba() -> NBAStats:
+def nba() -> NBAStatsSource:
     """The statistics of the NBA."""
-    return NBAStats()
+    return NBAStatsSource()
 
 
 @pytest.fixture
-def euroleague() -> EuroLeagueStats:
+def euroleague() -> EuroLeagueStatsSource:
     """The statistics of the EuroLeague."""
-    return EuroLeagueStats()
+    return EuroLeagueStatsSource()

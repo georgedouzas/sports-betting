@@ -2,10 +2,10 @@
 
 import pytest
 
-from sportsbet.sources import FootballDataOdds, FootballDataStats
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
 
 @pytest.fixture
-def sources() -> tuple[FootballDataStats, FootballDataOdds]:
+def sources() -> tuple[FootballDataStatsSource, FootballDataOddsSource]:
     """The football-data statistics and odds sources."""
-    return FootballDataStats(), FootballDataOdds()
+    return FootballDataStatsSource(), FootballDataOddsSource()

@@ -15,7 +15,7 @@ from sklearn.model_selection import TimeSeriesSplit
 from sportsbet.core import group_markets
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import BaseBettor, backtest
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 # %%
 # Two methods to implement
@@ -46,8 +46,8 @@ class BaseRateBettor(BaseBettor):
 
 dataloader = DataLoader(
     param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()

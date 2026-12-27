@@ -2,7 +2,7 @@
 Sample soccer data
 ==================
 
-This example shows SampleSoccerStats and SampleSoccerOdds, the sample data that ships with the library.
+This example shows SampleSoccerStatsSource and SampleSoccerOddsSource, the sample data that ships with the library.
 """
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
@@ -11,7 +11,7 @@ This example shows SampleSoccerStats and SampleSoccerOdds, the sample data that 
 import matplotlib.pyplot as plt
 
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 # %%
 # What the sample carries
@@ -20,7 +20,7 @@ from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 # It is a real season of the English and Spanish first divisions, taken from football-data.co.uk and frozen. It needs
 # no key and reaches no network. That is why the examples and the tests use it.
 
-stats = SampleSoccerStats()
+stats = SampleSoccerStatsSource()
 stats.name, stats.sport
 
 # %%
@@ -38,7 +38,7 @@ stats.name, stats.sport
 dataloader = DataLoader(
     param_grid={'league': ['England']},
     stats=stats,
-    odds=SampleSoccerOdds(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()

@@ -42,12 +42,12 @@ not available to a bet struck before the match, and asking for it is refused rat
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()
@@ -65,8 +65,8 @@ Ask for a later moment on purpose and it says no.
 import pandas as pd
 DataLoader(
     param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
     input_event_status='inplay',
     input_event_time=pd.Timedelta('45min'),
@@ -103,7 +103,7 @@ the match.
 
 This needs odds that were quoted in play, and no free feed has them, because nobody recorded what the price was at
 minute 45. The sample above cannot do it, and neither can football-data. A source with time stamped prices can, and
-[`OddsApi`][sportsbet.sources.OddsApi] is one, a paid one.
+[`OddsApiOddsSource`][sportsbet.sources.OddsApiOddsSource] is one, a paid one.
 
 To show the mechanism without buying anything, here are two sources of their own snapshots, with a price quoted at half
 time.
@@ -136,7 +136,7 @@ def build_snapshots():
     return pd.DataFrame(stats), pd.DataFrame(odds)
 
 
-class LiveStats(BaseStatsSource):
+class LiveStatsSource(BaseStatsSource):
     name, sport = 'live', 'soccer'
 
     def _get_items(self, param_grid):
@@ -146,7 +146,7 @@ class LiveStats(BaseStatsSource):
         return build_snapshots()[0] if items else pd.DataFrame()
 
 
-class LiveOdds(BaseOddsSource):
+class LiveOddsSource(BaseOddsSource):
     name, sport = 'live', None
 
     def _get_items(self, param_grid):
@@ -157,8 +157,8 @@ class LiveOdds(BaseOddsSource):
 
 
 dataloader = DataLoader(
-    stats=LiveStats(),
-    odds=LiveOdds(),
+    stats=LiveStatsSource(),
+    odds=LiveOddsSource(),
     odds_type='live',
     input_event_status='inplay',
     input_event_time=pd.Timedelta('45min'),
@@ -182,12 +182,12 @@ identical. The only difference is that its data comes over the network.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import FootballDataOdds, FootballDataStats
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2025]},
-    stats=FootballDataStats(),
-    odds=FootballDataOdds(),
+    stats=FootballDataStatsSource(),
+    odds=FootballDataOddsSource(),
     odds_type='market_average',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()

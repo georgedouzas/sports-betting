@@ -77,12 +77,12 @@ carries both.
 
 #### Scenario: Same-named pair
 
-- **WHEN** a dataloader reads `FootballDataStats` and `FootballDataOdds`
+- **WHEN** a dataloader reads `FootballDataStatsSource` and `FootballDataOddsSource`
 - **THEN** the odds are not passed through `resolve_odds`
 
 #### Scenario: Different feeds
 
-- **WHEN** a dataloader reads `EuroLeagueStats` and `OddsApi` with `aliases` given
+- **WHEN** a dataloader reads `EuroLeagueStatsSource` and `OddsApiOddsSource` with `aliases` given
 - **THEN** the odds are resolved against the statistics with those aliases
 
 ### Requirement: Team names matched by spelling

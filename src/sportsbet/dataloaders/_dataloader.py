@@ -146,11 +146,11 @@ class DataLoader:
 
     Examples:
         >>> from sportsbet.dataloaders import DataLoader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> dataloader = DataLoader(
         ...     param_grid={'league': ['England']},
-        ...     stats=SampleSoccerStats(),
-        ...     odds=SampleSoccerOdds(),
+        ...     stats=SampleSoccerStatsSource(),
+        ...     odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()
@@ -746,12 +746,12 @@ def save_dataloader(dataloader: DataLoader, path: str) -> None:
         >>> import tempfile
         >>> from pathlib import Path
         >>> from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')
         >>> dataloader = DataLoader(
         ...     param_grid={'league': ['England']},
-        ...     stats=SampleSoccerStats(),
-        ...     odds=SampleSoccerOdds(),
+        ...     stats=SampleSoccerStatsSource(),
+        ...     odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()
@@ -780,9 +780,9 @@ def load_dataloader(path: str) -> DataLoader:
         >>> import tempfile
         >>> from pathlib import Path
         >>> from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
-        >>> from sportsbet.sources import SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerStatsSource
         >>> path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')
-        >>> save_dataloader(DataLoader(param_grid={'league': ['Spain']}, stats=SampleSoccerStats()), path)
+        >>> save_dataloader(DataLoader(param_grid={'league': ['Spain']}, stats=SampleSoccerStatsSource()), path)
         >>> load_dataloader(path).param_grid
         {'league': ['Spain']}
     """

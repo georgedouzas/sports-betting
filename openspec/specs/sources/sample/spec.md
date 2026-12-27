@@ -2,26 +2,26 @@
 
 ## Purpose
 
-Defines `SampleSoccerStats` and `SampleSoccerOdds`, the frozen soccer season bundled with the library so that examples
+Defines `SampleSoccerStatsSource` and `SampleSoccerOddsSource`, the frozen soccer season bundled with the library so that examples
 and tests run offline with the same interface as the network sources.
 
 ## Requirements
 
 ### Requirement: Sample source identity
 
-`SampleSoccerStats` and `SampleSoccerOdds` SHALL share the name `sample_soccer` and the sport `soccer`, one a
+`SampleSoccerStatsSource` and `SampleSoccerOddsSource` SHALL share the name `sample_soccer` and the sport `soccer`, one a
 statistics and the other an odds source by their base class. Since the two share a name, a dataloader pairing them
 treats the odds as already carrying the identity of the statistics.
 
 #### Scenario: Statistics identity
 
-- **WHEN** a user reads `name` and `sport` of `SampleSoccerStats()`
+- **WHEN** a user reads `name` and `sport` of `SampleSoccerStatsSource()`
 - **THEN** they are `sample_soccer` and `soccer`
 - **AND** it is a `BaseStatsSource`
 
 #### Scenario: Odds identity
 
-- **WHEN** a user reads `name` and `sport` of `SampleSoccerOdds()`
+- **WHEN** a user reads `name` and `sport` of `SampleSoccerOddsSource()`
 - **THEN** they are `sample_soccer` and `soccer`
 - **AND** it is a `BaseOddsSource`
 
@@ -32,13 +32,13 @@ anything.
 
 #### Scenario: Catalogue without the network
 
-- **WHEN** a user reads the `params` of the items of `SampleSoccerStats()`
+- **WHEN** a user reads the `params` of the items of `SampleSoccerStatsSource()`
 - **THEN** they are `[{'league': 'England', 'division': 1, 'year': 2024}, {'league': 'Spain', 'division': 1,
   'year': 2024}]`
 
 ### Requirement: Sample statistics snapshots
 
-`SampleSoccerStats.get_data` SHALL return, for each of the 380 matches of a league, a `preplay` row at time zero
+`SampleSoccerStatsSource.get_data` SHALL return, for each of the 380 matches of a league, a `preplay` row at time zero
 with `home_points_avg` and `away_points_avg`, an `inplay` row at 45 minutes with the half-time score, and a `postplay`
 row at time zero with the full-time score. The in-play and post-play rows MUST carry `home_score` and `away_score`, and
 the post-play row `home_score_regulation`, `away_score_regulation`, `home_score_1h` and `away_score_1h`.
@@ -50,7 +50,7 @@ the post-play row `home_score_regulation`, `away_score_regulation`, `home_score_
 
 ### Requirement: Sample odds snapshots
 
-`SampleSoccerOdds.get_data` SHALL return one `preplay` row at time zero per match and provider, for the providers
+`SampleSoccerOddsSource.get_data` SHALL return one `preplay` row at time zero per match and provider, for the providers
 `market_average` and `market_maximum`, with the prices of `moneyline_home_regulation`, `moneyline_draw_regulation`,
 `moneyline_away_regulation`, `total_over_regulation` and `total_under_regulation`, and `total_line_regulation` 2.5.
 
@@ -66,7 +66,7 @@ return an empty data frame.
 
 #### Scenario: No payloads
 
-- **WHEN** a user calls `SampleSoccerStats().get_data(items=[])`
+- **WHEN** a user calls `SampleSoccerStatsSource().get_data(items=[])`
 - **THEN** it returns an empty data frame
 
 ### Requirement: Sample pairing
@@ -81,10 +81,10 @@ The sample statistics and odds SHALL name their teams the same way, so `resolve_
 ### Requirement: Bundled items
 
 `get_items()` SHALL return one item per bundled season, at the `file://` URL of the gzip compressed CSV file shipped in
-the package, named `<league>_<division>_<year>_stats` for `SampleSoccerStats` and `<league>_<division>_<year>_odds` for
-`SampleSoccerOdds`, with `params` naming its season.
+the package, named `<league>_<division>_<year>_stats` for `SampleSoccerStatsSource` and `<league>_<division>_<year>_odds` for
+`SampleSoccerOddsSource`, with `params` naming its season.
 
 #### Scenario: Odds item
 
-- **WHEN** a user calls `SampleSoccerOdds().get_items()`
+- **WHEN** a user calls `SampleSoccerOddsSource().get_items()`
 - **THEN** its first item's URL ends in `England_1_2024_odds.csv.gz`

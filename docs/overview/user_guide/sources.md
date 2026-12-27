@@ -16,58 +16,58 @@ The code blocks below run when the documentation is built, so their output is th
 
 A statistics source provides the match statistics for one sport. Three ship with the library.
 
-### FootballDataStats
+### FootballDataStatsSource
 
 Soccer statistics from [football-data.co.uk](https://www.football-data.co.uk), free, with seasons from 1993 onward.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import FootballDataStats
+from sportsbet.sources import FootballDataStatsSource
 
-print((FootballDataStats.name, FootballDataStats.sport))
-items = FootballDataStats().get_items(param_grid={'league': ['England'], 'division': [1], 'year': [2024, 2025, 2026]})
+print((FootballDataStatsSource.name, FootballDataStatsSource.sport))
+items = FootballDataStatsSource().get_items(param_grid={'league': ['England'], 'division': [1], 'year': [2024, 2025, 2026]})
 print([item.params for item in items])
 ```
 
-### EuroLeagueStats
+### EuroLeagueStatsSource
 
 Basketball statistics from the EuroLeague's own API, free.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import EuroLeagueStats
+from sportsbet.sources import EuroLeagueStatsSource
 
-print((EuroLeagueStats.name, EuroLeagueStats.sport))
-print([item.params for item in EuroLeagueStats().get_items(param_grid={'year': [2025, 2026]})])
+print((EuroLeagueStatsSource.name, EuroLeagueStatsSource.sport))
+print([item.params for item in EuroLeagueStatsSource().get_items(param_grid={'year': [2025, 2026]})])
 ```
 
-### NBAStats
+### NBAStatsSource
 
 Basketball statistics for the NBA, free, updated live through a season.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import NBAStats
+from sportsbet.sources import NBAStatsSource
 
-print((NBAStats.name, NBAStats.sport))
-print(sorted({item.params['year'] for item in NBAStats().get_items(param_grid={'year': [2025, 2026]})}))
+print((NBAStatsSource.name, NBAStatsSource.sport))
+print(sorted({item.params['year'] for item in NBAStatsSource().get_items(param_grid={'year': [2025, 2026]})}))
 ```
 
 ## Odds sources
 
 An odds source provides the betting odds. Two ship with the library.
 
-### FootballDataOdds
+### FootballDataOddsSource
 
 Soccer odds from football-data.co.uk, free. They are pre-match prices recorded before the closing line, and the closing
 prices fill a gap only where those are missing.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import FootballDataOdds
+from sportsbet.sources import FootballDataOddsSource
 
-print((FootballDataOdds.name, FootballDataOdds.sport))
+print((FootballDataOddsSource.name, FootballDataOddsSource.sport))
 # It holds the same files as the statistics, read for their odds.
-print(FootballDataOdds().get_items(param_grid={'league': ['England'], 'division': [1], 'year': [2025]})[0].params)
+print(FootballDataOddsSource().get_items(param_grid={'league': ['England'], 'division': [1], 'year': [2025]})[0].params)
 ```
 
-### OddsApi
+### OddsApiOddsSource
 
 Time-stamped odds for any sport, live and historical, from [The Odds API](https://the-odds-api.com) with your key. It
 has no sport of its own until you pair it with a statistics source, so its `sport` is `None`. It takes its settings at
@@ -81,9 +81,9 @@ the grid from the statistics, their kick-offs and their moments.
 
 ```python exec="1" source="block" result="text"
 import pandas as pd
-from sportsbet.sources import OddsApi
+from sportsbet.sources import OddsApiOddsSource
 
-odds = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
+odds = OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
 print((odds.name, odds.sport))
 print((odds.key_env, odds.markets, odds.regions))
 kickoff = pd.Timestamp('2024-08-16 19:00', tz='UTC')
@@ -97,23 +97,23 @@ print([item.params for item in odds.get_items(param_grid=grid)])
 
 ## Sample sources for offline use
 
-[`SampleSoccerStats`][sportsbet.sources.SampleSoccerStats] and [`SampleSoccerOdds`][sportsbet.sources.SampleSoccerOdds]
+[`SampleSoccerStatsSource`][sportsbet.sources.SampleSoccerStatsSource] and [`SampleSoccerOddsSource`][sportsbet.sources.SampleSoccerOddsSource]
 carry one frozen soccer season, shipped with the library so the examples run offline. They read from a bundled file,
 with no network, and have the same interface as the other sources.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import SampleSoccerStats
+from sportsbet.sources import SampleSoccerStatsSource
 
-print([item.params for item in SampleSoccerStats().get_items()])
+print([item.params for item in SampleSoccerStatsSource().get_items()])
 ```
 
 A source turns its feed into snapshots, one row per match and moment, in the long format the library models. Here are
 the first odds snapshots of the sample season.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import SampleSoccerOdds
+from sportsbet.sources import SampleSoccerOddsSource
 
-source = SampleSoccerOdds()
+source = SampleSoccerOddsSource()
 snapshots = source.get_data()
 print(snapshots[['home_team', 'away_team', 'provider', 'moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']].head(3))
 ```
@@ -182,7 +182,7 @@ feed = Path(tempfile.mkdtemp())
 )
 
 
-class MyStats(BaseStatsSource):
+class MyStatsSource(BaseStatsSource):
     """Statistics from a feed of your own."""
 
     name = 'my_stats'
@@ -212,7 +212,7 @@ class MyStats(BaseStatsSource):
         return pd.concat(frames, ignore_index=True)
 
 
-class MyOdds(BaseOddsSource):
+class MyOddsSource(BaseOddsSource):
     """Odds from a feed of your own."""
 
     name = 'my_odds'
@@ -227,7 +227,7 @@ class MyOdds(BaseOddsSource):
         return odds.assign(event_status='preplay', event_time=0)
 
 
-for source in (MyStats(), MyOdds()):
+for source in (MyStatsSource(), MyOddsSource()):
     print(source.get_data()[['event_status', 'home_team', 'away_team']].to_dict('records'))
 ```
 
@@ -320,9 +320,9 @@ You can reconcile two tables yourself with [`resolve_odds`][sportsbet.sources.re
 carrying the identity of the statistics.
 
 ```python exec="1" source="block" result="text"
-from sportsbet.sources import SampleSoccerStats, SampleSoccerOdds, resolve_odds
+from sportsbet.sources import SampleSoccerStatsSource, SampleSoccerOddsSource, resolve_odds
 
-stats_source, odds_source = SampleSoccerStats(), SampleSoccerOdds()
+stats_source, odds_source = SampleSoccerStatsSource(), SampleSoccerOddsSource()
 stats, odds = stats_source.get_data(), odds_source.get_data()
 paired = resolve_odds(stats, odds)
 print(paired[['home_team', 'away_team', 'provider', 'moneyline_home_regulation']].head(3))

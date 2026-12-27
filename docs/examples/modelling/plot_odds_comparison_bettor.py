@@ -15,7 +15,7 @@ from sklearn.model_selection import TimeSeriesSplit
 
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import OddsComparisonBettor, backtest
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 # %%
 # Extracting the data
@@ -23,8 +23,8 @@ from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 
 dataloader = DataLoader(
     param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_maximum',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()

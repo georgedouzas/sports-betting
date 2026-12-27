@@ -2,20 +2,20 @@
 
 ## Purpose
 
-Defines `EuroLeagueStats`, the free basketball statistics source that reads the EuroLeague schedule and final scores
+Defines `EuroLeagueStatsSource`, the free basketball statistics source that reads the EuroLeague schedule and final scores
 from the competition's official API and turns them into pre-play and post-play snapshots with two-way markets.
 
 ## Requirements
 
 ### Requirement: EuroLeague source identity
 
-`EuroLeagueStats` SHALL be a statistics source with the name `euroleague` and the sport `basketball`. It publishes the
+`EuroLeagueStatsSource` SHALL be a statistics source with the name `euro_league` and the sport `basketball`. It publishes the
 league `Euroleague` with the single division 1 and its requests carry no credential.
 
 #### Scenario: Identity
 
-- **WHEN** a user reads `name` and `sport` of `EuroLeagueStats()`
-- **THEN** they are `euroleague` and `basketball`
+- **WHEN** a user reads `name` and `sport` of `EuroLeagueStatsSource()`
+- **THEN** they are `euro_league` and `basketball`
 - **AND** it is a `BaseStatsSource`
 
 ### Requirement: EuroLeague catalogue
@@ -81,7 +81,7 @@ and over the last three earlier games (`_latest_avg`) of `points_for`, `points_a
 
 #### Scenario: No payloads
 
-- **WHEN** a caller calls `EuroLeagueStats().get_data(items=[])`
+- **WHEN** a caller calls `EuroLeagueStatsSource().get_data(items=[])`
 - **THEN** it returns an empty data frame
 
 ### Requirement: One item per season

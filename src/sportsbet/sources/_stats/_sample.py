@@ -11,7 +11,7 @@ from .._common._sample import SampleSource
 from .._fetcher import Item
 
 
-class SampleSoccerStats(SampleSource, BaseStatsSource):
+class SampleSoccerStatsSource(SampleSource, BaseStatsSource):
     """A frozen real season of the English and Spanish soccer first divisions, bundled with the library.
 
     It carries the identity of every match, each team's form before it, the half-time score and the result. The season
@@ -20,8 +20,8 @@ class SampleSoccerStats(SampleSource, BaseStatsSource):
     Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
 
     Examples:
-        >>> from sportsbet.sources import SampleSoccerStats
-        >>> source = SampleSoccerStats()
+        >>> from sportsbet.sources import SampleSoccerStatsSource
+        >>> source = SampleSoccerStatsSource()
         >>> source.name, source.sport
         ('sample_soccer', 'soccer')
         >>> # It holds one bundled file per season, known up front.

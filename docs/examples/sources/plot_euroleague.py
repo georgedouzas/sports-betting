@@ -2,7 +2,7 @@
 EuroLeague basketball
 =====================
 
-This example shows EuroLeagueStats, the free statistics from the EuroLeague's own API.
+This example shows EuroLeagueStatsSource, the free statistics from the EuroLeague's own API.
 """
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
@@ -11,7 +11,7 @@ This example shows EuroLeagueStats, the free statistics from the EuroLeague's ow
 import matplotlib.pyplot as plt
 
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import EuroLeagueStats
+from sportsbet.sources import EuroLeagueStatsSource
 
 # %%
 # A different sport, the same dataloader
@@ -20,7 +20,7 @@ from sportsbet.sources import EuroLeagueStats
 # The sport is a property of the source, not of the dataloader. There is one dataloader. It handles basketball here
 # because this source is basketball.
 
-stats = EuroLeagueStats()
+stats = EuroLeagueStatsSource()
 stats.name, stats.sport
 
 # %%
@@ -34,9 +34,9 @@ sorted({param['year'] for param in params})[-5:]
 # Extracting the features
 # -----------------------
 #
-# There is no free basketball odds feed, so you have to buy the odds. See [`OddsApi`](plot_odds_api.md). Without odds
-# there are no markets and nothing to predict, so `extract_train_data` stops and says so. The features are still
-# useful, so `extract_exploration_data` returns them on their own.
+# There is no free basketball odds feed, so you have to buy the odds. See [`OddsApiOddsSource`](plot_odds_api.md).
+# Without odds there are no markets and nothing to predict, so `extract_train_data` stops and says so. The features are
+# still useful, so `extract_exploration_data` returns them on their own.
 
 dataloader = DataLoader(param_grid={'league': ['Euroleague'], 'year': [2024]}, stats=stats)
 X = dataloader.extract_exploration_data()

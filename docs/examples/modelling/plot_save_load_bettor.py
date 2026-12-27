@@ -16,7 +16,7 @@ import pandas as pd
 
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import OddsComparisonBettor, load_bettor, save_bettor
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 # %%
 # A fitted bettor comes back fitted
@@ -27,8 +27,8 @@ from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
 
 dataloader = DataLoader(
     param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()

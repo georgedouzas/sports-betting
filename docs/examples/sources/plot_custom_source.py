@@ -40,7 +40,7 @@ feed = Path(tempfile.mkdtemp())
 )
 
 
-class MyStats(BaseStatsSource):
+class MyStatsSource(BaseStatsSource):
     """Statistics from a feed of your own."""
 
     name = 'my_stats'
@@ -70,7 +70,7 @@ class MyStats(BaseStatsSource):
 # The items say what the source holds. A grid of their params selects some of them, as the dataloader does with the
 # seasons you select. The base class does the selecting, so the source only lists its items.
 
-source = MyStats()
+source = MyStatsSource()
 items = source.get_items(param_grid={'league': ['Ruritania'], 'year': [2025]})
 [item.params for item in items]
 
@@ -91,7 +91,7 @@ snapshots
 # two-way market on its own. A feed in American or fractional prices sets `odds_format` and is converted on extraction.
 
 
-class MyOdds(BaseOddsSource):
+class MyOddsSource(BaseOddsSource):
     """Odds from a feed of your own."""
 
     name = 'my_odds'
@@ -110,7 +110,7 @@ class MyOdds(BaseOddsSource):
 # %%
 # Without items, a source gets the data of every item it holds.
 
-odds_source = MyOdds()
+odds_source = MyOddsSource()
 odds_source.get_data()
 
 # %%
@@ -119,7 +119,7 @@ odds_source.get_data()
 # ```python
 # from sportsbet.dataloaders import DataLoader
 #
-# dataloader = DataLoader(stats=MyStats(), odds=MyOdds(), odds_type='acme')
+# dataloader = DataLoader(stats=MyStatsSource(), odds=MyOddsSource(), odds_type='acme')
 # X, Y, O = dataloader.extract_train_data()
 # ```
 #

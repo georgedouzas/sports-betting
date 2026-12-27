@@ -2,20 +2,20 @@
 
 ## Purpose
 
-Defines `OddsApi`, the paid odds source that reads time-stamped historical and live bookmaker prices from The Odds API,
+Defines `OddsApiOddsSource`, the paid odds source that reads time-stamped historical and live bookmaker prices from The Odds API,
 pricing each match at the moments the statistics carry, with the key read from an environment variable.
 
 ## Requirements
 
 ### Requirement: Odds API identity and settings
 
-`OddsApi(key_env, markets=None, regions=None)` SHALL be an odds source with the name `odds_api` and the sport `None`.
+`OddsApiOddsSource(key_env, markets=None, regions=None)` SHALL be an odds source with the name `odds_api` and the sport `None`.
 It MUST keep its arguments as attributes of the same names. `markets` defaults to `['h2h', 'totals', 'spreads']`, and
 `regions` defaults to `['eu']`. It MUST NOT take a `moments` argument.
 
 #### Scenario: Settings kept
 
-- **WHEN** a user builds `OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])`
+- **WHEN** a user builds `OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])`
 - **THEN** `key_env`, `markets` and `regions` are `ODDS_API_KEY`, `['h2h']` and `['eu']`
 
 ### Requirement: Credential by variable name

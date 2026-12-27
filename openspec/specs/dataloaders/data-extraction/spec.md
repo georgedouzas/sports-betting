@@ -78,15 +78,15 @@ pair with a statistics source of any sport. Statistics and odds sources of diffe
 raise `ValueError`, with a message containing `about different sports`.
 
 #### Scenario: The sport comes from the statistics source
-- **WHEN** the user extracts exploration data from `DataLoader(stats=SampleSoccerStats(), odds=SampleSoccerOdds())`
+- **WHEN** the user extracts exploration data from `DataLoader(stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource())`
 - **THEN** its `sport_` is `'soccer'`
 
 #### Scenario: A multi-sport odds vendor takes the paired sport
-- **WHEN** the user extracts data from a dataloader over basketball statistics and `OddsApi(key_env='ODDS_API_KEY')`
+- **WHEN** the user extracts data from a dataloader over basketball statistics and `OddsApiOddsSource(key_env='ODDS_API_KEY')`
 - **THEN** its `sport_` is `'basketball'`
 
 #### Scenario: Different sports are refused
-- **WHEN** the user calls `DataLoader(stats=NBAStats(), odds=FootballDataOdds()).extract_exploration_data()`
+- **WHEN** the user calls `DataLoader(stats=NBAStatsSource(), odds=FootballDataOddsSource()).extract_exploration_data()`
 - **THEN** a `ValueError` is raised whose message contains `about different sports`
 
 ### Requirement: Selection of training seasons by param_grid
@@ -132,7 +132,7 @@ SHALL make an extraction raise `ValueError` with `Invalid target event status`, 
 `TypeError`, and a negative time `ValueError`.
 
 #### Scenario: An unknown target status
-- **WHEN** the user calls `DataLoader(stats=SampleSoccerStats(), target_event_status='invalid').extract_exploration_data()`
+- **WHEN** the user calls `DataLoader(stats=SampleSoccerStatsSource(), target_event_status='invalid').extract_exploration_data()`
 - **THEN** a `ValueError` is raised whose message contains `Invalid target event status`
 
 #### Scenario: A target status that is not a string
@@ -384,16 +384,16 @@ no grid, and one with no priced moment SHALL be priced at `preplay` 0. For fixtu
 #### Scenario: Odds priced at the moments of the statistics
 
 - **GIVEN** statistics carrying `preplay` at 0, `inplay` at 45 and `postplay` at 0 for one England 2025 match
-- **WHEN** a dataloader over those statistics and `OddsApi` extracts training data
+- **WHEN** a dataloader over those statistics and `OddsApiOddsSource` extracts training data
 - **THEN** the odds items are requested for that match's kick-off at `preplay` 0 and `inplay` 45 only
 
 #### Scenario: A source holding its own items ignores the dates
 
-- **WHEN** a dataloader over `FootballDataStats` and `FootballDataOdds` extracts the England 2025 training data
+- **WHEN** a dataloader over `FootballDataStatsSource` and `FootballDataOddsSource` extracts the England 2025 training data
 - **THEN** the England 2025 odds item is fetched
 
 #### Scenario: Statistics carrying results alone
 
 - **GIVEN** statistics carrying only `postplay` at 0 for one England 2025 match
-- **WHEN** a dataloader over those statistics and `OddsApi` extracts training data
+- **WHEN** a dataloader over those statistics and `OddsApiOddsSource` extracts training data
 - **THEN** the odds items are requested for that match's kick-off at `preplay` 0

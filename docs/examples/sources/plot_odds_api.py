@@ -2,7 +2,7 @@
 The Odds API
 ============
 
-This example shows OddsApi, the paid odds source that carries time-stamped prices.
+This example shows OddsApiOddsSource, the paid odds source that carries time-stamped prices.
 
 Nothing here is bought and nothing is downloaded. The example shows how you configure the source and how it handles
 your key. You want to understand both before you spend anything.
@@ -15,7 +15,7 @@ import os
 
 import pandas as pd
 
-from sportsbet.sources import NBAStats, OddsApi
+from sportsbet.sources import NBAStatsSource, OddsApiOddsSource
 
 # The source reads the key from the named variable. Set a placeholder, so the example runs without a real key and never
 # writes yours into the docs.
@@ -30,7 +30,7 @@ os.environ['ODDS_API_KEY'] = 'your-key'
 #
 # Every market, region and moment is a separate request. Each one adds to the work.
 
-odds = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
+odds = OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
 odds.name
 
 # %%
@@ -68,12 +68,12 @@ items = odds.get_items(param_grid=[closing, {**season, 'event_status': ['inplay'
 # import os
 #
 # from sportsbet.dataloaders import DataLoader
-# from sportsbet.sources import NBAStats, OddsApi
+# from sportsbet.sources import NBAStatsSource, OddsApiOddsSource
 #
 # dataloader = DataLoader(
 #     param_grid={'league': ['NBA'], 'year': [2026]},
-#     stats=NBAStats(),
-#     odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h']),
+#     stats=NBAStatsSource(),
+#     odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']),
 #     odds_type='pinnacle',
 # )
 # X, Y, O = dataloader.extract_train_data()
@@ -82,4 +82,4 @@ items = odds.get_items(param_grid=[closing, {**season, 'event_status': ['inplay'
 # Extracting is what spends money. Every market, region and moment is its own request, and the vendor sets what those
 # requests cost. Ask the source what it would fetch first, and price it before you commit.
 
-NBAStats().sport, OddsApi(key_env='ODDS_API_KEY').sport
+NBAStatsSource().sport, OddsApiOddsSource(key_env='ODDS_API_KEY').sport

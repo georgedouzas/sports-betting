@@ -62,7 +62,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
     Examples:
         >>> import numpy as np
         >>> from sportsbet.dataloaders import DataLoader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> from sportsbet.evaluation import BaseBettor, backtest
         >>>
         >>> class BaseRateBettor(BaseBettor):
@@ -78,7 +78,7 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
         ...         return rates / rates.sum(axis=1, keepdims=True)
         >>>
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()
@@ -516,11 +516,11 @@ def save_bettor(bettor: BaseBettor, path: str) -> None:
         >>> import tempfile
         >>> from pathlib import Path
         >>> from sportsbet.dataloaders import DataLoader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> from sportsbet.evaluation import OddsComparisonBettor, load_bettor, save_bettor
         >>> path = str(Path(tempfile.mkdtemp()) / 'bettor.pkl')
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()
@@ -550,11 +550,11 @@ def load_bettor(path: str) -> BaseBettor:
         >>> import tempfile
         >>> from pathlib import Path
         >>> from sportsbet.dataloaders import DataLoader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> from sportsbet.evaluation import OddsComparisonBettor, load_bettor, save_bettor
         >>> path = str(Path(tempfile.mkdtemp()) / 'bettor.pkl')
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()

@@ -19,7 +19,7 @@ from sportsbet.evaluation import (
     ProportionalStaking,
     backtest,
 )
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 from tests.evaluation import (
     O_ENGLAND,
     X_ENGLAND,
@@ -314,8 +314,8 @@ def test_backtest_any_number_of_markets(betting_markets):
     """Test a bettor betting on one market works, as one betting on all of them does."""
     dataloader = DataLoader(
         param_grid={'league': ['England']},
-        stats=SampleSoccerStats(),
-        odds=SampleSoccerOdds(),
+        stats=SampleSoccerStatsSource(),
+        odds=SampleSoccerOddsSource(),
         odds_type='market_average',
     )
     X, Y, O = dataloader.extract_train_data()

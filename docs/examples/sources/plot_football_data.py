@@ -2,7 +2,7 @@
 Football Data soccer feed
 =========================
 
-This example shows FootballDataStats and FootballDataOdds, the free soccer feed from football-data.co.uk.
+This example shows FootballDataStatsSource and FootballDataOddsSource, the free soccer feed from football-data.co.uk.
 """
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import FootballDataOdds, FootballDataStats
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
 # %%
 # Asking the source what exists
@@ -21,7 +21,7 @@ from sportsbet.sources import FootballDataOdds, FootballDataStats
 # You cannot write a parameter grid before you know what exists, so you ask the source, not a dataloader. Its items are
 # the files it holds, and each says the season it belongs to.
 
-stats = FootballDataStats()
+stats = FootballDataStatsSource()
 params = [item.params for item in stats.get_items()]
 len({tuple(param.values()) for param in params})
 
@@ -34,7 +34,7 @@ sorted({param['league'] for param in params})
 # It is free. It is the only feed in the library that gives both statistics and odds for nothing. The odds are
 # pre-match prices recorded before the closing line, and the closing prices fill a gap only where those are missing.
 
-odds = FootballDataOdds()
+odds = FootballDataOddsSource()
 odds.name, odds.sport
 
 # %%

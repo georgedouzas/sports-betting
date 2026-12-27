@@ -12,7 +12,7 @@ from .._common._football_data import FootballDataSource
 from .._fetcher import Item
 
 
-class FootballDataOdds(FootballDataSource, BaseOddsSource):
+class FootballDataOddsSource(FootballDataSource, BaseOddsSource):
     """The pre-match odds of the market average and market maximum from the football-data.co.uk feed.
 
     The prices are recorded before the closing line. The closing prices fill a gap only where those are missing.
@@ -22,8 +22,8 @@ class FootballDataOdds(FootballDataSource, BaseOddsSource):
     Read more in the [user guide][user-guide].
 
     Examples:
-        >>> from sportsbet.sources import FootballDataOdds
-        >>> source = FootballDataOdds()
+        >>> from sportsbet.sources import FootballDataOddsSource
+        >>> source = FootballDataOddsSource()
         >>> source.name, source.sport
         ('football_data', 'soccer')
         >>> # It holds the same files as the statistics, read for their odds. No items have no data.

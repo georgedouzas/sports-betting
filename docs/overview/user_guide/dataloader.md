@@ -9,18 +9,18 @@
 A [`DataLoader`][sportsbet.dataloaders.DataLoader] downloads historical and fixtures data from the sources you give it
 and shapes it for modelling. This page covers how to select, extract and save that data.
 
-Most examples use [`SampleSoccerStats`][sportsbet.sources.SampleSoccerStats] and
-[`SampleSoccerOdds`][sportsbet.sources.SampleSoccerOdds], a real season frozen and shipped with the library, so they run
+Most examples use [`SampleSoccerStatsSource`][sportsbet.sources.SampleSoccerStatsSource] and
+[`SampleSoccerOddsSource`][sportsbet.sources.SampleSoccerOddsSource], a real season frozen and shipped with the library, so they run
 offline. A few use a live feed or a paid odds source, marked where they appear.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()
@@ -92,9 +92,9 @@ Ask the source what exists before you write a `param_grid`. The source holds the
 available.
 
 ```python
-from sportsbet.sources import FootballDataStats
+from sportsbet.sources import FootballDataStatsSource
 
-params = FootballDataStats().get_all_params()
+params = FootballDataStatsSource().get_all_params()
 # Only the league/division/year combinations the feed actually publishes are
 # ever offered, so an invalid one can never be requested.
 assert {'league': 'England', 'division': 1, 'year': 2024} in params
@@ -122,9 +122,9 @@ Select a single league and let `division` and `year` default to all their values
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 dataloader = DataLoader(
-    param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds()
+    param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource()
 )
 ```
 
@@ -133,8 +133,8 @@ Select explicit combinations with a dictionary of several keys:
 ```python
 dataloader = DataLoader(
     param_grid={'league': ['England', 'Spain'], 'division': [1], 'year': [2024]},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
 )
 ```
 
@@ -143,8 +143,8 @@ Select two separate groups with a list of dictionaries:
 ```python
 dataloader = DataLoader(
     param_grid=[{'league': ['England']}, {'league': ['Spain']}],
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
 )
 ```
 
@@ -157,12 +157,12 @@ source's configuration stays with the source.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import FootballDataOdds, FootballDataStats
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2025]},
-    stats=FootballDataStats(),
-    odds=FootballDataOdds(),
+    stats=FootballDataStatsSource(),
+    odds=FootballDataOddsSource(),
 )
 ```
 
@@ -175,18 +175,18 @@ is the realistic setup.
 
 ### Bringing your own odds
 
-[`OddsApi`][sportsbet.sources.OddsApi] buys time-stamped prices from [The Odds API](https://the-odds-api.com) with your
+[`OddsApiOddsSource`][sportsbet.sources.OddsApiOddsSource] buys time-stamped prices from [The Odds API](https://the-odds-api.com) with your
 key. This makes an in-play bet backtestable, because the odds are the ones on offer at the minute the bet would have
 been placed.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import FootballDataStats, OddsApi
+from sportsbet.sources import FootballDataStatsSource, OddsApiOddsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2025]},
-    stats=FootballDataStats(),                                    # free
-    odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h', 'totals'], regions=['eu']),   # yours
+    stats=FootballDataStatsSource(),                                    # free
+    odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h', 'totals'], regions=['eu']),   # yours
 )
 ```
 
@@ -198,7 +198,7 @@ you and the vendor.
 Your key joins a request at the moment the request is made, so it stays on your machine and out of the data you save.
 
 Two limits are worth knowing. The vendor's history begins in June 2020, and historical prices are a paid tier. The
-dataloader offers the seasons both sources publish, so an `OddsApi` selection stays within what it can price.
+dataloader offers the seasons both sources publish, so an `OddsApiOddsSource` selection stays within what it can price.
 
 ### When two sources name a club differently
 
@@ -332,8 +332,8 @@ The examples below use this dataloader.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
-sample = {'param_grid': {'league': ['England']}, 'stats': SampleSoccerStats(), 'odds': SampleSoccerOdds()}
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
+sample = {'param_grid': {'league': ['England']}, 'stats': SampleSoccerStatsSource(), 'odds': SampleSoccerOddsSource()}
 dataloader = DataLoader(**sample, odds_type='market_average')
 ```
 
@@ -385,17 +385,17 @@ assert Y_train.columns.tolist() == [
 
 For an in play target, set `target_event_status='inplay'` and `target_event_time` to a [pandas Timedelta]. The features
 are the snapshots before that moment, so the target stays out of `X_train`. In play targets need time stamped odds such
-as [`OddsApi`][sportsbet.sources.OddsApi], which the dataloader prices at the moments the statistics carry.
+as [`OddsApiOddsSource`][sportsbet.sources.OddsApiOddsSource], which the dataloader prices at the moments the statistics carry.
 
 ```python
 import pandas as pd
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import FootballDataStats, OddsApi
+from sportsbet.sources import FootballDataStatsSource, OddsApiOddsSource
 
 inplay_loader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2025]},
-    stats=FootballDataStats(),
-    odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h']),
+    stats=FootballDataStatsSource(),
+    odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']),
     odds_type='pinnacle',
     target_event_status='inplay',
     target_event_time=pd.Timedelta('60min'),
@@ -450,11 +450,11 @@ fixtures with `extract_fixtures_data`.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import FootballDataOdds, FootballDataStats
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2022, 2023]},
-    stats=FootballDataStats(),
-    odds=FootballDataOdds(),
+    stats=FootballDataStatsSource(),
+    odds=FootballDataOddsSource(),
     odds_type='market_maximum',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()
@@ -482,7 +482,7 @@ assert O_train.columns.tolist() == O_fix.columns.tolist()
 The fixtures follow the leagues you selected, so to bet on Italy, select Italy. A fixture is described by its two teams'
 current form, so `extract_fixtures_data` downloads the season they are currently playing.
 
-A finished season yields no fixtures, so the frozen [`SampleSoccerStats`][sportsbet.sources.SampleSoccerStats] has none.
+A finished season yields no fixtures, so the frozen [`SampleSoccerStatsSource`][sportsbet.sources.SampleSoccerStatsSource] has none.
 A past match still awaiting a result is a gap in the feed, an abandoned or unrecorded game, and the dataloader leaves it
 out.
 
@@ -495,24 +495,24 @@ assert Y_fix is None
 ## Other sports and paid odds
 
 The dataloader is the same whatever the sport. What changes is the sources you give it. These examples use their own
-feeds, and `OddsApi` needs a key, so they run against the network.
+feeds, and `OddsApiOddsSource` needs a key, so they run against the network.
 
 ### Basketball
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import EuroLeagueStats, OddsApi
+from sportsbet.sources import EuroLeagueStatsSource, OddsApiOddsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['Euroleague'], 'division': [1], 'year': [2025]},
-    stats=EuroLeagueStats(),                       # free, no key
-    odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h']),      # yours
+    stats=EuroLeagueStatsSource(),                       # free, no key
+    odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']),      # yours
     odds_type='pinnacle',
 )
 X, Y, O = dataloader.extract_train_data()
 ```
 
-[`EuroLeagueStats`][sportsbet.sources.EuroLeagueStats] reads the competition's public API, free and no key, and returns
+[`EuroLeagueStatsSource`][sportsbet.sources.EuroLeagueStatsSource] reads the competition's public API, free and no key, and returns
 a whole season per request.
 
 Three things differ from soccer, each read from the data.
@@ -534,16 +534,16 @@ different statistics source.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import NBAStats, OddsApi
+from sportsbet.sources import NBAStatsSource, OddsApiOddsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['NBA'], 'year': [2026]},
-    stats=NBAStats(),                              # free, no key
-    odds=OddsApi(key_env='ODDS_API_KEY', markets=['h2h']),      # yours
+    stats=NBAStatsSource(),                              # free, no key
+    odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']),      # yours
 )
 ```
 
-[`NBAStats`][sportsbet.sources.NBAStats] is free and needs no key. A season is named by the year it ends, so `2026` is
+[`NBAStatsSource`][sportsbet.sources.NBAStatsSource] is free and needs no key. A season is named by the year it ends, so `2026` is
 2025 to 2026, covering the regular season, the play in and the play offs.
 
 Its scores are live: this week's games carry this week's scores, which makes the current season bettable. A full season
@@ -561,12 +561,12 @@ Bring data in by writing a source: two methods, `get_items` and `get_data`, cove
 ```python
 from sportsbet.dataloaders import DataLoader
 
-dataloader = DataLoader(stats=MyStats(), odds=MyOdds(), odds_type='acme')
+dataloader = DataLoader(stats=MyStatsSource(), odds=MyOddsSource(), odds_type='acme')
 X, Y, O = dataloader.extract_train_data()
 ```
 
 A source whose data is already on disk, or in memory, is still a source, so there is no other way in.
-[`SampleSoccerStats`][sportsbet.sources.SampleSoccerStats] is one. Its items are files, and it reads them straight off
+[`SampleSoccerStatsSource`][sportsbet.sources.SampleSoccerStatsSource] is one. Its items are files, and it reads them straight off
 the disk.
 
 ## Description of data
@@ -576,9 +576,9 @@ examples below use this data.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 dataloader = DataLoader(
-    param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(), odds_type='market_average'
+    param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(), odds_type='market_average'
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()
 X_fix, Y_fix, O_fix = dataloader.extract_fixtures_data()
@@ -688,9 +688,9 @@ downloads, so keep the training frames themselves to reuse them.
 import tempfile
 from pathlib import Path
 from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 dataloader = DataLoader(
-    param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(), odds_type='market_average'
+    param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(), odds_type='market_average'
 )
 X, Y, O = dataloader.extract_train_data()
 path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')

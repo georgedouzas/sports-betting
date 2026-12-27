@@ -2,7 +2,7 @@
 NBA basketball
 ==============
 
-This example shows NBAStats, the free NBA statistics that ESPN publishes.
+This example shows NBAStatsSource, the free NBA statistics that ESPN publishes.
 """
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
@@ -11,7 +11,7 @@ This example shows NBAStats, the free NBA statistics that ESPN publishes.
 import matplotlib.pyplot as plt
 
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import EuroLeagueStats, NBAStats
+from sportsbet.sources import EuroLeagueStatsSource, NBAStatsSource
 
 # %%
 # A league is a source, not a dataloader
@@ -19,11 +19,11 @@ from sportsbet.sources import EuroLeagueStats, NBAStats
 #
 # The NBA is the same sport as the EuroLeague, so it uses the same dataloader with different statistics.
 
-stats = NBAStats()
+stats = NBAStatsSource()
 stats.name, stats.sport
 
 # %%
-{'same sport as the EuroLeague': NBAStats().sport == EuroLeagueStats().sport}
+{'same sport as the EuroLeague': NBAStatsSource().sport == EuroLeagueStatsSource().sport}
 
 # %%
 # A season is named by the year it ends in, so 2026 is the 2025-26 season. It carries the regular season, the play-in

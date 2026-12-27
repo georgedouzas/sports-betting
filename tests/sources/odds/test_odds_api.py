@@ -169,7 +169,7 @@ def test_get_data_without_items_requests_nothing(odds_api, serve):
     """Test the data of every item is refused before any credit is spent."""
     requested = []
     serve(MODULE, lambda url: requested.append(url) or b'[]')
-    with pytest.raises(ValueError, match='`OddsApi` requires every grid'):
+    with pytest.raises(ValueError, match='`OddsApiOddsSource` requires every grid'):
         odds_api.get_data()
     assert requested == []
 

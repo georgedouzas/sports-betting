@@ -2,11 +2,11 @@
 
 import pytest
 
-from sportsbet.sources import OddsApi
+from sportsbet.sources import OddsApiOddsSource
 
 
 @pytest.fixture
-def odds_api(monkeypatch: pytest.MonkeyPatch) -> OddsApi:
+def odds_api(monkeypatch: pytest.MonkeyPatch) -> OddsApiOddsSource:
     """An odds source whose key is read from the environment, never fetched."""
     monkeypatch.setenv('ODDS_API_KEY', 'secret-key')
-    return OddsApi(key_env='ODDS_API_KEY')
+    return OddsApiOddsSource(key_env='ODDS_API_KEY')

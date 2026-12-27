@@ -173,7 +173,7 @@ def _derive_outcomes(bookmaker: dict, home_team: str, away_team: str, sport_key:
     return prices
 
 
-class OddsApi(BaseOddsSource):
+class OddsApiOddsSource(BaseOddsSource):
     """The time-stamped odds of The Odds API, quoting a match at each moment it reaches.
 
     The key is read from the environment variable named by `key_env`. It holds no catalogue, so every `param_grid` names
@@ -195,8 +195,8 @@ class OddsApi(BaseOddsSource):
 
     Examples:
         >>> import pandas as pd
-        >>> from sportsbet.sources import OddsApi
-        >>> source = OddsApi(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
+        >>> from sportsbet.sources import OddsApiOddsSource
+        >>> source = OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h'], regions=['eu'])
         >>> source.name
         'odds_api'
         >>> # It carries no sport of its own and takes the sport it is paired with.
@@ -246,7 +246,7 @@ class OddsApi(BaseOddsSource):
         moments = list(product(grid['event_status'], grid['event_time']))
         for event_status, minute in moments:
             if event_status not in PRICED_STATUSES or (event_status == CLOSING_MOMENT[0] and minute != 0):
-                error_msg = f'`OddsApi` cannot price the moment `{event_status}` at {minute} minutes.'
+                error_msg = f'`OddsApiOddsSource` cannot price the moment `{event_status}` at {minute} minutes.'
                 raise ValueError(error_msg)
         return moments
 

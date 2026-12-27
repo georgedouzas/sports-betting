@@ -23,7 +23,7 @@ class BaseStaking(BaseEstimator, metaclass=ABCMeta):
         >>> import numpy as np
         >>> from sklearn.model_selection import TimeSeriesSplit
         >>> from sportsbet.dataloaders import DataLoader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> from sportsbet.evaluation import BaseStaking, OddsComparisonBettor, backtest
         >>>
         >>> class OneUnit(BaseStaking):
@@ -33,7 +33,7 @@ class BaseStaking(BaseEstimator, metaclass=ABCMeta):
         ...         return value_bets.astype(float)
         >>>
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()

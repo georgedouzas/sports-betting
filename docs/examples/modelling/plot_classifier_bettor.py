@@ -16,7 +16,7 @@ from sklearn.pipeline import make_pipeline
 
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import ClassifierBettor, backtest
-from sportsbet.sources import FootballDataOdds, FootballDataStats
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
 # %%
 # The data
@@ -27,8 +27,8 @@ from sportsbet.sources import FootballDataOdds, FootballDataStats
 
 dataloader = DataLoader(
     param_grid={'league': ['Spain'], 'year': [2020, 2021, 2022]},
-    stats=FootballDataStats(),
-    odds=FootballDataOdds(),
+    stats=FootballDataStatsSource(),
+    odds=FootballDataOddsSource(),
     odds_type='market_maximum',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()

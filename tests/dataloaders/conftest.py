@@ -44,7 +44,7 @@ class _Feed:
         return pd.DataFrame(_rows(keys, played='current' not in keys))
 
 
-class _FeedStats(_Feed, BaseStatsSource):
+class _FeedStatsSource(_Feed, BaseStatsSource):
     """The statistics of the recording feed."""
 
     sport = 'soccer'
@@ -59,4 +59,7 @@ def fetched() -> list[str]:
 @pytest.fixture
 def dataloader(fetched: list[str]) -> DataLoader:
     """A dataloader over the recording feed, whose items are empty files read from disk."""
-    return DataLoader(param_grid={'league': ['England'], 'division': [1], 'year': [2024]}, stats=_FeedStats(fetched))
+    return DataLoader(
+        param_grid={'league': ['England'], 'division': [1], 'year': [2024]},
+        stats=_FeedStatsSource(fetched),
+    )

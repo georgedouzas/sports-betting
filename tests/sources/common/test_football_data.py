@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from sportsbet.core import is_market
-from sportsbet.sources import FootballDataOdds, FootballDataStats, Item
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource, Item
 from tests.sources.common import INDEX
 
 FEED = (
@@ -66,14 +66,14 @@ TIMED_FEED = (
 def test_get_items_lists_index_seasons(serve):
     """Test a season the index page links to is an item, its file at the link and its season in its params."""
     serve(MODULE, _answer_feed)
-    items = FootballDataStats().get_items()
+    items = FootballDataStatsSource().get_items()
     assert Item(url=INDEX[0][3], params=SEASON) in items
 
 
 def test_get_items_whole_history_league_one_item_per_season(serve):
     """Test a league published in one file holds one item per season it covers, all at that file."""
     serve(MODULE, _answer_feed)
-    items = [item for item in FootballDataStats().get_items() if item.params['league'] == 'Brazil']
+    items = [item for item in FootballDataStatsSource().get_items() if item.params['league'] == 'Brazil']
     seasons = [item.params['year'] for item in items if item.url != FIXTURES_URL]
     assert seasons == [2023, 2024]
     assert {item.url for item in items if item.url != FIXTURES_URL} == {'https://www.football-data.co.uk/new/BRA.csv'}
@@ -82,7 +82,7 @@ def test_get_items_whole_history_league_one_item_per_season(serve):
 def test_get_items_fixtures_of_latest_season(serve):
     """Test the fixtures file belongs to each league's latest season only, so it is read with the season in progress."""
     serve(MODULE, _answer_feed)
-    fixtures = [item.params for item in FootballDataStats().get_items() if item.url == FIXTURES_URL]
+    fixtures = [item.params for item in FootballDataStatsSource().get_items() if item.url == FIXTURES_URL]
     assert {'league': 'Brazil', 'division': 1, 'year': 2024} in fixtures
     assert {'league': 'Brazil', 'division': 1, 'year': 2023} not in fixtures
 
@@ -90,7 +90,7 @@ def test_get_items_fixtures_of_latest_season(serve):
 def test_get_items_same_for_stats_and_odds(serve):
     """Test the statistics and the odds hold the same files, both read from one feed."""
     serve(MODULE, _answer_feed)
-    assert FootballDataStats().get_items() == FootballDataOdds().get_items()
+    assert FootballDataStatsSource().get_items() == FootballDataOddsSource().get_items()
 
 
 def test_get_data_stats_carry_every_moment(sources, serve):

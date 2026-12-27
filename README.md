@@ -123,12 +123,12 @@ Build a dataloader from a statistics source and an odds source, then extract the
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import FootballDataOdds, FootballDataStats
+from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
 dataloader = DataLoader(
     param_grid={'league': ['Germany', 'Italy', 'France'], 'division': [1, 2], 'year': [2021, 2022, 2023, 2024]},
-    stats=FootballDataStats(),
-    odds=FootballDataOdds(),
+    stats=FootballDataStatsSource(),
+    odds=FootballDataOddsSource(),
     odds_type='market_maximum',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()

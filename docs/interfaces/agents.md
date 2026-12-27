@@ -37,7 +37,7 @@ Extracting the data downloads it, and for a paid odds feed that spends. There is
 is a metered key, so the thing worth telling an agent is which sources are free and which are not.
 
 * The statistics feeds, football-data, the EuroLeague and the NBA, are free.
-* The odds are free only from football-data. `odds-api` buys prices per request, so what an NBA or in play selection
+* The odds are free only from football-data. `odds_api` buys prices per request, so what an NBA or in play selection
   costs is between whoever holds the key and the vendor.
 
 An agent that knows this asks before pointing a paid key at a large selection, rather than after.

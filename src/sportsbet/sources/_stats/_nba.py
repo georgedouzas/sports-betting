@@ -83,7 +83,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
     return frame
 
 
-class NBAStats(BaseStatsSource):
+class NBAStatsSource(BaseStatsSource):
     """The NBA schedule and final scores from ESPN, updated through a season, with the score of each quarter.
 
     Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
@@ -91,8 +91,8 @@ class NBAStats(BaseStatsSource):
     Read more in the [user guide][user-guide].
 
     Examples:
-        >>> from sportsbet.sources import NBAStats
-        >>> source = NBAStats()
+        >>> from sportsbet.sources import NBAStatsSource
+        >>> source = NBAStatsSource()
         >>> source.name, source.sport
         ('nba', 'basketball')
         >>> # Getting its items costs one request, for the list of seasons. A season is named by the year it ends in, so

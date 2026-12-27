@@ -11,11 +11,11 @@ import pytest
 from sportsbet.core import NotExtractedError
 from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader
 from sportsbet.sources import (
-    FootballDataOdds,
-    FootballDataStats,
-    NBAStats,
-    SampleSoccerOdds,
-    SampleSoccerStats,
+    FootballDataOddsSource,
+    FootballDataStatsSource,
+    NBAStatsSource,
+    SampleSoccerOddsSource,
+    SampleSoccerStatsSource,
 )
 from tests import build_snapshots_dataloader
 
@@ -33,7 +33,7 @@ HALF_TIME = pd.Timedelta('45min')
 KICK_OFF = pd.Timedelta('0min')
 
 
-class _AmericanOdds(SampleSoccerOdds):
+class _AmericanOddsSource(SampleSoccerOddsSource):
     """The sample odds quoted in American odds, every price at -200."""
 
     odds_format = 'american'
@@ -45,7 +45,7 @@ class _AmericanOdds(SampleSoccerOdds):
         return odds
 
 
-class _RecordingOdds(SampleSoccerOdds):
+class _RecordingOddsSource(SampleSoccerOddsSource):
     """The sample odds, recording the grid each selection of their items was given."""
 
     def __init__(self):
@@ -56,7 +56,7 @@ class _RecordingOdds(SampleSoccerOdds):
         return super()._get_items(param_grid)
 
 
-class _ResultsStats(SampleSoccerStats):
+class _ResultsStatsSource(SampleSoccerStatsSource):
     """The sample statistics with their results alone, so no moment of theirs is priced."""
 
     def _get_data(self, items):
@@ -64,7 +64,7 @@ class _ResultsStats(SampleSoccerStats):
         return stats[stats['event_status'] == 'postplay']
 
 
-class _UnknownFormatOdds(SampleSoccerOdds):
+class _UnknownFormatOddsSource(SampleSoccerOddsSource):
     """The sample odds in a format the library does not read."""
 
     odds_format = 'hongkong'
@@ -107,7 +107,7 @@ def test_dataloader_refuses_without_stats():
 
 def test_dataloader_keeps_settings_unmodified():
     """Test the sources and the settings are constructor parameters, kept as given."""
-    stats, odds = FootballDataStats(), FootballDataOdds()
+    stats, odds = FootballDataStatsSource(), FootballDataOddsSource()
     dataloader = DataLoader(stats=stats, odds=odds, odds_type='market_average', target_event_time=HALF_TIME)
     assert dataloader.stats is stats
     assert dataloader.odds is odds
@@ -117,7 +117,7 @@ def test_dataloader_keeps_settings_unmodified():
 
 def test_sport_learned_from_stats_source():
     """Test a feed of soccer is a feed of soccer, learned when the data is extracted."""
-    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource())
     assert not hasattr(dataloader, 'sport_')
     dataloader.extract_exploration_data()
     assert dataloader.sport_ == 'soccer'
@@ -134,7 +134,7 @@ def test_sport_of_multi_sport_odds_follows_stats(basketball_snapshots):
 def test_extract_exploration_data_rejects_mismatched_sports():
     """Test the statistics of one sport and the odds of another are not about the same matches."""
     with pytest.raises(ValueError, match='about different sports'):
-        DataLoader(stats=NBAStats(), odds=FootballDataOdds()).extract_exploration_data()
+        DataLoader(stats=NBAStatsSource(), odds=FootballDataOddsSource()).extract_exploration_data()
 
 
 def test_extract_exploration_data_fetches_selected_seasons_only(dataloader, fetched):
@@ -394,8 +394,8 @@ def test_extract_train_data_american_prices_become_decimal():
     """Test an odds source quoting American prices is read as decimal, so every source is modelled alike."""
     dataloader = DataLoader(
         param_grid=SAMPLE,
-        stats=SampleSoccerStats(),
-        odds=_AmericanOdds(),
+        stats=SampleSoccerStatsSource(),
+        odds=_AmericanOddsSource(),
         odds_type='market_average',
     )
     _, _, odds = dataloader.extract_train_data()
@@ -405,7 +405,7 @@ def test_extract_train_data_american_prices_become_decimal():
 
 def test_extract_train_data_unknown_odds_format_value_error():
     """Test an odds format outside the vocabulary is refused by name."""
-    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=_UnknownFormatOdds())
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStatsSource(), odds=_UnknownFormatOddsSource())
     with pytest.raises(ValueError, match='hongkong'):
         dataloader.extract_train_data()
 
@@ -439,8 +439,8 @@ def test_save_dataloader_round_trip():
     path = str(Path(tempfile.mkdtemp()) / 'dataloader.pkl')
     dataloader = DataLoader(
         param_grid=SAMPLE,
-        stats=SampleSoccerStats(),
-        odds=SampleSoccerOdds(),
+        stats=SampleSoccerStatsSource(),
+        odds=SampleSoccerOddsSource(),
         odds_type='market_average',
     )
     X, _, _ = dataloader.extract_train_data()
@@ -453,10 +453,10 @@ def test_save_dataloader_round_trip():
 
 def test_extract_exploration_data_prices_odds_at_moments_of_stats():
     """Test the odds are selected for the kick-offs of each season, at each moment of the statistics but post-play."""
-    odds = _RecordingOdds()
-    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStats(), odds=odds)
+    odds = _RecordingOddsSource()
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStatsSource(), odds=odds)
     dataloader.extract_exploration_data()
-    stats = SampleSoccerStats().get_data(items=SampleSoccerStats().get_items(param_grid=SAMPLE))
+    stats = SampleSoccerStatsSource().get_data(items=SampleSoccerStatsSource().get_items(param_grid=SAMPLE))
     kickoffs = list(pd.to_datetime(stats['date'], utc=True).drop_duplicates())
     assert odds.grids == [
         [
@@ -468,8 +468,8 @@ def test_extract_exploration_data_prices_odds_at_moments_of_stats():
 
 def test_extract_exploration_data_prices_results_alone_at_closing():
     """Test statistics carrying their results alone are priced at the closing moment, which every odds source prices."""
-    odds = _RecordingOdds()
-    DataLoader(param_grid=SAMPLE, stats=_ResultsStats(), odds=odds).extract_exploration_data()
+    odds = _RecordingOddsSource()
+    DataLoader(param_grid=SAMPLE, stats=_ResultsStatsSource(), odds=odds).extract_exploration_data()
     [[grid]] = odds.grids
     assert (grid['event_status'], grid['event_time']) == (['preplay'], [0])
 
@@ -478,12 +478,12 @@ def test_extract_train_data_odds_of_own_items_ignore_dates():
     """Test a source whose items carry no kick-offs is selected by its season alone, the dates constraining nothing."""
     dataloader = DataLoader(
         param_grid=SAMPLE,
-        stats=SampleSoccerStats(),
-        odds=SampleSoccerOdds(),
+        stats=SampleSoccerStatsSource(),
+        odds=SampleSoccerOddsSource(),
         odds_type='market_average',
     )
     dataloader.extract_train_data()
-    odds = SampleSoccerOdds().get_data(items=SampleSoccerOdds().get_items(param_grid=SAMPLE))
+    odds = SampleSoccerOddsSource().get_data(items=SampleSoccerOddsSource().get_items(param_grid=SAMPLE))
     assert len(dataloader.odds_) == len(odds[odds['provider'] == 'market_average'])
     assert dataloader.odds_[['league', 'division', 'year']].drop_duplicates().to_dict('records') == [
         {'league': 'England', 'division': 1, 'year': 2024},

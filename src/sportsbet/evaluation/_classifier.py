@@ -52,9 +52,9 @@ class ClassifierBettor(MetaEstimatorMixin, BaseBettor):
         >>> from sklearn.compose import make_column_transformer
         >>> from sportsbet.evaluation import ClassifierBettor, backtest
         >>> from sportsbet.dataloaders import DataLoader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()

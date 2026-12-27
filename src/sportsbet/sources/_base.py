@@ -25,12 +25,12 @@ class BaseSource(ABC):
     paired with. Its kind is its base class, `BaseStatsSource` or `BaseOddsSource`.
 
     Examples:
-        >>> from sportsbet.sources import BaseStatsSource, OddsApi, SampleSoccerStats
-        >>> stats = SampleSoccerStats()
+        >>> from sportsbet.sources import BaseStatsSource, OddsApiOddsSource, SampleSoccerStatsSource
+        >>> stats = SampleSoccerStatsSource()
         >>> stats.name, stats.sport, isinstance(stats, BaseStatsSource)
         ('sample_soccer', 'soccer', True)
         >>> # A vendor selling every sport carries none of its own, and takes the sport it is paired with.
-        >>> OddsApi(key_env='ODDS_API_KEY', markets=['h2h']).sport is None
+        >>> OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']).sport is None
         True
         >>> # What a source holds is its items, each of one season.
         >>> [item.params for item in stats.get_items()]
@@ -138,7 +138,7 @@ class BaseStatsSource(BaseSource):
         >>> path = Path(tempfile.mkdtemp()) / '2025.csv'
         >>> _ = path.write_bytes(csv)
         >>>
-        >>> class MyStats(BaseStatsSource):
+        >>> class MyStatsSource(BaseStatsSource):
         ...     '''Statistics from a feed of your own.'''
         ...
         ...     name = 'my_stats'
@@ -163,7 +163,7 @@ class BaseStatsSource(BaseSource):
         ...         )
         ...         return pd.concat([preplay, postplay], ignore_index=True)
         >>>
-        >>> source = MyStats()
+        >>> source = MyStatsSource()
         >>> # The statistics carry the score after the match.
         >>> source.get_data()[['event_status', 'home_score']].to_dict('records')
         [{'event_status': 'preplay', 'home_score': nan}, {'event_status': 'postplay', 'home_score': 2.0}]
@@ -189,7 +189,7 @@ class BaseOddsSource(BaseSource):
         >>> path = Path(tempfile.mkdtemp()) / 'odds_2025.csv'
         >>> _ = path.write_bytes(csv)
         >>>
-        >>> class MyOdds(BaseOddsSource):
+        >>> class MyOddsSource(BaseOddsSource):
         ...     '''Odds from a feed of your own.'''
         ...
         ...     name = 'my_odds'
@@ -204,7 +204,7 @@ class BaseOddsSource(BaseSource):
         ...         odds['date'] = pd.to_datetime(odds['date'], utc=True)
         ...         return odds.assign(event_status='preplay', event_time=0)
         >>>
-        >>> source = MyOdds()
+        >>> source = MyOddsSource()
         >>> isinstance(source, BaseOddsSource), source.odds_format
         (True, 'decimal')
         >>> # The markets are the columns, and the provider is a column too.

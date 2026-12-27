@@ -2,19 +2,19 @@
 
 ## Purpose
 
-Defines `NBAStats`, the free basketball statistics source that reads the NBA schedule and final scores from ESPN,
+Defines `NBAStatsSource`, the free basketball statistics source that reads the NBA schedule and final scores from ESPN,
 updated through a season, and turns them into pre-play and post-play snapshots with two-way markets.
 
 ## Requirements
 
 ### Requirement: NBA source identity
 
-`NBAStats` SHALL be a statistics source with the name `nba` and the sport `basketball`. It publishes the league `NBA`
+`NBAStatsSource` SHALL be a statistics source with the name `nba` and the sport `basketball`. It publishes the league `NBA`
 with the single division 1 and its requests carry no credential.
 
 #### Scenario: Identity
 
-- **WHEN** a user reads `name` and `sport` of `NBAStats()`
+- **WHEN** a user reads `name` and `sport` of `NBAStatsSource()`
 - **THEN** they are `nba` and `basketball`
 - **AND** it is a `BaseStatsSource`
 
@@ -120,5 +120,5 @@ and over the last three earlier games (`_latest_avg`) of `points_for`, `points_a
 
 #### Scenario: No payloads
 
-- **WHEN** a caller calls `NBAStats().get_data(items=[])`
+- **WHEN** a caller calls `NBAStatsSource().get_data(items=[])`
 - **THEN** it returns an empty data frame

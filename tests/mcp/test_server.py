@@ -12,9 +12,9 @@ import pytest
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import backtest
 from sportsbet.mcp import server
-from sportsbet.sources import OddsApi
+from sportsbet.sources import OddsApiOddsSource
 
-SELECTION = {'stats': 'football-data', 'odds': 'football-data', 'leagues': ['England']}
+SELECTION = {'stats': 'football_data', 'odds': 'football_data', 'leagues': ['England']}
 TOOLS = [
     'available_params',
     'odds_types',
@@ -173,7 +173,7 @@ def test_backtest_staking_strategy_reaches_model(offline_dataloader, tmp_path):
     ('tool', 'api', 'renamed', 'skipped'),
     [
         ('extract_train_data', DataLoader.__init__, {}, set()),
-        ('extract_train_data', OddsApi.__init__, ODDS_RENAMED, set()),
+        ('extract_train_data', OddsApiOddsSource.__init__, ODDS_RENAMED, set()),
         ('extract_exploration_data', DataLoader.__init__, {}, {'odds_type'}),
         ('backtest', backtest, {}, set()),
     ],

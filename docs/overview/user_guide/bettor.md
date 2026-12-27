@@ -72,11 +72,11 @@ The data is the sample the library ships with, so everything runs offline.
 
 ```python
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 dataloader = DataLoader(
     param_grid={'league': ['England']},
-    stats=SampleSoccerStats(),
-    odds=SampleSoccerOdds(),
+    stats=SampleSoccerStatsSource(),
+    odds=SampleSoccerOddsSource(),
     odds_type='market_average',
 )
 X_train, Y_train, O_train = dataloader.extract_train_data()
@@ -84,7 +84,7 @@ X_train, Y_train, O_train = dataloader.extract_train_data()
 
 It is a real Premier League season, frozen, read from the bundled files on your disk. The season is finished, so it has
 no fixtures, and everything below runs on the training data. To bet on upcoming matches, apply the same bettor to the
-`extract_fixtures_data()` of a live source such as [`FootballDataStats`][sportsbet.sources.FootballDataStats].
+`extract_fixtures_data()` of a live source such as [`FootballDataStatsSource`][sportsbet.sources.FootballDataStatsSource].
 
 ## Implementation
 
@@ -337,7 +337,7 @@ import pandas as pd
 from sklearn.model_selection import TimeSeriesSplit
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import BaseStaking, FixedStaking, KellyStaking, OddsComparisonBettor, backtest
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 
 class EdgeStaking(BaseStaking):
@@ -347,7 +347,7 @@ class EdgeStaking(BaseStaking):
         return (value_bets * 1000 * (probabilities * odds - 1)).clip(min=0)
 
 
-dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(), odds_type='market_average')
+dataloader = DataLoader(param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(), odds_type='market_average')
 X_train, Y_train, O_train = dataloader.extract_train_data()
 columns = ['Number of bets', 'Total staked', 'Yield percentage', 'Final cash', 'Max drawdown percentage', 'Sharpe ratio']
 for stake in (FixedStaking(amount=50.0), KellyStaking(fraction=0.5), EdgeStaking()):

@@ -19,7 +19,7 @@ PARAMS = [{'league': 'England', 'division': 1, 'year': 2024}, {'league': 'Spain'
 class SampleSource:
     """The part the sample statistics and odds share, backed by the bundled files.
 
-    It is not a source itself. `SampleSoccerStats` and `SampleSoccerOdds` each pair it with their base.
+    It is not a source itself. `SampleSoccerStatsSource` and `SampleSoccerOddsSource` each pair it with their base.
     """
 
     name: ClassVar[str] = 'sample_soccer'

@@ -2,27 +2,27 @@
 
 from ._base import BaseOddsSource, BaseSource, BaseStatsSource
 from ._fetcher import Item, download
-from ._odds._football_data import FootballDataOdds
-from ._odds._odds_api import OddsApi
-from ._odds._sample import SampleSoccerOdds
+from ._odds._football_data import FootballDataOddsSource
+from ._odds._odds_api import OddsApiOddsSource
+from ._odds._sample import SampleSoccerOddsSource
 from ._resolver import resolve_odds
-from ._stats._euroleague import EuroLeagueStats
-from ._stats._football_data import FootballDataStats
-from ._stats._nba import NBAStats
-from ._stats._sample import SampleSoccerStats
+from ._stats._euroleague import EuroLeagueStatsSource
+from ._stats._football_data import FootballDataStatsSource
+from ._stats._nba import NBAStatsSource
+from ._stats._sample import SampleSoccerStatsSource
 
 __all__: list[str] = [
     'BaseOddsSource',
     'BaseSource',
     'BaseStatsSource',
-    'EuroLeagueStats',
-    'FootballDataOdds',
-    'FootballDataStats',
+    'EuroLeagueStatsSource',
+    'FootballDataOddsSource',
+    'FootballDataStatsSource',
     'Item',
-    'NBAStats',
-    'OddsApi',
-    'SampleSoccerOdds',
-    'SampleSoccerStats',
+    'NBAStatsSource',
+    'OddsApiOddsSource',
+    'SampleSoccerOddsSource',
+    'SampleSoccerStatsSource',
     'download',
     'resolve_odds',
 ]

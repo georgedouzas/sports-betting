@@ -1,6 +1,7 @@
 """Tests for the base a data source implements: the items it holds, and a way to get their data."""
 
 import inspect
+import re
 from typing import ClassVar
 
 import pandas as pd
@@ -13,7 +14,7 @@ ENGLAND = {'league': 'England', 'division': 1, 'year': 2024}
 SPAIN = {'league': 'Spain', 'division': 1, 'year': 2024}
 
 
-class _Stats(BaseStatsSource):
+class _StatsSource(BaseStatsSource):
     """A statistics source holding two seasons."""
 
     name = 'stats'
@@ -25,7 +26,7 @@ class _Stats(BaseStatsSource):
         return pd.DataFrame([item.params for item in items])
 
 
-class _Odds(BaseOddsSource):
+class _OddsSource(BaseOddsSource):
     """An odds source holding one season."""
 
     name = 'odds'
@@ -37,7 +38,7 @@ class _Odds(BaseOddsSource):
         return pd.DataFrame([item.params for item in items])
 
 
-class _ItemsOnly(BaseStatsSource):
+class _ItemsOnlyStatsSource(BaseStatsSource):
     """A statistics source that says what it holds but not how to get its data."""
 
     name = 'items_only'
@@ -46,7 +47,7 @@ class _ItemsOnly(BaseStatsSource):
         return []
 
 
-class _Fixtures(BaseStatsSource):
+class _FixturesStatsSource(BaseStatsSource):
     """A statistics source holding the results and the fixtures of one season, each its own item."""
 
     name = 'fixtures'
@@ -58,7 +59,7 @@ class _Fixtures(BaseStatsSource):
         return pd.DataFrame([item.params for item in items])
 
 
-class _Dated(BaseOddsSource):
+class _DatedOddsSource(BaseOddsSource):
     """An odds source that cannot list its kick-offs, so every grid names them, recording the grids it is given."""
 
     name = 'dated'
@@ -86,7 +87,7 @@ def _list_shipped_sources():
 
 def _select_params(param_grid):
     """Return the params of the items a grid selects from the two-season source."""
-    return [item.params for item in _Stats().get_items(param_grid=param_grid)]
+    return [item.params for item in _StatsSource().get_items(param_grid=param_grid)]
 
 
 def test_base_source_abstract_without_contract():
@@ -98,15 +99,15 @@ def test_base_source_abstract_without_contract():
 
 def test_base_stats_source_abstract_without_get_data():
     """Test a source holding items but no way to get their data cannot be made."""
-    cls = _ItemsOnly
+    cls = _ItemsOnlyStatsSource
     with pytest.raises(TypeError, match='_get_data'):
         cls()
 
 
 def test_base_stats_source_distinct_from_odds():
     """Test the dataloader can tell a statistics source from an odds source."""
-    assert isinstance(_Stats(), BaseStatsSource)
-    assert not isinstance(_Odds(), BaseStatsSource)
+    assert isinstance(_StatsSource(), BaseStatsSource)
+    assert not isinstance(_OddsSource(), BaseStatsSource)
 
 
 def test_base_source_every_shipped_source_has_one_kind():
@@ -114,6 +115,15 @@ def test_base_source_every_shipped_source_has_one_kind():
     sources = _list_shipped_sources()
     assert sources
     assert all(issubclass(cls, BaseStatsSource) != issubclass(cls, BaseOddsSource) for cls in sources)
+
+
+def test_base_source_shipped_names_follow_vendor_and_kind():
+    """Test every shipped source is named for its vendor and kind, and its name is the vendor part in snake case."""
+    for cls in _list_shipped_sources():
+        kind = 'Stats' if issubclass(cls, BaseStatsSource) else 'Odds'
+        vendor = cls.__name__.removesuffix(f'{kind}Source')
+        assert cls.__name__ == f'{vendor}{kind}Source'
+        assert cls.name == re.sub(r'(?<=[a-z])(?=[A-Z])', '_', vendor).lower()
 
 
 def test_get_items_every_item_without_grid():
@@ -141,33 +151,33 @@ def test_get_items_key_items_lack_ignored():
 def test_get_items_grid_of_another_form_raises(param_grid):
     """Test a grid that is not dictionaries of lists is refused."""
     with pytest.raises(TypeError, match='param_grid'):
-        _Stats().get_items(param_grid=param_grid)
+        _StatsSource().get_items(param_grid=param_grid)
 
 
 def test_get_items_unknown_key_raises():
     """Test a key outside the grid keys is refused, so a typo cannot select every item."""
     with pytest.raises(ValueError, match='`leauge`'):
-        _Stats().get_items(param_grid={'leauge': ['England']})
+        _StatsSource().get_items(param_grid={'leauge': ['England']})
 
 
 def test_get_items_required_key_left_out_raises():
     """Test a grid leaving out a key the source requires is refused before the source is asked for items."""
-    source = _Dated()
-    with pytest.raises(ValueError, match='`_Dated` requires every grid to name `date`'):
+    source = _DatedOddsSource()
+    with pytest.raises(ValueError, match='`_DatedOddsSource` requires every grid to name `date`'):
         source.get_items(param_grid=[{'date': []}, {'league': ['England']}])
     assert source.grids == []
 
 
 def test_get_items_required_key_named():
     """Test a grid naming every required key reaches the source."""
-    source = _Dated()
+    source = _DatedOddsSource()
     source.get_items(param_grid={'date': []})
     assert source.grids == [[{'date': []}]]
 
 
 def test_get_data_without_items_raises_for_required_keys():
     """Test getting every item of a source that requires keys is refused, so nothing is requested by accident."""
-    source = _Dated()
+    source = _DatedOddsSource()
     with pytest.raises(ValueError, match='`date`'):
         source.get_data()
     assert source.grids == []
@@ -175,33 +185,33 @@ def test_get_data_without_items_raises_for_required_keys():
 
 def test_get_all_params_lists_catalogue():
     """Test the params a grid may select are the params of the items, in the source's order."""
-    assert _Stats().get_all_params() == [ENGLAND, SPAIN]
+    assert _StatsSource().get_all_params() == [ENGLAND, SPAIN]
 
 
 def test_get_all_params_lists_shared_params_once():
     """Test items of the same season are listed once."""
-    assert _Fixtures().get_all_params() == [ENGLAND]
+    assert _FixturesStatsSource().get_all_params() == [ENGLAND]
 
 
 def test_get_data_of_given_items():
     """Test the data comes from the items given, so a caller gets only the seasons it selected."""
-    source = _Stats()
+    source = _StatsSource()
     data = source.get_data(items=source.get_items(param_grid={'league': ['Spain']}))
     pd.testing.assert_frame_equal(data, pd.DataFrame([SPAIN]))
 
 
 def test_get_data_every_item_by_default():
     """Test the data of a source without items given is the data of every item."""
-    pd.testing.assert_frame_equal(_Stats().get_data(), pd.DataFrame([ENGLAND, SPAIN]))
+    pd.testing.assert_frame_equal(_StatsSource().get_data(), pd.DataFrame([ENGLAND, SPAIN]))
 
 
 def test_get_data_items_keyword_only():
     """Test the items are passed by name, so a call says what it selects."""
-    source = _Stats()
+    source = _StatsSource()
     with pytest.raises(TypeError):
         source.get_data([])
 
 
 def test_base_odds_source_quotes_decimal_by_default():
     """Test an odds source quotes decimal prices unless it says otherwise."""
-    assert _Odds.odds_format == 'decimal'
+    assert _OddsSource.odds_format == 'decimal'

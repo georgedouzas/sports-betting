@@ -65,7 +65,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
     return frame.sort_values('date').reset_index(drop=True)
 
 
-class EuroLeagueStats(BaseStatsSource):
+class EuroLeagueStatsSource(BaseStatsSource):
     """The EuroLeague schedule and final scores from its official API, with the score of each quarter.
 
     Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
@@ -73,10 +73,10 @@ class EuroLeagueStats(BaseStatsSource):
     Read more in the [user guide][user-guide].
 
     Examples:
-        >>> from sportsbet.sources import EuroLeagueStats
-        >>> source = EuroLeagueStats()
+        >>> from sportsbet.sources import EuroLeagueStatsSource
+        >>> source = EuroLeagueStatsSource()
         >>> source.name, source.sport
-        ('euroleague', 'basketball')
+        ('euro_league', 'basketball')
         >>> # Getting its items costs one request, for the list of seasons, and each season is one item. No items have
         >>> # no data.
         >>> source.get_data(items=[]).empty
@@ -84,7 +84,7 @@ class EuroLeagueStats(BaseStatsSource):
     """
 
     sport: ClassVar[str | None] = 'basketball'
-    name: ClassVar[str] = 'euroleague'
+    name: ClassVar[str] = 'euro_league'
 
     def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get one item per season the API lists.

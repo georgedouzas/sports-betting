@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from sportsbet.dataloaders import BaseOddsSchema, BaseStatsSchema, DataLoader, optional_col, required_col
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
 
 @pytest.fixture(autouse=True, scope='session')
@@ -56,8 +56,8 @@ def offline_dataloader(monkeypatch: pytest.MonkeyPatch) -> None:
     def build(stats: str, leagues: list[str] | None = None, odds_type: str | None = None, **rest: object) -> DataLoader:
         return DataLoader(
             param_grid={'league': list(leagues)} if leagues else None,
-            stats=SampleSoccerStats(),
-            odds=SampleSoccerOdds(),
+            stats=SampleSoccerStatsSource(),
+            odds=SampleSoccerOddsSource(),
             odds_type=odds_type,
         )
 

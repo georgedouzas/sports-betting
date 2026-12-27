@@ -25,42 +25,42 @@ def _select_frame_rows(frame: pd.DataFrame, items: list[Item]) -> pd.DataFrame:
     return frame[keys.isin(wanted)]
 
 
-class _FrameStats(BaseStatsSource):
+class _FrameStatsSource(BaseStatsSource):
     """The statistics a test built itself, served as a source."""
 
     name: ClassVar[str] = 'frames'
     sport: ClassVar[str | None] = 'test'
 
-    def __init__(self: '_FrameStats', frame: pd.DataFrame) -> None:
+    def __init__(self: '_FrameStatsSource', frame: pd.DataFrame) -> None:
         self.frame = frame
 
-    def _get_items(self: '_FrameStats', param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
+    def _get_items(self: '_FrameStatsSource', param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         return _list_frame_items(self.frame)
 
-    def _get_data(self: '_FrameStats', items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: '_FrameStatsSource', items: list[Item]) -> pd.DataFrame:
         return _select_frame_rows(self.frame, items)
 
 
-class _FrameOdds(BaseOddsSource):
+class _FrameOddsSource(BaseOddsSource):
     """The odds a test built itself, served as a source that prices the kick-offs the grid names."""
 
     name: ClassVar[str] = 'frames'
     sport: ClassVar[str | None] = None
 
-    def __init__(self: '_FrameOdds', frame: pd.DataFrame) -> None:
+    def __init__(self: '_FrameOddsSource', frame: pd.DataFrame) -> None:
         self.frame = frame
 
-    def _list_kickoffs(self: '_FrameOdds') -> pd.DataFrame:
+    def _list_kickoffs(self: '_FrameOddsSource') -> pd.DataFrame:
         """Return the season and kick-off instant in UTC of each row."""
         return self.frame[SEASON_COLS].assign(date=pd.to_datetime(self.frame['date'], utc=True))
 
-    def _get_items(self: '_FrameOdds', param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
+    def _get_items(self: '_FrameOddsSource', param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         if self.frame.empty:
             return []
         kickoffs = self._list_kickoffs().drop_duplicates().to_dict('records')
         return [Item(url=f'file:///{kickoff["league"]}/{kickoff["date"]}', params=kickoff) for kickoff in kickoffs]
 
-    def _get_data(self: '_FrameOdds', items: list[Item]) -> pd.DataFrame:
+    def _get_data(self: '_FrameOddsSource', items: list[Item]) -> pd.DataFrame:
         if self.frame.empty:
             return self.frame
         wanted = {tuple(item.params.values()) for item in items}
@@ -77,4 +77,4 @@ def build_snapshots_dataloader(
     Data comes from sources, so that a user always knows where theirs came from. A test that arranges a bespoke moment
     does it the way anyone else would, by serving its snapshots through a source of its own.
     """
-    return DataLoader(stats=_FrameStats(stats), odds=None if odds is None else _FrameOdds(odds), **settings)
+    return DataLoader(stats=_FrameStatsSource(stats), odds=None if odds is None else _FrameOddsSource(odds), **settings)

@@ -1,6 +1,17 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 16.0.0 -> 16.1.0
+Rationale: Name every source one way. The sources were named for their vendor and kind three ways, `FootballDataStats`,
+`SampleSoccerOdds` and `OddsApi`, and went by a second name in the MCP server, `football-data` and `odds-api`. A source
+class is now `<Vendor><Kind>Source`, its `name` is the vendor part in snake case, and the MCP server names it by that
+`name`. MINOR: a naming rule is added, no rule is removed, and the examples use the new names.
+
+Modified sections:
+  - Naming: a source class is named `<Vendor><Kind>Source`, and its `name` is the vendor part in snake case.
+  - Every section: the examples name the sources by their new names.
+
+---- history ----
 Version change: 15.1.0 -> 16.0.0
 Rationale: Put the text builders where their text arrives. `build_dataloader`, `build_extraction_settings` and
 `build_bettor` turn the strings a tool receives into library objects, and since the command line went the MCP server is
@@ -93,7 +104,7 @@ Modified sections:
 Version change: 11.5.0 -> 11.6.0
 Rationale: An abstract method carries the complete docstring, since it is where the contract is written, and an
 override repeats it. The signature is the same, so the parameters and the return are the same, and a reader who opens
-`NBAStats.to_snapshots` finds what it takes and returns there rather than having to open `BaseSource`. The repetition
+`NBAStatsSource.to_snapshots` finds what it takes and returns there rather than having to open `BaseSource`. The repetition
 is not the duplication the Duplication section forbids, which is about a fact the code derives twice. This is one
 contract written where each reader of it looks. MINOR: one rule added.
 
@@ -103,7 +114,7 @@ Modified sections:
 ---- history ----
 Version change: 11.4.0 -> 11.5.0
 Rationale: An example exercises the thing it documents. Five source classes spent their examples building a
-`DataLoader` and reading training data, which documents the dataloader, so a reader of `EuroLeagueStats` learned
+`DataLoader` and reading training data, which documents the dataloader, so a reader of `EuroLeagueStatsSource` learned
 nothing about the source. Each now exercises the source contract itself, what it publishes, what it declares it would
 read, and for the bundled sources what its snapshots hold. MINOR: one new rule.
 
@@ -791,7 +802,7 @@ def test_fixtures():
     """Test the fixtures."""
     from sportsbet.sources._base import fetch_payloads
 
-    source = FootballDataStats()
+    source = FootballDataStatsSource()
     assert source.read_catalogue(fetch_payloads(source.list_index_items(), str))
 ```
 
@@ -859,9 +870,9 @@ Load a dataloader and extract the training data.
 
 ```python exec="true" source="material-block"
 from sportsbet.dataloaders import DataLoader
-from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
-dataloader = DataLoader({'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds())
+dataloader = DataLoader({'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource())
 X_train, Y_train, O_train = dataloader.extract_train_data(odds_type='market_average')
 print(X_train.head().to_markdown())
 ```
@@ -987,6 +998,9 @@ A reader who can scan a document acts on it. Prose that performs makes a reader 
   marker, or a derivation carrying the marker. Anything else an instance exposes MUST be private.
 - A class-level constant that declares what a class is, such as its kind or its name, MUST be a `ClassVar`, and stands
   apart from this.
+- A source class MUST be named `<Vendor><Kind>Source`, where `<Kind>` is `Stats` or `Odds`, the kind of its base class,
+  and its `name` MUST be `<Vendor>` in snake case, the one name every surface calls it by. A test double or a documented
+  example source MUST follow the same pattern, so `_FrameStatsSource`, not `_FrameStats`.
 - A module MUST be named for the concern it owns, with a descriptive noun for what it does or holds, such as
   `_resolver`, `_schedule`, or `_factory`.
 - A module MUST NOT be named for the data it consumes, and MUST NOT be named for the surface that happens to call it.
@@ -998,7 +1012,7 @@ A reader who can scan a document acts on it. Prose that performs makes a reader 
 
 Example:
 
-A constant named for what it holds and a function named for what it does.
+A constant named for what it holds, a function named for what it does, and a source named for its vendor and kind.
 
 ```python
 PREPLAY_EVENT_STATUSES = ('scheduled', 'delayed')
@@ -1006,11 +1020,15 @@ PREPLAY_EVENT_STATUSES = ('scheduled', 'delayed')
 
 def count_common_prefix(left: str, right: str) -> int:
     ...
+
+
+class EuroLeagueStatsSource(BaseStatsSource):
+    name = 'euro_league'
 ```
 
 Counter-example:
 
-A constant named for a role it plays and a function named as if it were a value.
+A constant named for a role it plays, a function named as if it were a value, and a source whose name hides its kind.
 
 ```python
 INPUT_EVENT_STATUSES = ('scheduled', 'delayed')
@@ -1018,6 +1036,10 @@ INPUT_EVENT_STATUSES = ('scheduled', 'delayed')
 
 def common_prefix_length(left: str, right: str) -> int:
     ...
+
+
+class EuroLeague(BaseStatsSource):
+    name = 'euroleague'
 ```
 
 Rationale:
@@ -1445,7 +1467,7 @@ Example:
 The name of the variable holding the token travels, and the code reads it where it is used.
 
 ```python
-OddsApi(key_env='ODDS_API_KEY', markets=['h2h'])
+OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h'])
 ```
 
 Counter-example:
@@ -1453,7 +1475,7 @@ Counter-example:
 The token itself travels as an argument value.
 
 ```python
-OddsApi(key='hunter2', markets=['h2h'])
+OddsApiOddsSource(key='hunter2', markets=['h2h'])
 ```
 
 Rationale:
@@ -1685,4 +1707,4 @@ Rationale:
 One repo-specific section keeps the body portable. A reader of another repository reads the same rules and a different
 profile.
 
-**Version**: 16.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-24
+**Version**: 16.1.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-27

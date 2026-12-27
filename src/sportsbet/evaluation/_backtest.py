@@ -156,10 +156,10 @@ def backtest(
     Examples:
         >>> from sklearn.model_selection import TimeSeriesSplit
         >>> from sportsbet.dataloaders import DataLoader
-        >>> from sportsbet.sources import SampleSoccerOdds, SampleSoccerStats
+        >>> from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
         >>> from sportsbet.evaluation import OddsComparisonBettor, backtest
         >>> dataloader = DataLoader(
-        ...     param_grid={'league': ['England']}, stats=SampleSoccerStats(), odds=SampleSoccerOdds(),
+        ...     param_grid={'league': ['England']}, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource(),
         ...     odds_type='market_average',
         ... )
         >>> X, Y, O = dataloader.extract_train_data()

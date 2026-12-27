@@ -15,13 +15,13 @@ with. A source MUST NOT carry a `kind` attribute: its kind is its base class.
 
 #### Scenario: Statistics source identity
 
-- **WHEN** a user reads `name` and `sport` of `FootballDataStats()`
+- **WHEN** a user reads `name` and `sport` of `FootballDataStatsSource()`
 - **THEN** they are `football_data` and `soccer`
 - **AND** the source has no `kind` attribute
 
 #### Scenario: Multi-sport odds vendor
 
-- **WHEN** a user reads `sport` of `OddsApi(key_env='ODDS_API_KEY', markets=['h2h'])`
+- **WHEN** a user reads `sport` of `OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h'])`
 - **THEN** it is `None`
 
 ### Requirement: Abstract source contract
@@ -84,7 +84,7 @@ column per market and the lines of "Odds lines".
 
 #### Scenario: Statistics source builds moments
 
-- **GIVEN** the `MyStats` example source of the `BaseStatsSource` documentation and one played match scored 2 to 1
+- **GIVEN** the `MyStatsSource` example source of the `BaseStatsSource` documentation and one played match scored 2 to 1
 - **WHEN** a caller gets the data of its items
 - **THEN** the event statuses are `preplay` and `postplay`, and the post-play `home_score` is 2
 
@@ -207,12 +207,12 @@ snapshots of every item `get_items()` returns. Both arguments of `get_items` and
 
 #### Scenario: Every item by default
 
-- **WHEN** a caller calls `SampleSoccerStats().get_data()`
+- **WHEN** a caller calls `SampleSoccerStatsSource().get_data()`
 - **THEN** it returns the snapshots of England 2024 and Spain 2024
 
 #### Scenario: Items passed by position
 
-- **WHEN** a caller calls `SampleSoccerStats().get_data([])`
+- **WHEN** a caller calls `SampleSoccerStatsSource().get_data([])`
 - **THEN** Python raises `TypeError`
 
 ### Requirement: The keys a grid may name
@@ -269,3 +269,21 @@ leaves out SHALL allow every value.
 - **GIVEN** a source whose `required_params` is `['date']`
 - **WHEN** a caller calls `get_data()`
 - **THEN** Python raises `ValueError` naming `date`, and nothing is requested
+
+### Requirement: Source class names
+
+Every source class SHALL be named `<Vendor><Kind>Source`, where `<Kind>` is `Stats` or `Odds`, the kind of its base
+class. Its `name` SHALL be `<Vendor>` in snake case. The old names MUST NOT remain as aliases.
+
+#### Scenario: The shipped sources
+
+- **WHEN** a user imports the sources of `sportsbet.sources`
+- **THEN** they are `SampleSoccerStatsSource`, `SampleSoccerOddsSource`, `FootballDataStatsSource`,
+  `FootballDataOddsSource`, `NBAStatsSource`, `EuroLeagueStatsSource` and `OddsApiOddsSource`
+- **AND** `FootballDataStats` and `OddsApi` are not importable from it
+
+#### Scenario: The name is the vendor part
+
+- **WHEN** a user reads `name` of `SampleSoccerStatsSource`, `FootballDataOddsSource`, `NBAStatsSource`,
+  `EuroLeagueStatsSource` and `OddsApiOddsSource`
+- **THEN** they are `sample_soccer`, `football_data`, `nba`, `euro_league` and `odds_api`
