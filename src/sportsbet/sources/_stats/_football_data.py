@@ -15,6 +15,8 @@ from .._fetcher import Item
 class FootballDataStats(FootballDataSource, BaseStatsSource):
     """The soccer schedule, results and match statistics from the football-data.co.uk feed.
 
+    Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
+
     Read more in the [user guide][user-guide].
 
     Examples:

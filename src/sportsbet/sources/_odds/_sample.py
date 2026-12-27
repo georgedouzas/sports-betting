@@ -14,6 +14,8 @@ from .._fetcher import Item
 class SampleSoccerOdds(SampleSource, BaseOddsSource):
     """The market average and market maximum pre-match odds of the bundled soccer sample season.
 
+    Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
+
     Examples:
         >>> from sportsbet.sources import SampleSoccerOdds
         >>> source = SampleSoccerOdds()

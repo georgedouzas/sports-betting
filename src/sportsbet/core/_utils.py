@@ -1,14 +1,56 @@
-"""Load objects by reference and convert event times to and from column tokens."""
+"""Check parameter grids, load objects by reference and convert event times to and from column tokens."""
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
 from ._errors import BuildError
+from ._types import ParamGrid
+
+
+def check_param_grid(param_grid: ParamGrid | None, keys: list[str]) -> list[dict[str, list[Any]]] | None:
+    """Return a parameter grid as a list of dictionaries of lists, checking its form and its keys.
+
+    Args:
+        param_grid: A dictionary of lists, a list of such dictionaries, or `None`.
+        keys: The keys the grid may name.
+
+    Returns:
+        The grid as a list of dictionaries, or `None` without a grid.
+
+    Raises:
+        TypeError: If the grid is not a dictionary of lists or a list of such dictionaries.
+        ValueError: If the grid names a key outside `keys`.
+
+    Examples:
+        >>> from sportsbet.core import GRID_KEYS, check_param_grid
+        >>> check_param_grid({'league': ['England']}, GRID_KEYS)
+        [{'league': ['England']}]
+        >>> check_param_grid({'leauge': ['England']}, GRID_KEYS)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+        ...
+        ValueError: The `param_grid` names unknown keys `leauge`. A grid may name `league`, `division`, `year`, ...
+    """
+    if param_grid is None:
+        return None
+    grids = param_grid if isinstance(param_grid, list) else [param_grid]
+    for grid in grids:
+        if not isinstance(grid, dict) or not all(isinstance(values, list) for values in grid.values()):
+            msg = 'The `param_grid` should be a dictionary of lists or a list of such dictionaries.'
+            raise TypeError(msg)
+    unknown = sorted({key for grid in grids for key in grid} - set(keys))
+    if unknown:
+        msg = (
+            f'The `param_grid` names unknown keys {", ".join(f"`{key}`" for key in unknown)}. '
+            f'A grid may name {", ".join(f"`{key}`" for key in keys)}.'
+        )
+        raise ValueError(msg)
+    return grids
 
 
 def format_event_time(event_time: pd.Timedelta) -> str:

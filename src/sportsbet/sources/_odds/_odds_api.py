@@ -176,7 +176,9 @@ def _derive_outcomes(bookmaker: dict, home_team: str, away_team: str, sport_key:
 class OddsApi(BaseOddsSource):
     """The time-stamped odds of The Odds API, quoting a match at each moment it reaches.
 
-    The key is read from the environment variable named by `key_env`.
+    The key is read from the environment variable named by `key_env`. It holds no catalogue, so a `param_grid` names
+    every key its items carry: `league`, `division` and `year`, the kick-off `date`, and the moment, `event_status` and
+    `event_time`. A live item carries the season keys alone.
 
     Read more in the [user guide][user-guide].
 

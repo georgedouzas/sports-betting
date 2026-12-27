@@ -1,4 +1,4 @@
-"""Name the identity columns, event statuses, identity-field types and team aliases."""
+"""Name the identity columns, grid keys, event statuses, identity-field types and team aliases."""
 
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
@@ -17,6 +17,7 @@ NON_PREPLAY_EVENT_STATUSES = ['inplay', 'postplay']
 STATUSES = PREPLAY_EVENT_STATUSES + NON_PREPLAY_EVENT_STATUSES
 STATUS_RANK = {status: rank for rank, status in enumerate(STATUSES)}
 EVENT_COLS = ['event_status', 'event_time']
+GRID_KEYS = GROUPS_COLS + DATE_COLS + EVENT_COLS
 COLUMN_SEPARATOR = '__'
 IDENTITY_FIELDS = {
     'date': Annotated[pd.DatetimeTZDtype, 'ns', 'utc'],

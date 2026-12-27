@@ -17,6 +17,8 @@ class SampleSoccerStats(SampleSource, BaseStatsSource):
     It carries the identity of every match, each team's form before it, the half-time score and the result. The season
     is finished.
 
+    Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
+
     Examples:
         >>> from sportsbet.sources import SampleSoccerStats
         >>> source = SampleSoccerStats()

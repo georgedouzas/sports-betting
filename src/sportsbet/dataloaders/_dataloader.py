@@ -27,6 +27,7 @@ from ..core import (
     NotExtractedError,
     ParamGrid,
     TrainData,
+    check_param_grid,
     convert_odds,
     format_event_time,
     is_line,
@@ -57,9 +58,10 @@ class DataLoader:
         param_grid:
             Selects the seasons to train on. Keys are `'league'`, `'division'`
             and `'year'`, and values are the allowed values, mirroring
-            scikit-learn's `ParameterGrid`. The default `None` selects everything
-            the sources publish. It bounds only the training data. The fixtures
-            are whatever is upcoming in the selected leagues.
+            scikit-learn's `ParameterGrid`. Another key raises `ValueError` when
+            the data is extracted. The default `None` selects everything the
+            sources publish. It bounds only the training data. The fixtures are
+            whatever is upcoming in the selected leagues.
 
         stats:
             The source of the statistics.
@@ -338,13 +340,17 @@ class DataLoader:
         self.input_event_status_ = self.input_event_status
         self.input_event_time_ = self.input_event_time if self.input_event_time is not None else ZERO_MINUTES
 
-    def _select_seasons(self: Self, stats_items: list[Item], upcoming: bool) -> list[dict]:
-        """Return the selected seasons the statistics hold, or each selected league's latest one when `upcoming`."""
+    def _select_seasons(
+        self: Self,
+        stats_items: list[Item],
+        grids: list[dict[str, list[Any]]] | None,
+        upcoming: bool,
+    ) -> list[dict]:
+        """Return the held seasons a grid selects, or each selected league's latest one when `upcoming`."""
         seasons = sorted({self._get_season(item.params) for item in stats_items})
         catalogue = [dict(zip(GROUPS_COLS, season, strict=True)) for season in seasons]
         selected = catalogue
-        if self.param_grid is not None:
-            grids = self.param_grid if isinstance(self.param_grid, list) else [self.param_grid]
+        if grids is not None:
             selected = [
                 season
                 for season in catalogue
@@ -378,8 +384,9 @@ class DataLoader:
     def _download(self: Self, upcoming: bool) -> tuple[pd.DataFrame, pd.DataFrame]:
         """Download the selected seasons, or each selected league's latest one when `upcoming`, and pair their odds."""
         stats_source, odds_source = self._check_sources()
+        grids = check_param_grid(self.param_grid, GROUPS_COLS)
         stats_items = stats_source.get_items()
-        seasons = self._select_seasons(stats_items, upcoming)
+        seasons = self._select_seasons(stats_items, grids, upcoming)
         stats = stats_source.get_data(items=self._select_items(stats_items, seasons))
         stats = self._normalize_dtypes(self._check_columns('stats', stats, [*EVENT_COLS, *IDENTITY_COLS]))
         if odds_source is None:
@@ -637,8 +644,9 @@ class DataLoader:
 
         Raises:
             ValueError:
-                If the selection yields no betting markets, so there is nothing
-                to predict. Pass an `odds` source, or call
+                If `param_grid` names a key other than `league`, `division` and
+                `year`, or if the selection yields no betting markets, so there
+                is nothing to predict. Pass an `odds` source, or call
                 `extract_exploration_data` for the features on their own.
         """
         self._check_moments()

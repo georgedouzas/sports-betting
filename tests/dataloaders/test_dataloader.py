@@ -129,6 +129,14 @@ def test_extract_exploration_data_fetches_selected_seasons_only(dataloader, fetc
     assert fetched == ['train_2024']
 
 
+def test_extract_exploration_data_unknown_grid_key_raises_before_download(dataloader, fetched):
+    """Test a key outside the season keys is refused before anything is downloaded."""
+    dataloader.param_grid = {'leauge': ['England']}
+    with pytest.raises(ValueError, match=r'`leauge`\. A grid may name `league`, `division`, `year`\.'):
+        dataloader.extract_exploration_data()
+    assert fetched == []
+
+
 def test_extract_exploration_data_downloads_every_time(dataloader, fetched):
     """Test every extraction downloads again, as a fit fits again."""
     dataloader.extract_exploration_data()

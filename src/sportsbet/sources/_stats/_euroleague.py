@@ -68,6 +68,8 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
 class EuroLeagueStats(BaseStatsSource):
     """The EuroLeague schedule and final scores from its official API, with the score of each quarter.
 
+    Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
+
     Read more in the [user guide][user-guide].
 
     Examples:

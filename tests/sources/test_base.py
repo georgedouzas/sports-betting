@@ -109,6 +109,12 @@ def test_get_items_grid_of_another_form_raises(param_grid):
         _Stats().get_items(param_grid=param_grid)
 
 
+def test_get_items_unknown_key_raises():
+    """Test a key outside the grid keys is refused, so a typo cannot select every item."""
+    with pytest.raises(ValueError, match='`leauge`'):
+        _Stats().get_items(param_grid={'leauge': ['England']})
+
+
 def test_get_data_of_given_items():
     """Test the data comes from the items given, so a caller gets only the seasons it selected."""
     source = _Stats()

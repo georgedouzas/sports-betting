@@ -10,20 +10,8 @@ from typing import Any, ClassVar, Self
 
 import pandas as pd
 
-from ..core import ParamGrid
+from ..core import GRID_KEYS, ParamGrid, check_param_grid
 from ._fetcher import Item
-
-
-def _check_param_grid(param_grid: ParamGrid | None) -> list[dict[str, list[Any]]] | None:
-    """Return the grid as a list of dictionaries of lists, raising `TypeError` for a grid of another form."""
-    if param_grid is None:
-        return None
-    grids = param_grid if isinstance(param_grid, list) else [param_grid]
-    for grid in grids:
-        if not isinstance(grid, dict) or not all(isinstance(values, list) for values in grid.values()):
-            error_msg = 'The `param_grid` should be a dictionary of lists or a list of such dictionaries.'
-            raise TypeError(error_msg)
-    return grids
 
 
 def _match_params(params: dict[str, Any], grids: list[dict[str, list[Any]]]) -> bool:
@@ -64,15 +52,20 @@ class BaseSource(ABC):
 
         Args:
             param_grid:
-                The params to select, a dictionary of lists or a list of such dictionaries, matched as their union. An
+                The params to select, a dictionary of lists or a list of such dictionaries, matched as their union. Its
+                keys are among `GRID_KEYS`: `league`, `division`, `year`, `date`, `event_status` and `event_time`. An
                 item matches a dictionary when each key its params carry holds a listed value, so a key the params lack
                 does not constrain it. The default `None` selects every item.
 
         Returns:
             items:
                 The selected items, each a piece of data of one season, in the source's order.
+
+        Raises:
+            TypeError: If the grid is not a dictionary of lists or a list of such dictionaries.
+            ValueError: If the grid names a key outside `GRID_KEYS`.
         """
-        grids = _check_param_grid(param_grid)
+        grids = check_param_grid(param_grid, GRID_KEYS)
         items = self._get_items(grids)
         return items if grids is None else [item for item in items if _match_params(item.params, grids)]
 

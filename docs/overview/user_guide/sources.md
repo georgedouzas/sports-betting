@@ -128,10 +128,12 @@ Subclass [`BaseStatsSource`][sportsbet.sources.BaseStatsSource] or
   catalogue, such as a vendor selling odds by kick-off, builds its items from the grid instead.
 - `_get_data(items)` gets the data of some of those items, as long snapshots.
 
-Every source then shares the same two public methods. `get_items(param_grid=...)` selects the items whose `params`
-match the grid, a dictionary of lists or a list of them, in the manner of the dataloader's `param_grid`. A key the
-`params` of an item lack does not constrain it. `get_data(items=...)` gets the data of the items given, or of every
-item without them, which for a feed of many seasons downloads all of them.
+Every source then shares the same two public methods. `get_items(param_grid=...)` selects the items whose `params` match
+the grid, a dictionary of lists or a list of them, in the manner of the dataloader's `param_grid`. A grid names keys
+among `sportsbet.core.GRID_KEYS`: the season keys `league`, `division` and `year`, the kick-off `date`, and the moment,
+`event_status` and `event_time`. Another key raises `ValueError`, so a typo cannot select every item. A key the `params`
+of an item lack does not constrain it. `get_data(items=...)` gets the data of the items given, or of every item without
+them, which for a feed of many seasons downloads all of them.
 
 An item is a `url`, or a `file://` path, and its `params`, the `league`, `division` and `year` it belongs to. The
 dataloader picks the items of the seasons you select and gets their data. A source reads its items with

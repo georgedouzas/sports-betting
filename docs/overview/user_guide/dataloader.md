@@ -112,7 +112,8 @@ every selected season has both.
 `param_grid` works like the argument of scikit-learn's [ParameterGrid]. It accepts:
 
 * `None`, the default, every combination both sources publish.
-* a dictionary whose keys are a subset of `'league'`, `'division'`, `'year'` and whose values are lists.
+* a dictionary whose keys are a subset of `'league'`, `'division'`, `'year'` and whose values are lists. Another key
+  raises `ValueError` when the data is extracted.
 * a list of dictionaries, to select several groups at once.
 
 The dataloader selects the combinations the feed publishes, and a dimension you omit takes all its values.

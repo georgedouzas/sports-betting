@@ -21,6 +21,7 @@ from ._params import (
     ALIASES,
     COLUMN_SEPARATOR,
     EVENT_COLS,
+    GRID_KEYS,
     GROUPS_COLS,
     IDENTITY_COLS,
     IDENTITY_FIELDS,
@@ -39,12 +40,13 @@ from ._types import (
     ParamGrid,
     TrainData,
 )
-from ._utils import format_event_time, load_object, parse_event_time
+from ._utils import check_param_grid, format_event_time, load_object, parse_event_time
 
 __all__ = [
     'ALIASES',
     'COLUMN_SEPARATOR',
     'EVENT_COLS',
+    'GRID_KEYS',
     'GROUPS_COLS',
     'IDENTITY_COLS',
     'IDENTITY_FIELDS',
@@ -68,6 +70,7 @@ __all__ = [
     'NotExtractedError',
     'ParamGrid',
     'TrainData',
+    'check_param_grid',
     'compute_unit_returns',
     'convert_odds',
     'format_event_time',

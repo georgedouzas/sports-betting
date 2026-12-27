@@ -17,6 +17,8 @@ class FootballDataOdds(FootballDataSource, BaseOddsSource):
 
     The prices are recorded before the closing line. The closing prices fill a gap only where those are missing.
 
+    Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
+
     Read more in the [user guide][user-guide].
 
     Examples:

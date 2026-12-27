@@ -86,6 +86,8 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
 class NBAStats(BaseStatsSource):
     """The NBA schedule and final scores from ESPN, updated through a season, with the score of each quarter.
 
+    Its items carry `league`, `division` and `year`, the keys a `param_grid` selects them by.
+
     Read more in the [user guide][user-guide].
 
     Examples:
