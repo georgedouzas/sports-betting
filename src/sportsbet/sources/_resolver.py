@@ -11,19 +11,14 @@ import pandas as pd
 
 from ..core import ALIASES, GROUPS_COLS, MATCH_COLS, TEAMS_COLS
 
-NOISE = {'fc', 'afc', 'cf', 'sc', 'ac', 'as', 'ss', 'us', 'if', 'bk', 'club', 'the'}
-MIN_PREFIX = 3
-MIN_SIMILARITY = 0.6
-MIN_MARGIN = 0.15
-KICKOFF_TOLERANCE = pd.Timedelta('36h')
-
 
 def _normalize_team_name(name: str) -> str:
     """Return a team name in lower case, without accents, punctuation or noise words."""
     text = unicodedata.normalize('NFKD', str(name))
     text = ''.join(character for character in text if not unicodedata.combining(character))
     text = re.sub(r'[^a-z0-9 ]', '', text.lower())
-    tokens = [token for token in text.split() if token not in NOISE]
+    noise = {'fc', 'afc', 'cf', 'sc', 'ac', 'as', 'ss', 'us', 'if', 'bk', 'club', 'the'}
+    tokens = [token for token in text.split() if token not in noise]
     return ' '.join(tokens)
 
 
@@ -43,11 +38,12 @@ def _measure_names_similarity(one: str, other: str) -> float:
     if not tokens or not others:
         return 0.0
     total = 0.0
+    min_prefix = 3
     for token in tokens:
         scores = [
             _count_common_prefix(token, candidate) / min(len(token), len(candidate))
             for candidate in others
-            if _count_common_prefix(token, candidate) >= MIN_PREFIX
+            if _count_common_prefix(token, candidate) >= min_prefix
         ]
         total += max(scores, default=0.0)
     return total / len(tokens)
@@ -68,11 +64,13 @@ def _pair_rosters(
             break
         best, runner_up = scores[0], (scores[1] if len(scores) > 1 else (0.0, ''))
         candidates.append((best[0], best[0] - runner_up[0], name, best[1]))
+    min_similarity = 0.6
+    min_margin = 0.15
     for score, margin, name, other in sorted(candidates, reverse=True):
         if name not in unpaired_odds or other not in unpaired_stats:
             continue
         alone = len(unpaired_odds) == 1 and len(unpaired_stats) == 1
-        if score >= MIN_SIMILARITY and (margin >= MIN_MARGIN or alone):
+        if score >= min_similarity and (margin >= min_margin or alone):
             matched[name] = other
             unpaired_odds.discard(name)
             unpaired_stats.discard(other)
@@ -183,13 +181,14 @@ def resolve_odds(
         kickoff=_convert_kickoff(odds['date']),
         order_=range(len(odds)),
     )
+    kickoff_tolerance = pd.Timedelta('36h')
     resolved = pd.merge_asof(
         resolved[resolved['kickoff'].notna()].sort_values('kickoff'),
         canonical.sort_values('kickoff'),
         on='kickoff',
         by=MATCH_COLS,
         direction='nearest',
-        tolerance=KICKOFF_TOLERANCE,
+        tolerance=kickoff_tolerance,
     )
 
     found = resolved['date_'].notna()
