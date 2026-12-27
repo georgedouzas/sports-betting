@@ -169,7 +169,8 @@ ISO-8859-1. A URL given more than once MUST be read once and answered at each pl
 `get_items(*, param_grid=None)` SHALL return the items whose `params` match the grid, in the source's order. Without a
 grid it SHALL return every item. A grid SHALL be a dictionary of lists, or a list of such dictionaries matched as their
 union. An item SHALL match a dictionary when each key its `params` carry holds a listed value, so a key the `params`
-lack does not constrain it. A grid of another form MUST raise `TypeError`.
+lack does not constrain it. A grid of another form MUST raise `TypeError`. A key outside `GRID_KEYS` MUST raise
+`ValueError` naming it.
 
 #### Scenario: Selecting a season
 
@@ -193,6 +194,12 @@ lack does not constrain it. A grid of another form MUST raise `TypeError`.
 - **WHEN** a caller calls `get_items(param_grid={'league': 'England'})`
 - **THEN** Python raises `TypeError`
 
+#### Scenario: An unknown key
+
+- **WHEN** a caller calls `get_items(param_grid={'leauge': ['England']})`
+- **THEN** Python raises `ValueError`
+- **AND** the message names `leauge` and the keys of `GRID_KEYS`
+
 ### Requirement: Data of every item by default
 
 `get_data(*, items=None)` SHALL return the long snapshots of the items given. Without items it SHALL return the
@@ -207,3 +214,20 @@ snapshots of every item `get_items()` returns. Both arguments of `get_items` and
 
 - **WHEN** a caller calls `SampleSoccerStats().get_data([])`
 - **THEN** Python raises `TypeError`
+
+### Requirement: The keys a grid may name
+
+`GRID_KEYS` SHALL name the keys a `param_grid` may name, in this order: `league`, `division`, `year`, `date`,
+`event_status` and `event_time`. `check_param_grid(param_grid, keys)` SHALL return the grid as a list of dictionaries,
+or `None` without a grid. It MUST raise `TypeError` for a grid of another form, and `ValueError` naming each key
+outside `keys` and the keys allowed. Every source and the `DataLoader` SHALL check their grids through it.
+
+#### Scenario: A dictionary becomes a list
+
+- **WHEN** a caller calls `check_param_grid({'league': ['England']}, GRID_KEYS)`
+- **THEN** it returns `[{'league': ['England']}]`
+
+#### Scenario: A key outside the keys given
+
+- **WHEN** a caller calls `check_param_grid({'date': [kickoff]}, ['league', 'division', 'year'])`
+- **THEN** Python raises `ValueError` naming `date`
