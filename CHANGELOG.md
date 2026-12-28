@@ -6,14 +6,121 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 <!-- insertion marker -->
+## [0.16.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.16.0) - 2026-12-28
+
+<small>[Compare with 0.15.1](https://github.com/georgedouzas/sports-betting/compare/0.15.1...0.16.0)</small>
+
+### Features
+
+- write the form features on every moment of a match ([68c7886](https://github.com/georgedouzas/sports-betting/commit/68c78863cfe761d37b3542555bcd1b3575ace390) by georgedouzas).
+- run one preplay event end to end through one venue contract ([488617c](https://github.com/georgedouzas/sports-betting/commit/488617c58405e910215f90fefb42767dc3cacf31) by georgedouzas).
+
+### Bug Fixes
+
+- count only played matches and the numbers the feed carries in the football-data form ([720a87d](https://github.com/georgedouzas/sports-betting/commit/720a87d0d33be6db22d2d91a1b1633e7118b278b) by georgedouzas).
+- give fixtures without their season file their upcoming matches ([b9e2e70](https://github.com/georgedouzas/sports-betting/commit/b9e2e709b7eec72ae254bd907e10095d52f2dc35) by georgedouzas).
+- count calendar days in the backtest's number of betting days ([16517bd](https://github.com/georgedouzas/sports-betting/commit/16517bd5f2a4f127731096fad2431a00d066ff3a) by georgedouzas).
+- keep a credential out of the error a failed fetch raises ([5c7de62](https://github.com/georgedouzas/sports-betting/commit/5c7de623773b3842dd9bd032d56169d539a46aa6) by georgedouzas).
+- read NBA months in the form ESPN answers and verify the basketball sources ([ba4279e](https://github.com/georgedouzas/sports-betting/commit/ba4279ee135ca451eaecdb459483436f5fed62e7) by georgedouzas).
+- count the shots once in the football-data adjusted goals ([9297093](https://github.com/georgedouzas/sports-betting/commit/929709372c52f3bb986eca41591aeb854c240def) by georgedouzas).
+- resolve odds to the nearest kick-off of their pairing ([89c6d76](https://github.com/georgedouzas/sports-betting/commit/89c6d7670c271e67d4fe1a6bdb28922688030406) by georgedouzas).
+- state the alias order the code reads and exit 1 on build errors ([47e96a0](https://github.com/georgedouzas/sports-betting/commit/47e96a07bcf089aa0531e5872c74769d0f3fdc02) by georgedouzas).
+- return value bets in the order of the betting markets ([c1ba49d](https://github.com/georgedouzas/sports-betting/commit/c1ba49d2c0e7bbb361bad6dea7603d4a67e71c58) by georgedouzas).
+
+### Docs
+
+- run every example in the documentation build ([80cfd27](https://github.com/georgedouzas/sports-betting/commit/80cfd271eee29912cd6a1b0ec432d1a0a3db6b9d) by georgedouzas).
+- sync and archive the validate-grid-keys change ([d7d49a1](https://github.com/georgedouzas/sports-betting/commit/d7d49a1c48748b3a06c4a745740da30bfafd364b) by georgedouzas).
+- score accuracy only on won-or-lost markets in the classifier example ([fe17453](https://github.com/georgedouzas/sports-betting/commit/fe174539762be3550626f4101097b95621e85fb0) by georgedouzas).
+- propose generalize-markets for moneyline, spread and total markets over periods ([c0e1369](https://github.com/georgedouzas/sports-betting/commit/c0e1369a655d2abc6acf0c4392ec8c5c049175d3) by georgedouzas).
+- archive verify-basketball-sources with the NBA alignment deferred until a paid odds key ([882e789](https://github.com/georgedouzas/sports-betting/commit/882e7894a21c28e2876ab254a5c2fcf4c9894d2e) by georgedouzas).
+- amend constitution to v15.1.0 (a test file exists only for a source module) ([f38962a](https://github.com/georgedouzas/sports-betting/commit/f38962a1aaddaaffa0c4a3c64b6b16a0c1cf004a) by georgedouzas).
+- archive move-builders-to-mcp and move the builder requirements to the MCP server spec ([424b890](https://github.com/georgedouzas/sports-betting/commit/424b890a4d1affbac646e86a682b0cac53ed922b) by georgedouzas).
+- archive add-staking-strategies and add the staking spec ([6d2fcd6](https://github.com/georgedouzas/sports-betting/commit/6d2fcd6da3d48967555c8bc1643eb0a4731afdf5) by georgedouzas).
+- archive remove-cli and retire the command line spec ([0ea4bde](https://github.com/georgedouzas/sports-betting/commit/0ea4bde40993759ece1b8f29c4ed9321314fbb1e) by georgedouzas).
+- amend constitution to v15.0.0 (remove the command line surface) ([121d25f](https://github.com/georgedouzas/sports-betting/commit/121d25ffd6dd3dc7b434b5eda9f331824bce477d) by georgedouzas).
+- archive support-python-3-14 ([6ed2d13](https://github.com/georgedouzas/sports-betting/commit/6ed2d135bb9a2d9b4dbd848357e2aa511ad69ec9) by georgedouzas).
+- archive remove-execution and retire the execution specs ([b90d945](https://github.com/georgedouzas/sports-betting/commit/b90d945d2bd44a8827a6506eaf8619e6bff7f166) by georgedouzas).
+- amend constitution to v14.0.0 (remove the execution layer) ([fa90768](https://github.com/georgedouzas/sports-betting/commit/fa9076856e839f9d7b4ed59b148fe8767fb04964) by georgedouzas).
+- archive fix-fetch-error-key-leak ([fbfea85](https://github.com/georgedouzas/sports-betting/commit/fbfea854c47aae9ae194a28520b28c56cc42b9a3) by georgedouzas).
+- archive fix-docs-accuracy ([acb2e23](https://github.com/georgedouzas/sports-betting/commit/acb2e233ad259f8a8c0aa390df6437afb59c6aee) by georgedouzas).
+- state what the code does for extraction, football-data odds, custom sources and agents ([d9328dd](https://github.com/georgedouzas/sports-betting/commit/d9328dd71f2e8ff074b8b11004e7f628ab05992b) by georgedouzas).
+- archive fix-football-data-features ([f665f74](https://github.com/georgedouzas/sports-betting/commit/f665f7465c03db694f00e33e6ec2bcf405eff964) by georgedouzas).
+- archive fix-odds-resolution-by-date ([5ca932b](https://github.com/georgedouzas/sports-betting/commit/5ca932b6c272422ee6a7b5d877c6cb09dc18ed87) by georgedouzas).
+- archive fix-cli-alias-and-exits ([1eddb94](https://github.com/georgedouzas/sports-betting/commit/1eddb94b7110ed9846fb023a8200bc9c05de7a83) by georgedouzas).
+- archive fix-bet-market-order ([b0be659](https://github.com/georgedouzas/sports-betting/commit/b0be65901b84a37400fcca725d4e26896045df0f) by georgedouzas).
+- carry the unverified basketball checks into a change ([e69efae](https://github.com/georgedouzas/sports-betting/commit/e69efae0c4e3f186ac800706958346419afae118) by georgedouzas).
+- propose fixes for defects found while writing the baseline ([fcc27c4](https://github.com/georgedouzas/sports-betting/commit/fcc27c4f110db9ef660535b1ded4373e35be2345) by georgedouzas).
+- propose the rebuild of single-event execution ([e4c5468](https://github.com/georgedouzas/sports-betting/commit/e4c546846e565fb3492af5dba62892f5963f4a81) by georgedouzas).
+- add baseline specs from the current code ([5361d55](https://github.com/georgedouzas/sports-betting/commit/5361d5513dd25dcc5cfa28fab89b59697534398f) by georgedouzas).
+- convert the archived Spec Kit features to OpenSpec changes ([bdebaa3](https://github.com/georgedouzas/sports-betting/commit/bdebaa32ed504c4f384f12648ab262820f2175dd) by georgedouzas).
+- make the constitution the binding context OpenSpec loads ([4eb8a3f](https://github.com/georgedouzas/sports-betting/commit/4eb8a3f4daf8002c2846166cfc178e1412f0c668) by georgedouzas).
+- an override repeats the base's complete docstring ([16215c7](https://github.com/georgedouzas/sports-betting/commit/16215c74cb0acdfc14ea5644061d9d0979e32c35) by georgedouzas).
+- let the base document the contract once ([918f4ec](https://github.com/georgedouzas/sports-betting/commit/918f4ece44bd4f29baa0bfb57c387d6c38b543c8) by georgedouzas).
+- make each source example exercise the source ([58ba698](https://github.com/georgedouzas/sports-betting/commit/58ba6980032818897df9eec295331c8d54e61f13) by georgedouzas).
+- amend constitution to v11.0.1 (tests and docs are client code) ([8cd76f7](https://github.com/georgedouzas/sports-betting/commit/8cd76f70744c22b0608179e3f8a2c28c5278ff4c) by georgedouzas).
+- give the offline public names a runnable example ([35327cf](https://github.com/georgedouzas/sports-betting/commit/35327cfb1572f2f2dce87832a885916d622c1ed6) by georgedouzas).
+- plan and record the constitution conformance sweep ([fd98e7f](https://github.com/georgedouzas/sports-betting/commit/fd98e7fc1ccd4eb4999fb535c57e051f49ff2274) by georgedouzas).
+- amend constitution to v10.1.1 ([747b0d2](https://github.com/georgedouzas/sports-betting/commit/747b0d2914ff51191fec48bae1b547e27b19c9d0) by georgedouzas).
+- specify the constitution conformance sweep ([591fc72](https://github.com/georgedouzas/sports-betting/commit/591fc7286d32fdc72d2b93a3686940e2b6b4658e) by georgedouzas).
+- amend constitution to v9.0.0 (imports reach through a surface) ([ef15243](https://github.com/georgedouzas/sports-betting/commit/ef1524384f9adb230af6d6b0c4aa1fcfebbaa303) by georgedouzas).
+- give each data source its own section with runnable examples ([a377044](https://github.com/georgedouzas/sports-betting/commit/a377044dd12200efad2305d8754c306b0221716f) by georgedouzas).
+- rewrite the constitution as three sections of MUST rules ([b3f2114](https://github.com/georgedouzas/sports-betting/commit/b3f2114a03ce97ca7987201b88cad622ee5158e1) by georgedouzas).
+- order data sources before dataloaders in the nav ([38241c6](https://github.com/georgedouzas/sports-betting/commit/38241c64e2dac0babc5951b8665f4acb9711ba38) by georgedouzas).
+- rewrite the user guide index as a plain object overview ([47e56ce](https://github.com/georgedouzas/sports-betting/commit/47e56ce32ecc869badd85b8c5aa4078e9c8468cc) by georgedouzas).
+- restructure the README intro into three functionalities ([425454e](https://github.com/georgedouzas/sports-betting/commit/425454eea8b131fff92194bedecdacfe3408b2d7) by georgedouzas).
+- rewrite in plain English and fix code and factual errors ([37e8597](https://github.com/georgedouzas/sports-betting/commit/37e859795a66f5e45c6483fc5e4b1535c11d2776) by georgedouzas).
+- let the prose read naturally, not in choppy short sentences ([812fb38](https://github.com/georgedouzas/sports-betting/commit/812fb3806af85741f1ea08648896e8f81ada773a) by georgedouzas).
+- plain fixes to the execution and dataloader guide pages ([f183373](https://github.com/georgedouzas/sports-betting/commit/f183373f00b7e176182820ebbf1bd6a9d52afa21) by georgedouzas).
+- fix the intro facts, drop the fake execution example, and plain plot titles ([6181457](https://github.com/georgedouzas/sports-betting/commit/618145719203e9c75dad63811290bf4b1ebbaa54) by georgedouzas).
+
+### Style
+
+- restore the blank lines black expects ([e99b3a6](https://github.com/georgedouzas/sports-betting/commit/e99b3a63a7e4269494b5fd2a0df441be0eb0fc32) by georgedouzas).
+
+### Code Refactoring
+
+- make the grid match a static method of BaseSource named _is_selected, and declare the abstract methods first ([bdeeab2](https://github.com/georgedouzas/sports-betting/commit/bdeeab296266c26e63c9c5dee003a2503a824537) by georgedouzas).
+- keep the resolver thresholds local to the functions that use them ([492ed77](https://github.com/georgedouzas/sports-betting/commit/492ed77bfc8226cd46a3e9c548d3933dbf75062e) by georgedouzas).
+- keep the connections limit local to the download that uses it ([2aea877](https://github.com/georgedouzas/sports-betting/commit/2aea8772fb93d809d4e77c9201e83f22dbc4831e) by georgedouzas).
+- inline the query removal and drop the obsolete raw-records test ([0dddde6](https://github.com/georgedouzas/sports-betting/commit/0dddde64666ac0b989beaf99f39058803736f058) by georgedouzas).
+- name the backtest schema columns and the test constants by the constitution ([08c3eb3](https://github.com/georgedouzas/sports-betting/commit/08c3eb36a98df3d227989044589755e97e933c06) by georgedouzas).
+- use the type statement and type parameters now that 3.12 is the minimum ([60eda3e](https://github.com/georgedouzas/sports-betting/commit/60eda3ec12121e536b5ca16d1215dacacc28016a) by georgedouzas).
+- name every helper with a verb ([4c68fbc](https://github.com/georgedouzas/sports-betting/commit/4c68fbc14f158610367e63df487fe9641a94be3c) by georgedouzas).
+- never make a base class private, and merge the sources base ([19db84e](https://github.com/georgedouzas/sports-betting/commit/19db84e7da02615da96f1f6e10fd63fc2f549c8b) by georgedouzas).
+- order modules by kind, then by privacy ([7cd4815](https://github.com/georgedouzas/sports-betting/commit/7cd481587960bdae94460ce82ee2ded0dd0ed545) by georgedouzas).
+- keep module constants UPPER_CASE, never underscored ([a4c62ad](https://github.com/georgedouzas/sports-betting/commit/a4c62ad5d5ac88941b3ab1707973cd38138a944d) by georgedouzas).
+- export only what something outside the package uses ([489a9c4](https://github.com/georgedouzas/sports-betting/commit/489a9c4484dd5aa258dfc2c3b3d810229f2f7765) by georgedouzas).
+- put private functions and methods before public ones ([ec8a05f](https://github.com/georgedouzas/sports-betting/commit/ec8a05fa8edee465830d3117a533ddd4d5fb4da8) by georgedouzas).
+- conform the source tree to the constitution ([d213de1](https://github.com/georgedouzas/sports-betting/commit/d213de176cb501fa40b677cfc274e9add4ef85fc) by georgedouzas).
+
+### Tests
+
+- name the resolver builders by what they build and make the resolve check readable ([7681f46](https://github.com/georgedouzas/sports-betting/commit/7681f4639ebcf4dc97e0d409b31b32f1b0c44c28) by georgedouzas).
+- define helpers above the tests that use them ([2016cc4](https://github.com/georgedouzas/sports-betting/commit/2016cc42d4defba63342ad7b5d70cb42aaccb165) by georgedouzas).
+- check whole resolved frames and drop tests of removed names ([2cec594](https://github.com/georgedouzas/sports-betting/commit/2cec59469fe88bad1d482a1e2cb1a165c77a4acc) by georgedouzas).
+- give each test file the source module it tests ([11a9ce3](https://github.com/georgedouzas/sports-betting/commit/11a9ce3651ff17bcd7297c3d838abe5a452072b1) by georgedouzas).
+- keep the fake bookmaker pages out of the ignored site folder ([2c30f90](https://github.com/georgedouzas/sports-betting/commit/2c30f90a262ccd7f44f522e7b0d3fa1ab38fb2d7) by georgedouzas).
+
+### Chore
+
+- drop the unfinished execution rebuild, superseded by remove-execution ([24bc1be](https://github.com/georgedouzas/sports-betting/commit/24bc1be01cde61b6ed9377ce56066963c1da1897) by georgedouzas).
+- update the copier template to 2.3.0 and the mcp server library to 2.3 ([b913e71](https://github.com/georgedouzas/sports-betting/commit/b913e71b01c320397cf508fde7348befc795bd8d) by georgedouzas).
+- move from Spec Kit to OpenSpec ([1144171](https://github.com/georgedouzas/sports-betting/commit/1144171e7de8ee7c19ff7af92ce6941fbe238f3b) by georgedouzas).
+- run the project's own tools in the pre-commit hooks ([de2f01c](https://github.com/georgedouzas/sports-betting/commit/de2f01cee5b3e10387eb76e3eea191f53b2ff52a) by georgedouzas).
+
 ## [0.15.1](https://github.com/georgedouzas/sports-betting/releases/tag/0.15.1) - 2026-07-28
 
 <small>[Compare with 0.15.0](https://github.com/georgedouzas/sports-betting/compare/0.15.0...0.15.1)</small>
 
 ### Docs
 
-- amend the constitution to 2.4.0 for plain writing ([f6fc2a2](https://github.com/georgedouzas/sports-betting/commit/f6fc2a22f9bd820bc410b99a783ab9fb4de30f1d) by georgedouzas).
-- rewrite the documentation and examples in plain English ([4f08106](https://github.com/georgedouzas/sports-betting/commit/4f08106e2e8c85c43cf22bb4ba5db5eb39162a21) by georgedouzas).
+- amend the constitution to 2.4.0 for plain writing ([e5708f3](https://github.com/georgedouzas/sports-betting/commit/e5708f35f017209acc1dea4937787d9db96673e3) by georgedouzas).
+- rewrite the documentation and examples in plain English ([2c221e6](https://github.com/georgedouzas/sports-betting/commit/2c221e6fbfe41dd3c334b240f59699b98c21a7cd) by georgedouzas).
+
+### Chore
+
+- Release 0.15.1 ([eb4cedf](https://github.com/georgedouzas/sports-betting/commit/eb4cedf376663fac68f508e50b83fd832e74dfd4) by georgedouzas).
 
 ## [0.15.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.15.0) - 2026-07-27
 
@@ -448,7 +555,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Predictions 03/10/2023 ([6af121b](https://github.com/georgedouzas/sports-betting/commit/6af121be9aef9b4c51bfd7866ddfb9b38e6b5576) by georgedouzas).
 - Skip session if fixtures data are empty ([00d3eeb](https://github.com/georgedouzas/sports-betting/commit/00d3eeb0eb491f94f1036096d97f7fab6e303b98) by georgedouzas).
 
-## [0.8.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.8.0) - 2023-09-29
+## [0.8.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.8.0) - 2023-09-30
 
 <small>[Compare with 0.7.0](https://github.com/georgedouzas/sports-betting/compare/0.7.0...0.8.0)</small>
 
@@ -640,7 +747,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 <small>[Compare with 0.2.1](https://github.com/georgedouzas/sports-betting/compare/0.2.1...0.2.2)</small>
 
-## [0.2.1](https://github.com/georgedouzas/sports-betting/releases/tag/0.2.1) - 2022-02-01
+## [0.2.1](https://github.com/georgedouzas/sports-betting/releases/tag/0.2.1) - 2022-02-02
 
 <small>[Compare with 0.2.0](https://github.com/georgedouzas/sports-betting/compare/0.2.0...0.2.1)</small>
 
@@ -652,7 +759,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 <small>[Compare with 0.1.5](https://github.com/georgedouzas/sports-betting/compare/0.1.5...0.1.6)</small>
 
-## [0.1.5](https://github.com/georgedouzas/sports-betting/releases/tag/0.1.5) - 2022-01-18
+## [0.1.5](https://github.com/georgedouzas/sports-betting/releases/tag/0.1.5) - 2022-01-19
 
 <small>[Compare with 0.1.4](https://github.com/georgedouzas/sports-betting/compare/0.1.4...0.1.5)</small>
 
@@ -667,4 +774,3 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [0.1.2](https://github.com/georgedouzas/sports-betting/releases/tag/0.1.2) - 2021-12-12
 
 <small>[Compare with first commit](https://github.com/georgedouzas/sports-betting/compare/2c65959823425542ad9973aaf331487aa6e8a429...0.1.2)</small>
-
