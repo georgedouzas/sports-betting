@@ -10,6 +10,7 @@ from typing import Any, ClassVar, Self
 import numpy as np
 import pandas as pd
 
+from ...core import OVERTIME, QUARTERS
 from .._base import BaseStatsSource
 from .._common._basketball import DIVISION, _build_snapshots
 from .._fetcher import Item, download
@@ -23,9 +24,11 @@ LEAGUE = 'Euroleague'
 def _read_periods(side: dict[str, Any], prefix: str) -> dict[str, float]:
     """Return the points of a side in each quarter, and in the extra periods summed, from the API's partials."""
     partials = side.get('partials') or {}
-    periods = {f'{prefix}_score_{quarter}q': partials.get(f'partials{quarter}') for quarter in range(1, 5)}
+    periods = {
+        f'{prefix}_score_{name}': partials.get(f'partials{number}') for number, name in enumerate(QUARTERS, start=1)
+    }
     extra = partials.get('extraPeriods') or {}
-    periods[f'{prefix}_score_ot'] = sum(int(points) for points in extra.values() if points is not None)
+    periods[f'{prefix}_score_{OVERTIME}'] = sum(int(points) for points in extra.values() if points is not None)
     return {col: np.nan if points is None else float(points) for col, points in periods.items()}
 
 

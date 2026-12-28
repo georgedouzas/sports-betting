@@ -217,7 +217,7 @@ soccer = [
 ]
 assert group_markets(soccer) == [soccer[:3], soccer[3:]]
 
-basketball = ['moneyline_home_game', 'moneyline_away_game', 'total_over_1q', 'total_under_1q']
+basketball = ['moneyline_home_game', 'moneyline_away_game', 'total_over_first_quarter', 'total_under_first_quarter']
 assert group_markets(basketball) == [basketball[:2], basketball[2:]]
 ```
 

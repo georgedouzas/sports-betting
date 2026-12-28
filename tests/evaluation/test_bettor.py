@@ -304,7 +304,7 @@ def test_fit_complementary_events_lone_market(bettor_data):
 
 def test_bet_handles_unnamed_line_market(bettor_data):
     """Test a market outside the ones named in advance can be bet on."""
-    X, Y, O = bettor_data(['total_over_1h', 'total_under_1h'])
+    X, Y, O = bettor_data(['total_over_first_half', 'total_under_first_half'])
     bettor = ClassifierBettor(DummyClassifier(strategy='prior')).fit(X, Y, O)
     value_bets = bettor.bet(X, O)
     assert value_bets.shape == (len(X), 2)
@@ -312,7 +312,7 @@ def test_bet_handles_unnamed_line_market(bettor_data):
 
 def test_predict_proba_line_group_not_scaled(bettor_data):
     """Test the win probabilities of a line group are not scaled, since a push wins neither side."""
-    X, Y, O = bettor_data(['total_over_1h', 'total_under_1h'])
+    X, Y, O = bettor_data(['total_over_first_half', 'total_under_first_half'])
     bettor = TestBettor().fit(X, Y, O)
     assert bettor.predict_proba(X).sum(axis=1) == pytest.approx(1.2)
 

@@ -280,8 +280,8 @@ def test_get_data_first_quarter_market(odds_api, serve):
             },
         ],
     )
-    assert row[['moneyline_home_1q', 'moneyline_away_1q']].tolist() == pytest.approx([1.7, 2.2])
-    assert not [col for col in row.index if col.endswith('_4q')]
+    assert row[['moneyline_home_first_quarter', 'moneyline_away_first_quarter']].tolist() == pytest.approx([1.7, 2.2])
+    assert not [col for col in row.index if col.endswith('_fourth_quarter')]
 
 
 def test_get_data_drops_unrequested_match(odds_api, serve):

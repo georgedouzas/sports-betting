@@ -8,7 +8,7 @@ import json
 
 import pandas as pd
 
-from sportsbet.core import is_market
+from sportsbet.core import QUARTERS, is_market
 
 SNAPSHOTS = 9
 MONTHS = 11
@@ -216,7 +216,7 @@ def test_get_data_played_game_carries_result(nba, serve):
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
     assert postplay.loc['Boston Celtics', 'home_score'].iloc[0] == HOME_POINTS
     assert postplay.loc['Boston Celtics', 'away_score'].iloc[0] == AWAY_POINTS
-    assert postplay.loc['Boston Celtics', 'home_score_ot'].iloc[0] == 0
+    assert postplay.loc['Boston Celtics', 'home_score_overtime'].iloc[0] == 0
 
 
 def test_get_data_unplayed_game_only_preplay(nba, serve):
@@ -244,16 +244,19 @@ def test_get_data_sums_overtimes(nba, serve):
     postplay = _read(nba, serve, json.dumps({'events': [game]}).encode()).query(
         'event_status == "postplay"',
     )
-    assert postplay['home_score_ot'].item() == OVERTIME_POINTS
-    assert postplay[['home_score_1q', 'home_score_4q', 'away_score_ot']].iloc[0].tolist() == [25, 34, 14]
+    assert postplay['home_score_overtime'].item() == OVERTIME_POINTS
+    periods = ['home_score_first_quarter', 'home_score_fourth_quarter', 'away_score_overtime']
+    assert postplay[periods].iloc[0].tolist() == [25, 34, 14]
+    quarters = [f'home_score_{quarter}' for quarter in QUARTERS]
+    assert (postplay[quarters].sum(axis=1) + postplay['home_score_overtime'] == postplay['home_score']).all()
 
 
 def test_get_data_form_excludes_own_game(nba, serve):
     """Test the form is what a team had done before a game, shifted so it can never contain the game's own result."""
     snapshots = _read(nba, serve)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date')
-    assert pd.isna(preplay.iloc[0]['home_points_for_avg'])
+    assert pd.isna(preplay.iloc[0]['home_score_for_avg'])
 
     later = preplay[preplay['home_team'] == 'Boston Celtics'].iloc[1]
-    assert later['home_points_for_avg'] == FORM_POINTS
+    assert later['home_score_for_avg'] == FORM_POINTS
     assert later['home_wins_avg'] == 1

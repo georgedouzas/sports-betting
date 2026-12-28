@@ -449,7 +449,7 @@ SPREAD_MARKETS = ['spread_home_regulation', 'spread_away_regulation']
 TOTAL_MARKETS = ['total_over_regulation', 'total_under_regulation']
 LINES = ['total_line_regulation', 'spread_line_regulation']
 SCORES = ['home_score', 'away_score']
-PERIOD_SCORES = ['home_score_regulation', 'away_score_regulation', 'home_score_1h', 'away_score_1h']
+PERIOD_SCORES = ['home_score_regulation', 'away_score_regulation']
 PROVIDERS = ['market_average', 'market_maximum']
 HALF_TIME_COLS = {
     'target__home_team__half_time_goals': 'home_half_goals',
@@ -461,6 +461,14 @@ FEED_TIMEZONE = 'Europe/London'
 DRAW_MARGIN = 0.25
 FIXTURES_URL = f'{URL}/fixtures.csv'
 ROLLING_GAMES = 3
+FEATURES = {
+    'points': 'league_points',
+    'adj_points': 'adj_league_points',
+    'goals_for': 'score_for',
+    'goals_against': 'score_against',
+    'adj_goals_for': 'adj_score_for',
+    'adj_goals_against': 'adj_score_against',
+}
 
 
 def _read_csv(content: bytes) -> pd.DataFrame:
@@ -600,9 +608,7 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
         3 * (features_data['adj_goals_for'] > features_data['adj_goals_against'] + DRAW_MARGIN)
         + 1.0 * (np.abs(features_data['adj_goals_for'] - features_data['adj_goals_against']) <= DRAW_MARGIN)
     ).where(features_data[['adj_goals_for', 'adj_goals_against']].notna().all(axis=1))
-    features_data = features_data[
-        ['points', 'adj_points', 'goals_for', 'goals_against', 'adj_goals_for', 'adj_goals_against']
-    ]
+    features_data = features_data[list(FEATURES)].rename(columns=FEATURES)
 
     features_cols = features_data.columns
     features_avg_cols = [f'{col}__avg' for col in features_cols]
@@ -680,9 +686,6 @@ def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
         event_status='postplay',
         event_time=0,
     )
-    if has_half:
-        postplay['home_score_1h'] = modelling.loc[full_mask, 'home_half_goals'].where(half_mask)
-        postplay['away_score_1h'] = modelling.loc[full_mask, 'away_half_goals'].where(half_mask)
     stats_frames.append(postplay)
 
     stats = pd.concat(stats_frames, ignore_index=True)

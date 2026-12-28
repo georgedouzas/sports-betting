@@ -112,13 +112,14 @@ def test_get_data_inplay_carries_half_time_goals(sources, serve):
     assert postplay.loc['Chelsea', 'home_score'] == 1
 
 
-def test_get_data_half_time_goals_as_period(sources, serve):
-    """Test the post-play row carries the regulation and the first-half scores."""
+def test_get_data_postplay_carries_whole_match_and_regulation(sources, serve):
+    """Test the post-play row carries the whole match and the regulation, and leaves the half to the in-play row."""
     stats, _ = sources
     snapshots = _read(stats, serve)
-    postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
-    scores = ['home_score_1h', 'away_score_1h', 'home_score_regulation', 'away_score_regulation']
-    assert postplay.loc['Chelsea', scores].tolist() == [0, 2, 1, 3]
+    postplay = snapshots[snapshots['event_status'] == 'postplay'].dropna(axis=1, how='all').set_index('home_team')
+    scores = [col for col in postplay.columns if 'score' in col]
+    assert scores == ['home_score', 'away_score', 'home_score_regulation', 'away_score_regulation']
+    assert postplay.loc['Chelsea', scores].tolist() == [1, 3, 1, 3]
 
 
 def test_get_data_stats_carry_no_outcome_columns(sources, serve):
@@ -165,8 +166,8 @@ def test_get_data_features_precede_match(sources, serve):
     stats, _ = sources
     snapshots = _read(stats, serve)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('home_team')
-    assert pd.isna(preplay.loc['Arsenal', 'home_points_avg'])
-    assert preplay.loc['Chelsea', 'home_points_avg'] == 0
+    assert pd.isna(preplay.loc['Arsenal', 'home_league_points_avg'])
+    assert preplay.loc['Chelsea', 'home_league_points_avg'] == 0
 
 
 def test_get_data_adjusted_goals_weigh_each_statistic_once(sources, serve):
@@ -179,7 +180,20 @@ def test_get_data_adjusted_goals_weigh_each_statistic_once(sources, serve):
     stats, _ = sources
     snapshots = _read(stats, serve, feed)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team')
-    assert preplay.loc['Liverpool', 'home_adj_goals_for_avg'] == pytest.approx(3.84)
+    assert preplay.loc['Liverpool', 'home_adj_score_for_avg'] == pytest.approx(3.84)
+
+
+def test_get_data_adjusted_league_points_draw_within_quarter_goal(sources, serve):
+    """Test adjusted scores a fifth of a goal apart count as a draw, inside the quarter-goal margin."""
+    feed = (
+        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,HS,AS,HST,AST,HC,AC,HY,AY,HR,AR,AvgH,AvgD,AvgA\n'
+        'E0,10/08/2024,Arsenal,Chelsea,1,1,0,0,0,0,2,0,0,0,0,0,0,0,1.80,3.50,4.20\n'
+        'E0,17/08/2024,Arsenal,Liverpool,1,1,0,0,9,9,3,3,5,5,1,1,0,0,2.10,3.40,3.30\n'
+    )
+    stats, _ = sources
+    snapshots = _read(stats, serve, feed)
+    second = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team').loc['Liverpool']
+    assert second[['home_adj_score_for_avg', 'home_adj_league_points_avg']].tolist() == pytest.approx([1.2, 1.0])
 
 
 def test_get_data_missing_statistics_leave_adjusted_form_missing(sources, serve):
@@ -192,8 +206,8 @@ def test_get_data_missing_statistics_leave_adjusted_form_missing(sources, serve)
     stats, _ = sources
     snapshots = _read(stats, serve, feed)
     second = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team').loc['Liverpool']
-    assert second['home_goals_for_avg'] == pytest.approx(2.0)
-    assert second[['home_adj_goals_for_avg', 'home_adj_points_avg']].isna().all()
+    assert second['home_score_for_avg'] == pytest.approx(2.0)
+    assert second[['home_adj_score_for_avg', 'home_adj_league_points_avg']].isna().all()
 
 
 def test_get_data_upcoming_match_adds_no_form(sources, serve):
@@ -212,8 +226,8 @@ def test_get_data_upcoming_match_adds_no_form(sources, serve):
     snapshots = stats.get_data(items=[Item(url=INDEX[0][3], params=SEASON), Item(url=FIXTURES_URL, params=SEASON)])
     upcoming = snapshots[snapshots['date'] > pd.Timestamp('2099-01-01')].set_index('home_team')
     form = [
-        upcoming.loc['Arsenal', ['home_points_avg', 'home_goals_for_avg']].tolist(),
-        upcoming.loc['Everton', ['away_points_avg', 'away_goals_for_avg']].tolist(),
+        upcoming.loc['Arsenal', ['home_league_points_avg', 'home_score_for_avg']].tolist(),
+        upcoming.loc['Everton', ['away_league_points_avg', 'away_score_for_avg']].tolist(),
     ]
     assert form == [[3.0, 2.0], [3.0, 2.0]]
 

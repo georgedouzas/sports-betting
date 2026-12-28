@@ -6,12 +6,12 @@
 
 import pandas as pd
 
-from ...core import IDENTITY_COLS
+from ...core import IDENTITY_COLS, OVERTIME, QUARTERS
 
 DIVISION = 1
-PERIODS = ['1q', '2q', '3q', '4q', 'ot']
+PERIODS = [*QUARTERS, OVERTIME]
 PERIOD_SCORES = [f'{side}_score_{period}' for side in ('home', 'away') for period in PERIODS]
-FEATURES = ['points_for', 'points_against', 'wins']
+FEATURES = ['score_for', 'score_against', 'wins']
 ROLLING_GAMES = 3
 
 
@@ -23,8 +23,8 @@ def _build_form(games: pd.DataFrame) -> pd.DataFrame:
             {
                 'team': games[f'{side}_team'],
                 'date': games['date'],
-                'points_for': games[f'{side}_points'].where(played),
-                'points_against': games[f'{other}_points'].where(played),
+                'score_for': games[f'{side}_points'].where(played),
+                'score_against': games[f'{other}_points'].where(played),
                 'wins': (games[f'{side}_points'] > games[f'{other}_points']).where(played).astype(float),
             },
         )

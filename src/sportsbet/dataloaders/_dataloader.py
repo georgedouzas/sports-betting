@@ -17,6 +17,7 @@ from ..core import (
     COLUMN_SEPARATOR,
     EVENT_COLS,
     GROUPS_COLS,
+    HALVES,
     IDENTITY_COLS,
     IDENTITY_FIELDS,
     NON_PREPLAY_EVENT_STATUSES,
@@ -42,6 +43,7 @@ DAY = pd.Timedelta('1D')
 IN_PLAY_PERIODS = ('regulation', 'game')
 ZERO_MINUTES = pd.Timedelta('0min')
 CLOSING_MOMENT = ('preplay', ZERO_MINUTES)
+PERIOD_ENDS = {'soccer': {HALVES[0]: pd.Timedelta('45min')}}
 
 
 class DataLoader:
@@ -578,6 +580,16 @@ class DataLoader:
         O.index = X.index
         return X, O, lines
 
+    def _read_ended_periods(self: Self, stats: pd.DataFrame, index: pd.MultiIndex) -> pd.DataFrame:
+        """Return the score of each period that ends in play, read from the in-play row at its end."""
+        scores = {}
+        for period, end in PERIOD_ENDS.get(self.sport_ or '', {}).items():
+            mask = (stats['event_status'] == 'inplay') & (stats['event_time'] == end)
+            ended = stats.loc[mask].set_index(self._list_identity_cols()).reindex(index)
+            for side in ('home', 'away'):
+                scores[f'{side}_score_{period}'] = ended[f'{side}_score']
+        return pd.DataFrame(scores, index=index)
+
     def _settle_markets(self: Self, stats: pd.DataFrame, lines: pd.DataFrame, markets: list[str]) -> pd.DataFrame:
         """Settle the markets of the model from the scores at the target moment and the latest lines."""
         if self.target_event_status_ == 'postplay':
@@ -615,6 +627,9 @@ class DataLoader:
             msg = f'The markets {unknown} are neither statistics columns nor markets the market model can settle.'
             raise ValueError(msg)
         targets = moment[copied]
+        if settled and self.target_event_status_ == 'postplay':
+            ended = self._read_ended_periods(stats, index)
+            moment = moment.join(ended[[col for col in ended.columns if col not in moment.columns]])
         if settled:
             targets = targets.join(self._settle_markets(moment, lines, settled))
         return targets[self.targets_].rename(

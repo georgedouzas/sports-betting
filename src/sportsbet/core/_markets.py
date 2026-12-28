@@ -15,13 +15,17 @@ MARKET_KINDS = {
     'spread': ('home', 'away'),
 }
 MARKET_SIDES = ('home', 'draw', 'away', 'over', 'under')
-MARKET_PERIODS = ('regulation', 'game', '1h', '2h', '1q', '2q', '3q', '4q', '1p', '2p', '3p', 'ot')
+HALVES = ('first_half', 'second_half')
+QUARTERS = ('first_quarter', 'second_quarter', 'third_quarter', 'fourth_quarter')
+THIRDS = ('first_period', 'second_period', 'third_period')
+OVERTIME = 'overtime'
+MARKET_PERIODS = ('regulation', 'game', *HALVES, *QUARTERS, *THIRDS, OVERTIME)
 LINE_KINDS = ('total', 'spread')
 ODDS_FORMATS = ('decimal', 'american', 'fractional')
 PERIOD_PARTS: dict[str, list[tuple[str, ...]]] = {
-    '1h': [('1q', '2q')],
-    '2h': [('3q', '4q')],
-    'regulation': [('1h', '2h'), ('1q', '2q', '3q', '4q'), ('1p', '2p', '3p')],
+    HALVES[0]: [QUARTERS[:2]],
+    HALVES[1]: [QUARTERS[2:]],
+    'regulation': [HALVES, QUARTERS, THIRDS],
 }
 VOID = 0.5
 
@@ -48,10 +52,10 @@ def parse_market(name: str) -> Market:
 
     Examples:
         >>> from sportsbet.core import parse_market
-        >>> parse_market('total_over_1h')
-        Market(kind='total', side='over', period='1h')
+        >>> parse_market('total_over_first_half')
+        Market(kind='total', side='over', period='first_half')
     """
-    tokens = name.split('_')
+    tokens = name.split('_', len(Market._fields) - 1)
     if len(tokens) != len(Market._fields):
         msg = f'Market `{name}` is not named `{{kind}}_{{side}}_{{period}}`.'
         raise ValueError(msg)
@@ -121,7 +125,7 @@ def _add_scores(parts: list[Scores]) -> Scores:
 def _derive_game_scores(scores: pd.DataFrame) -> Scores | None:
     """Return the scores of the regulation time plus the overtime, which counts as zero where it is missing."""
     regulation = _read_period_scores(scores, 'regulation')
-    overtime = _read_period_scores(scores, 'ot')
+    overtime = _read_period_scores(scores, OVERTIME)
     if regulation is None or overtime is None:
         return regulation
     return regulation[0] + overtime[0].fillna(0), regulation[1] + overtime[1].fillna(0)
@@ -134,8 +138,8 @@ def _read_period_scores(scores: pd.DataFrame, period: str) -> Scores | None:
         return scores[home].astype(float), scores[away].astype(float)
     if period == 'game':
         return _derive_game_scores(scores)
-    if period == '2h' and {'home_score_regulation', 'home_score_1h'} <= set(scores.columns):
-        regulation, first = _read_period_scores(scores, 'regulation'), _read_period_scores(scores, '1h')
+    if period == HALVES[1] and {'home_score_regulation', f'home_score_{HALVES[0]}'} <= set(scores.columns):
+        regulation, first = _read_period_scores(scores, 'regulation'), _read_period_scores(scores, HALVES[0])
         if regulation is not None and first is not None:
             return regulation[0] - first[0], regulation[1] - first[1]
     for parts in PERIOD_PARTS.get(period, []):

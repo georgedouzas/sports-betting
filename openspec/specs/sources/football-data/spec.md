@@ -72,7 +72,7 @@ The sources SHALL set `date` to the kick-off instant in UTC, read from the feed'
 `FootballDataStatsSource.get_data` SHALL return for each played match a `preplay` row at time zero with form features,
 an `inplay` row at 45 minutes with the half-time score when the feed has it, and a `postplay` row at time zero with
 the full-time score. The in-play and post-play rows MUST carry the running score as `home_score` and `away_score`.
-`event_time` is given in minutes.
+The feed's matches are league matches with no extra time, so the full-time score is the whole match.
 
 #### Scenario: Every moment
 
@@ -91,40 +91,40 @@ the full-time score. The in-play and post-play rows MUST carry the running score
 
 ### Requirement: Football-data form features
 
-The pre-play row SHALL carry, for the home and the away team, the mean over the earlier played matches of the season
-(`_avg`) and over the last three of them (`_latest_avg`) of `points`, `adj_points`, `goals_for`, `goals_against`,
-`adj_goals_for` and `adj_goals_against`, such as `home_points_avg`, never including its own match. Adjusted goals SHALL
-be the goals plus the red cards, a twentieth of the yellow cards, a tenth of the shots on target, a fiftieth of the
-shots and a hundredth of the corners, the opponent's for against. A number the feed lacks MUST count as missing.
+The pre-play row SHALL carry, for the home and the away team, the mean over all earlier matches of the season
+(`_avg`) and over the last three (`_latest_avg`) of `league_points`, `adj_league_points`, `score_for`,
+`score_against`, `adj_score_for` and `adj_score_against`, such as `home_league_points_avg`, never including its own
+match. Only played matches and the numbers the feed carries SHALL count.
 
 #### Scenario: First match has no form
 
 - **WHEN** the source transforms a season whose first match is Arsenal at home
-- **THEN** that match's `home_points_avg` is missing
+- **THEN** that match's `home_league_points_avg` is missing
 
 #### Scenario: Form from the earlier match
 
 - **WHEN** Chelsea lost its first match and then plays at home
-- **THEN** that pre-play `home_points_avg` is 0
+- **THEN** that pre-play `home_league_points_avg` is 0
 
 #### Scenario: Adjusted goals count each statistic once
 
 - **GIVEN** a team that in its first match scored 2 goals with 1 red card, 2 yellow cards, 5 shots on target, 10 shots
   and 4 corners
 - **WHEN** the source transforms the season
-- **THEN** the `adj_goals_for` average that team carries into its second match is 3.84
+- **THEN** the `adj_score_for` average that team carries into its second match is 3.84
 
 #### Scenario: A season without match statistics
 
 - **GIVEN** a season file with goals but no shots, shots on target, corners or cards
 - **WHEN** the source transforms the season
-- **THEN** a team's second match carries its `goals_for` average and a missing `adj_goals_for` and `adj_points` average
+- **THEN** a team's second match carries its `score_for` average and a missing `adj_score_for` and
+  `adj_league_points` average
 
 #### Scenario: An upcoming match adds no form
 
 - **GIVEN** a team that won its only played match and has two upcoming fixtures
 - **WHEN** the source transforms the season with its fixtures
-- **THEN** both upcoming matches carry a `points` average of 3 and a `goals_for` average of that win's goals
+- **THEN** both upcoming matches carry a `league_points` average of 3 and a `score_for` average of that win's goals
 
 ### Requirement: Football-data odds snapshots
 
@@ -174,16 +174,6 @@ without a half-time score.
 - **WHEN** a season file lists a match with empty goal columns
 - **THEN** the statistics hold only a `preplay` row for it
 
-### Requirement: Football-data period scores
-
-The post-play row of a football-data match SHALL carry `home_score_regulation` and `away_score_regulation` from the
-full-time goals, and `home_score_1h` and `away_score_1h` from the half-time goals when the feed has them.
-
-#### Scenario: Half-time goals as a period
-
-- **WHEN** a match was 0 to 2 at half time and 1 to 3 at full time
-- **THEN** its post-play `home_score_1h` is 0 and its `home_score_regulation` is 1
-
 ### Requirement: Football-data Asian handicap
 
 The Asian handicap prices of a provider SHALL become `spread_home_regulation` and `spread_away_regulation`, with the
@@ -218,3 +208,26 @@ an item at the feed's fixtures file, `https://www.football-data.co.uk/fixtures.c
 
 - **WHEN** a caller gets the items of that feed
 - **THEN** the fixtures file is an item of the Brazil 2024 season and not of 2023
+
+### Requirement: Football-data adjusted scores
+
+The adjusted score of a team in a match SHALL be its goals, plus its red cards, a twentieth of its yellow cards, a
+tenth of its shots on target, a fiftieth of its shots and a hundredth of its corners. Its adjusted score against SHALL
+be the same sum over the opponent's numbers, and its adjusted league points SHALL compare the two with a draw margin of
+a quarter goal.
+
+#### Scenario: A quarter-goal margin is a draw
+
+- **GIVEN** a match whose adjusted scores are 1.2 for and 1.0 against
+- **WHEN** the source transforms the season
+- **THEN** the team's `adj_league_points` for that match count as a draw, 1
+
+### Requirement: Football-data regulation score
+
+The post-play row of a football-data match SHALL carry `home_score_regulation` and `away_score_regulation` from the
+full-time goals, and MUST NOT carry a first-half score.
+
+#### Scenario: Regulation on the post-play row
+
+- **WHEN** a match was 0 to 2 at half time and 1 to 3 at full time
+- **THEN** its post-play `home_score_regulation` is 1 and it has no `home_score_first_half`

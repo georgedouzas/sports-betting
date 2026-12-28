@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import pandas as pd
 
-from ...core import GRID_KEYS, GROUPS_COLS
+from ...core import GRID_KEYS, GROUPS_COLS, HALVES, QUARTERS
 from .._base import BaseOddsSource
 from .._fetcher import Item, download
 
@@ -62,8 +62,8 @@ LEAGUES_MAPPING = {
 }
 MARKETS = ['h2h', 'totals', 'spreads']
 MARKET_KINDS = {'h2h': 'moneyline', 'h2h_3_way': 'moneyline', 'totals': 'total', 'spreads': 'spread'}
-PERIOD_SUFFIXES = {'q1': '1q', 'q2': '2q', 'q3': '3q', 'h1': '1h'}
-SOCCER_PERIOD_SUFFIXES = {**PERIOD_SUFFIXES, 'h2': '2h'}
+PERIOD_SUFFIXES = {'q1': QUARTERS[0], 'q2': QUARTERS[1], 'q3': QUARTERS[2], 'h1': HALVES[0]}
+SOCCER_PERIOD_SUFFIXES = {**PERIOD_SUFFIXES, 'h2': HALVES[1]}
 SOCCER = 'soccer'
 TOTAL_SIDES = {'Over': 'over', 'Under': 'under'}
 REGIONS = ['eu']

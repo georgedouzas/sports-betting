@@ -17,14 +17,14 @@ from sportsbet.core import (
 )
 
 BASKETBALL_QUARTERS = {
-    'home_score_1q': [20],
-    'home_score_2q': [21],
-    'home_score_3q': [22],
-    'home_score_4q': [31],
-    'away_score_1q': [25],
-    'away_score_2q': [19],
-    'away_score_3q': [20],
-    'away_score_4q': [24],
+    'home_score_first_quarter': [20],
+    'home_score_second_quarter': [21],
+    'home_score_third_quarter': [22],
+    'home_score_fourth_quarter': [31],
+    'away_score_first_quarter': [25],
+    'away_score_second_quarter': [19],
+    'away_score_third_quarter': [20],
+    'away_score_fourth_quarter': [24],
 }
 
 
@@ -54,12 +54,12 @@ def test_parse_market_refuses_name_outside_vocabulary(name):
 def test_is_market_false_outside_grammar():
     """Test a name outside the grammar is not a market."""
     assert not is_market('both_teams_to_score')
-    assert is_market('spread_away_1q')
+    assert is_market('spread_away_first_quarter')
 
 
 def test_is_line_only_line_columns():
     """Test a line of a line market is a line, and a price or a moneyline line is not."""
-    assert is_line('spread_line_1h')
+    assert is_line('spread_line_first_half')
     assert not is_line('total_over_regulation')
     assert not is_line('moneyline_line_game')
 
@@ -70,8 +70,8 @@ def test_settle_markets_overtime_counts_in_game_only():
         {
             'home_score_regulation': [80],
             'away_score_regulation': [80],
-            'home_score_ot': [10],
-            'away_score_ot': [5],
+            'home_score_overtime': [10],
+            'away_score_overtime': [5],
         },
     )
     settled = settle_markets(scores, None, ['moneyline_home_game', 'moneyline_draw_regulation'])
@@ -87,29 +87,39 @@ def test_settle_markets_game_without_overtime_is_regulation():
 def test_settle_markets_first_half_from_quarters():
     """Test the first half adds the first two quarters."""
     scores = pd.DataFrame(BASKETBALL_QUARTERS)
-    lines = pd.DataFrame({'total_line_1h': [85.5]})
-    settled = settle_markets(scores, lines, ['total_over_1h', 'moneyline_home_regulation', 'moneyline_home_2h'])
+    lines = pd.DataFrame({'total_line_first_half': [85.5]})
+    settled = settle_markets(
+        scores,
+        lines,
+        ['total_over_first_half', 'moneyline_home_regulation', 'moneyline_home_second_half'],
+    )
     assert settled.iloc[0].tolist() == [0.0, 1.0, 1.0]
 
 
 def test_settle_markets_second_half_from_regulation_and_first_half():
     """Test the second half of soccer is the regulation score less the first half."""
-    scores = regulation([2], [2]).assign(home_score_1h=[0], away_score_1h=[2])
-    settled = settle_markets(scores, None, ['moneyline_home_2h'])
+    scores = regulation([2], [2]).assign(home_score_first_half=[0], away_score_first_half=[2])
+    settled = settle_markets(scores, None, ['moneyline_home_second_half'])
     assert settled.iloc[0, 0] == 1.0
 
 
 def test_settle_markets_regulation_from_periods():
     """Test hockey regulation adds its three periods."""
-    scores = pd.DataFrame({f'{side}_score_{period}p': [1] for side in ('home', 'away') for period in (1, 2, 3)})
+    scores = pd.DataFrame(
+        {
+            f'{side}_score_{period}': [1]
+            for side in ('home', 'away')
+            for period in ('first_period', 'second_period', 'third_period')
+        },
+    )
     assert settle_markets(scores, None, ['moneyline_draw_regulation']).iloc[0, 0] == 1.0
 
 
 def test_settle_markets_refuses_period_nobody_supplies():
     """Test a period that can be neither read nor derived is refused by market and period."""
-    scores = regulation([1], [0]).assign(home_score_1h=[1], away_score_1h=[0])
-    with pytest.raises(ValueError, match=r'total_over_1q.*`1q`'):
-        settle_markets(scores, None, ['total_over_1q'])
+    scores = regulation([1], [0]).assign(home_score_first_half=[1], away_score_first_half=[0])
+    with pytest.raises(ValueError, match=r'total_over_first_quarter.*`first_quarter`'):
+        settle_markets(scores, None, ['total_over_first_quarter'])
 
 
 def test_settle_markets_three_way_moneyline():
@@ -190,7 +200,7 @@ def test_group_markets_soccer_markets():
         'moneyline_away_regulation',
         'total_over_regulation',
         'total_under_regulation',
-        'total_over_1h',
+        'total_over_first_half',
     ]
     assert group_markets(markets) == [markets[:3], markets[3:5]]
 

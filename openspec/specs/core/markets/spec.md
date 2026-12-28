@@ -12,11 +12,16 @@ decimal.
 ### Requirement: Market names
 A market SHALL be named `{kind}_{side}_{period}`. The kinds SHALL be `moneyline`, with the sides `home`, `draw` and
 `away`, `total`, with the sides `over` and `under`, and `spread`, with the sides `home` and `away`. The periods SHALL
-be `regulation`, `game`, `1h`, `2h`, `1q` to `4q`, `1p` to `3p` and `ot`.
+be `regulation`, `game`, `first_half`, `second_half`, `first_quarter` to `fourth_quarter`, `first_period` to
+`third_period` and `overtime`.
 
 #### Scenario: A soccer moneyline
 - **WHEN** a caller parses `moneyline_draw_regulation`
 - **THEN** the kind is `moneyline`, the side is `draw` and the period is `regulation`
+
+#### Scenario: A spelled-out period
+- **WHEN** a caller parses `total_over_first_half`
+- **THEN** the kind is `total`, the side is `over` and the period is `first_half`
 
 ### Requirement: Parsing market names
 `parse_market(name)` SHALL return the kind, the side and the period of a market, and SHALL raise `ValueError` naming
@@ -32,7 +37,7 @@ the token that is outside the vocabulary. `is_market(name)` SHALL return whether
 
 ### Requirement: Regulation and game
 The scores of `regulation` SHALL exclude overtime and extra time, and the scores of `game` SHALL include them. Where a
-source supplies `regulation` and no `ot`, `ot` SHALL be taken as zero.
+source supplies `regulation` and no `overtime`, `overtime` SHALL be taken as zero.
 
 #### Scenario: Overtime counts in game and not in regulation
 - **GIVEN** a game level at 80 to 80 after the fourth quarter and won 90 to 85 by the home team in overtime
@@ -40,20 +45,20 @@ source supplies `regulation` and no `ot`, `ot` SHALL be taken as zero.
 - **THEN** both are won
 
 ### Requirement: Derived periods
-A period a source does not supply SHALL be derived where its parts are supplied: `1h` from `1q` and `2q`, `2h` from
-`3q` and `4q`, `regulation` from `1h` and `2h`, from the four quarters or from `1p` to `3p`, and `game` from
-`regulation` and `ot`. A market whose period can be neither read nor derived SHALL raise `ValueError` naming the market
-and the period.
+A period a source does not supply SHALL be derived where its parts are supplied: `first_half` from the first two
+quarters, `second_half` from the last two quarters or from `regulation` less `first_half`, `regulation` from the two
+halves, the four quarters or the three periods, and `game` from `regulation` and `overtime`. A market whose period can
+be neither read nor derived SHALL raise `ValueError` naming the market and the period.
 
 #### Scenario: A first half from quarters
 - **GIVEN** a game scored 20, 21, 22 and 31 by the home team over the four quarters
-- **WHEN** the market `total_over_1h` is settled
-- **THEN** the home score of `1h` is 41
+- **WHEN** the market `total_over_first_half` is settled
+- **THEN** the home score of `first_half` is 41
 
 #### Scenario: A period nobody can supply
-- **GIVEN** soccer scores with only `regulation` and `1h`
-- **WHEN** `total_over_1q` is settled
-- **THEN** a `ValueError` is raised whose message names `total_over_1q` and `1q`
+- **GIVEN** soccer scores with only `regulation` and `first_half`
+- **WHEN** `total_over_first_quarter` is settled
+- **THEN** a `ValueError` is raised whose message names `total_over_first_quarter` and `first_quarter`
 
 ### Requirement: Moneyline settlement
 A moneyline market SHALL settle on the scores of its period: `home` is won when the home score is higher, `away` when
@@ -118,7 +123,7 @@ name outside the grammar SHALL be left out.
 
 #### Scenario: Soccer markets
 - **WHEN** a caller groups `moneyline_home_regulation`, `moneyline_draw_regulation`, `moneyline_away_regulation`,
-  `total_over_regulation`, `total_under_regulation` and `total_over_1h`
+  `total_over_regulation`, `total_under_regulation` and `total_over_first_half`
 - **THEN** the groups are the three moneyline markets and the two regulation totals
 
 ### Requirement: Odds formats

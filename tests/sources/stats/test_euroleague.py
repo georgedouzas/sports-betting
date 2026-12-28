@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from sportsbet.core import is_market
+from sportsbet.core import QUARTERS, is_market
 from sportsbet.sources import Item
 
 
@@ -121,7 +121,7 @@ def test_get_data_played_game_carries_result(euroleague, serve):
     postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
     assert postplay.loc['Alba Berlin', 'home_score'] == HOME_POINTS
     assert postplay.loc['Alba Berlin', 'away_score'] == AWAY_POINTS
-    assert postplay.loc['Alba Berlin', ['home_score_4q', 'home_score_ot']].tolist() == [14, 0]
+    assert postplay.loc['Alba Berlin', ['home_score_fourth_quarter', 'home_score_overtime']].tolist() == [14, 0]
 
 
 def test_get_data_sums_extra_periods(euroleague, serve):
@@ -131,7 +131,7 @@ def test_get_data_sums_extra_periods(euroleague, serve):
     game['road']['partials'] = _partials([20, 20, 20, 20], {'1': 8, '2': 8})
     snapshots = _read(euroleague, serve, json.dumps({'data': [game]}).encode())
     postplay = snapshots.query('event_status == "postplay"')
-    assert postplay[['home_score_ot', 'away_score_ot']].iloc[0].tolist() == [OVERTIME_POINTS, 16]
+    assert postplay[['home_score_overtime', 'away_score_overtime']].iloc[0].tolist() == [OVERTIME_POINTS, 16]
 
 
 def test_get_data_unplayed_game_only_preplay(euroleague, serve):
@@ -152,10 +152,10 @@ def test_get_data_form_excludes_own_game(euroleague, serve):
     snapshots = _read(euroleague, serve)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date')
     first = preplay.iloc[0]
-    assert pd.isna(first['home_points_for_avg'])
+    assert pd.isna(first['home_score_for_avg'])
 
     later = preplay[preplay['home_team'] == 'Panathinaikos Athens'].iloc[0]
-    assert later['home_points_for_avg'] == FORM_POINTS
+    assert later['home_score_for_avg'] == FORM_POINTS
     assert later['home_wins_avg'] == 1
 
 
@@ -167,8 +167,8 @@ def test_get_data_recorded_season_offline(euroleague, serve):
     assert snapshots['event_status'].value_counts().to_dict() == {'preplay': SAMPLE_GAMES, 'postplay': SAMPLE_GAMES}
     assert len(set(snapshots['home_team']) | set(snapshots['away_team'])) == SAMPLE_TEAMS
     postplay = snapshots[snapshots['event_status'] == 'postplay']
-    quarters = [f'home_score_{quarter}q' for quarter in range(1, 5)]
-    assert (postplay[quarters].sum(axis=1) + postplay['home_score_ot'] == postplay['home_score']).all()
+    quarters = [f'home_score_{quarter}' for quarter in QUARTERS]
+    assert (postplay[quarters].sum(axis=1) + postplay['home_score_overtime'] == postplay['home_score']).all()
     final = postplay.sort_values('date').iloc[-1]
     assert (final['home_team'], final['away_team']) == ('Olympiacos Piraeus', 'Real Madrid')
     assert final['home_score'] > final['away_score']

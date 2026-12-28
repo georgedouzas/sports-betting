@@ -123,7 +123,7 @@ def build_snapshots():
     for date, home, away, home_goals, away_goals in MATCHES:
         identity = dict(date=date, league='England', division=1, year=2025, home_team=home, away_team=away)
         stats += [
-            dict(**identity, event_status='preplay', event_time=pd.Timedelta('0min'), home_points_avg=2.1),
+            dict(**identity, event_status='preplay', event_time=pd.Timedelta('0min'), home_league_points_avg=2.1),
             dict(**identity, event_status='inplay', event_time=pd.Timedelta('45min'), home_goals=1),
             dict(**identity, event_status='postplay', event_time=pd.Timedelta('0min'), home_goals=home_goals,
                  home_score=home_goals, away_score=away_goals,

@@ -10,6 +10,7 @@ from typing import Any, ClassVar, Self
 import numpy as np
 import pandas as pd
 
+from ...core import OVERTIME, QUARTERS
 from .._base import BaseStatsSource
 from .._common._basketball import DIVISION, _build_snapshots
 from .._fetcher import Item, download
@@ -19,7 +20,6 @@ GAMES_URL = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreb
 LEAGUE = 'NBA'
 EXHIBITION = 'ALLSTAR'
 PRESEASON = 1
-QUARTERS = 4
 MONTHS = [(-1, month) for month in (9, 10, 11, 12)] + [(0, month) for month in (1, 2, 3, 4, 5, 6, 7)]
 
 
@@ -39,8 +39,8 @@ def _is_placeholder(side: dict[str, Any]) -> bool:
 def _read_periods(side: dict[str, Any], prefix: str) -> dict[str, float]:
     """Return the points of a side in each quarter, and in the overtimes summed, from ESPN's line scores."""
     scores = {int(line.get('period', 0)): float(line.get('value', 0)) for line in side.get('linescores') or []}
-    periods = {f'{prefix}_score_{quarter}q': scores.get(quarter, np.nan) for quarter in range(1, QUARTERS + 1)}
-    periods[f'{prefix}_score_ot'] = sum(points for period, points in scores.items() if period > QUARTERS)
+    periods = {f'{prefix}_score_{name}': scores.get(number, np.nan) for number, name in enumerate(QUARTERS, start=1)}
+    periods[f'{prefix}_score_{OVERTIME}'] = sum(points for period, points in scores.items() if period > len(QUARTERS))
     return periods
 
 

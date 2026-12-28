@@ -39,9 +39,9 @@ anything.
 ### Requirement: Sample statistics snapshots
 
 `SampleSoccerStatsSource.get_data` SHALL return, for each of the 380 matches of a league, a `preplay` row at time zero
-with `home_points_avg` and `away_points_avg`, an `inplay` row at 45 minutes with the half-time score, and a `postplay`
-row at time zero with the full-time score. The in-play and post-play rows MUST carry `home_score` and `away_score`, and
-the post-play row `home_score_regulation`, `away_score_regulation`, `home_score_1h` and `away_score_1h`.
+with `home_league_points_avg` and `away_league_points_avg`, an `inplay` row at 45 minutes with the half-time score, and
+a `postplay` row at time zero with the full-time score. The in-play and post-play rows MUST carry `home_score` and
+`away_score`, and the post-play row `home_score_regulation` and `away_score_regulation` alone of the period scores.
 
 #### Scenario: Three moments
 

@@ -266,7 +266,7 @@ they live and how long they last is up to you. For fresh data, extract again.
 The extracted `X`, `Y` and `O` matrices are wide tables whose columns encode the moment they refer to. There are four
 kinds of column, all using a double underscore (`__`) delimiter, with event times written as whole minutes (`{n}min`).
 
-* Fixed features and identity: a bare name, such as `league`, `home_team`, `home_points_avg`.
+* Fixed features and identity: a bare name, such as `league`, `home_team`, `home_league_points_avg`.
 * Time varying features: `{col}__{event_status}__{event_time}`, such as `home_goals__inplay__30min`.
 * Odds: `{provider}__{market}__{event_status}__{event_time}`, such as `market_average__moneyline_home_regulation__preplay__0min`.
 * Targets in `Y`: `{market}__{target_event_status}__{target_event_time}`, such as `moneyline_home_regulation__postplay__0min`.
@@ -285,12 +285,12 @@ A market is named `{kind}_{side}_{period}`, the way bookmakers and bettors speak
 | --- | --- |
 | `regulation` | The match without extra time, the full time of soccer. |
 | `game` | The match with any overtime, the default of basketball. |
-| `1h`, `2h` | The first and second half. |
-| `1q` to `4q` | The four quarters. |
-| `1p` to `3p` | The three periods of hockey. |
-| `ot` | The overtime. |
+| `first_half`, `second_half` | The first and second half. |
+| `first_quarter` to `fourth_quarter` | The four quarters. |
+| `first_period` to `third_period` | The three periods of hockey. |
+| `overtime` | The overtime. |
 
-So `moneyline_home_regulation` is a home win at full time, `total_over_1h` is over the first half line and
+So `moneyline_home_regulation` is a home win at full time, `total_over_first_half` is over the first half line and
 `spread_away_game` is the away side against the spread, overtime included. A whole line can push, and a quarter line
 such as 2.25 settles half at each of its neighbours, so a target holds the settled share of a bet: 1 a win, 0.5 a push
 or 0.75 and 0.25 a half won or half lost bet. The dataloader settles each market from the scores the statistics carry,
@@ -437,7 +437,7 @@ target moment and input horizon, as `extract_train_data` does.
 
 ```python
 X = dataloader.extract_exploration_data()
-assert 'home_points_avg' in X.columns
+assert 'home_league_points_avg' in X.columns
 ```
 
 It keeps every match. With no odds to cap the horizon, it carries every snapshot as a feature, including the in-play
@@ -597,8 +597,8 @@ assert X_train.columns.tolist() == [
     'year',
     'home_team',
     'away_team',
-    'away_points_avg',
-    'home_points_avg',
+    'away_league_points_avg',
+    'home_league_points_avg',
     'total_line_regulation__preplay__0min'
 ]
 ```

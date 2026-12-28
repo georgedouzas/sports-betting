@@ -190,7 +190,7 @@ def test_extract_train_data_returns_aligned_x_y_o(long_snapshots):
     assert X.index.equals(O.index)
     assert 'moneyline_home_regulation__postplay__0min' in Y.columns
     assert {col.split('__')[0] for col in O.columns} == {'market_average'}
-    assert {'home_points_avg', 'away_points_avg'}.issubset(X.columns)
+    assert {'home_league_points_avg', 'away_league_points_avg'}.issubset(X.columns)
 
 
 def test_extract_train_data_resolves_default_moments(long_snapshots):
@@ -367,10 +367,71 @@ def test_extract_train_data_lines_are_features(long_snapshots):
     assert not [col for col in O.columns if '_line_' in col]
 
 
+def test_extract_train_data_settles_first_half_from_half_time_row(monkeypatch):
+    """Test a first-half market at a post-play target is settled from the in-play row at 45 minutes."""
+    identity = {
+        'date': '2024-08-10 14:00',
+        'league': 'England',
+        'division': 1,
+        'year': 2025,
+        'home_team': 'Arsenal',
+        'away_team': 'Chelsea',
+    }
+    stats = pd.DataFrame(
+        [
+            {**identity, 'event_status': 'preplay', 'event_time': pd.Timedelta(0), 'home_league_points_avg': 1.0},
+            {
+                **identity,
+                'event_status': 'inplay',
+                'event_time': pd.Timedelta('45min'),
+                'home_score': 0,
+                'away_score': 2,
+            },
+            {
+                **identity,
+                'event_status': 'postplay',
+                'event_time': pd.Timedelta(0),
+                'home_score': 1,
+                'away_score': 3,
+                'home_score_regulation': 1,
+                'away_score_regulation': 3,
+            },
+        ],
+    )
+    prices = {
+        'moneyline_home_first_half': 3.0,
+        'moneyline_draw_first_half': 2.5,
+        'moneyline_away_first_half': 3.5,
+        'total_over_second_half': 1.9,
+        'total_under_second_half': 1.9,
+        'total_line_second_half': 1.5,
+    }
+    odds = pd.DataFrame(
+        [
+            {
+                **identity,
+                'event_status': 'preplay',
+                'event_time': pd.Timedelta(0),
+                'provider': 'market_average',
+                **prices,
+            },
+        ],
+    )
+    dataloader = build_snapshots_dataloader(stats, odds, odds_type='market_average')
+    monkeypatch.setattr(dataloader.stats, 'sport', 'soccer')
+    _, Y, _ = dataloader.extract_train_data()
+    settled = Y.iloc[0].rename(lambda col: col.removesuffix('__postplay__0min'))
+    assert settled[['moneyline_away_first_half', 'moneyline_home_first_half', 'total_over_second_half']].tolist() == [
+        1.0,
+        0.0,
+        1.0,
+    ]
+
+
 def test_extract_train_data_refuses_quarter_market_in_play(long_snapshots):
     """Test a market whose period has not ended in play is refused by name."""
     stats, odds = long_snapshots
-    odds = odds.rename(columns={'moneyline_home_regulation': 'moneyline_home_1q'})
+    odds = odds.rename(columns={'moneyline_home_regulation': 'moneyline_home_first_quarter'})
     dataloader = build_snapshots_dataloader(
         stats,
         odds,
@@ -378,7 +439,7 @@ def test_extract_train_data_refuses_quarter_market_in_play(long_snapshots):
         target_event_status='inplay',
         target_event_time=pd.Timedelta('60min'),
     )
-    with pytest.raises(ValueError, match='moneyline_home_1q'):
+    with pytest.raises(ValueError, match='moneyline_home_first_quarter'):
         dataloader.extract_train_data()
 
 

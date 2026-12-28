@@ -133,7 +133,7 @@ MARKETS = [
     'total_under_regulation',
 ]
 PROVIDERS = ['market_average', 'market_maximum']
-FEATURES = ['home_points_avg', 'away_points_avg']
+FEATURES = ['home_league_points_avg', 'away_league_points_avg']
 IDENTITY = ['date', 'league', 'division', 'year', 'home_team', 'away_team']
 BASE_ODDS = dict(zip(MARKETS, [1.80, 3.40, 4.20, 1.90, 1.95], strict=True))
 SCORES = ['home_score', 'away_score', 'home_score_regulation', 'away_score_regulation']
@@ -314,7 +314,7 @@ def basketball_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
     for index, (home, away, home_points, away_points) in enumerate(BASKETBALL_GAMES):
         date = pd.Timestamp('2024-10-03 16:45', tz='UTC') + pd.Timedelta(days=index)
         common = {'date': date, **identity, 'home_team': home, 'away_team': away}
-        stats.append({'event_status': 'preplay', 'event_time': 0, **common, 'home_points_for_avg': 80.0 + index})
+        stats.append({'event_status': 'preplay', 'event_time': 0, **common, 'home_score_for_avg': 80.0 + index})
         stats.append(
             {
                 'event_status': 'postplay',
