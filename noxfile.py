@@ -173,6 +173,12 @@ def tests(session: nox.Session) -> None:
     session.run('coverage', 'xml')
 
 
+def end_changelog_with_one_newline() -> None:
+    """End the rendered changelog with a single newline, as the end-of-file hook expects."""
+    path = Path(CHANGELOG_ARGS['output'])
+    path.write_text(path.read_text().rstrip('\n') + '\n')
+
+
 @nox.session
 def changelog(session: nox.Session) -> None:
     """Build the changelog.
@@ -184,6 +190,7 @@ def changelog(session: nox.Session) -> None:
     from git_changelog.cli import build_and_render  # noqa: PLC0415
 
     build_and_render(**CHANGELOG_ARGS)
+    end_changelog_with_one_newline()
 
 
 @nox.session
@@ -197,6 +204,7 @@ def release(session: nox.Session) -> None:
     from git_changelog.cli import build_and_render  # noqa: PLC0415
 
     changelog, _ = build_and_render(**CHANGELOG_ARGS)
+    end_changelog_with_one_newline()
     if changelog.versions_list[0].tag:
         session.skip('Commit has already a tag. Release is aborted.')
     version = changelog.versions_list[0].planned_tag
