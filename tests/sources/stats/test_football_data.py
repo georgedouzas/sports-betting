@@ -26,10 +26,18 @@ INDEX = [('England', 1, 2025, 'https://www.football-data.co.uk/mmz4281/2425/E0.c
 EXPECTED_SNAPSHOTS = 12
 
 
-def payloads(feed=FEED):
-    """Build the raw payloads of a season, with no fixtures."""
+def payloads(feed=FEED, fixtures=None):
+    """Build the raw payloads of a season, optionally with the feed's fixtures file."""
     item = RawItem(source='football_data', key='England_1_2025', url=INDEX[0][3])
-    return [RawPayload(item=item, content=feed.encode('ISO-8859-1'))]
+    raw_payloads = [RawPayload(item=item, content=feed.encode('ISO-8859-1'))]
+    if fixtures is not None:
+        fixture_item = RawItem(
+            source='football_data',
+            key='fixtures',
+            url='https://www.football-data.co.uk/fixtures.csv',
+        )
+        raw_payloads.append(RawPayload(item=fixture_item, content=fixtures.encode('ISO-8859-1')))
+    return raw_payloads
 
 
 @pytest.fixture
@@ -105,6 +113,50 @@ def test_features_precede_the_match_they_describe(sources):
     preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('home_team')
     assert pd.isna(preplay.loc['Arsenal', 'home_points_avg'])
     assert preplay.loc['Chelsea', 'home_points_avg'] == 0
+
+
+NO_STATS_FEED = (
+    'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
+    'E0,10/08/2024,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20\n'
+    'E0,17/08/2024,Arsenal,Liverpool,1,1,0,0,2.10,3.40,3.30\n'
+)
+COMPLETE_STATS_FEED = (
+    'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,HS,AS,HST,AST,HC,AC,HY,AY,HR,AR,AvgH,AvgD,AvgA\n'
+    'E0,10/08/2024,Arsenal,Chelsea,2,1,1,0,0,0,0,0,0,0,0,0,0,0,1.80,3.50,4.20\n'
+    'E0,17/08/2024,Arsenal,Everton,1,1,0,0,0,0,0,0,0,0,0,0,0,0,2.10,3.40,3.30\n'
+)
+
+
+def test_missing_statistics_leave_adjusted_form_missing(sources):
+    """Test a played match without match statistics has no adjusted goals or adjusted points instead of counting -1."""
+    stats, _ = sources
+    snapshots = stats.to_snapshots(payloads(NO_STATS_FEED))
+    preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index(['home_team', 'away_team'])
+    second = preplay.loc[('Arsenal', 'Liverpool')]
+    assert second['home_points_avg'] == pytest.approx(3)
+    assert second['home_goals_for_avg'] == pytest.approx(2)
+    assert pd.isna(second['home_adj_goals_for_avg'])
+    assert pd.isna(second['home_adj_points_avg'])
+
+
+def test_upcoming_fixtures_do_not_enter_form_averages(sources):
+    """Test a team with two upcoming fixtures averages only its played matches before both of them."""
+    stats, _ = sources
+    today = pd.Timestamp.today().normalize()
+    fixtures = (
+        'Div,Date,HomeTeam,AwayTeam,AvgH,AvgD,AvgA\n'
+        + '\n'.join(
+            f'E0,{(today + pd.Timedelta(days=days)).strftime("%d/%m/%Y")},Arsenal,Fixture{days},{1.5},{4.0},{6.0}'
+            for days in (2, 3)
+        )
+        + '\n'
+    )
+    snapshots = stats.to_snapshots(payloads(COMPLETE_STATS_FEED, fixtures))
+    preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team')
+    for away_team in ('Fixture2', 'Fixture3'):
+        assert preplay.loc[away_team, 'home_points_avg'] == pytest.approx(2)
+        assert preplay.loc[away_team, 'home_adj_points_avg'] == pytest.approx(2)
+        assert preplay.loc[away_team, 'home_adj_goals_for_avg'] == pytest.approx(1.5)
 
 
 def test_sources_perform_no_input_output(sources):
