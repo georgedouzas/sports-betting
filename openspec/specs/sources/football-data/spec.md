@@ -91,12 +91,11 @@ the full-time score. The in-play and post-play rows MUST carry the running score
 
 ### Requirement: Football-data form features
 
-The pre-play row SHALL carry, for the home and the away team, the mean over all earlier matches of the season
-(`_avg`) and over the last three earlier matches (`_latest_avg`) of `points`, `adj_points`, `goals_for`,
-`goals_against`, `adj_goals_for` and `adj_goals_against`, named such as `home_points_avg`. A feature MUST never include
-the result of its own match. The adjusted goals of a team in a match SHALL be its goals, plus its red cards, plus a
-twentieth of its yellow cards, plus a tenth of its shots on target, plus a fiftieth of its shots, plus a hundredth of
-its corners, and the adjusted goals against SHALL be the same sum over the opponent's numbers.
+The pre-play row SHALL carry, for the home and the away team, the mean over the earlier played matches of the season
+(`_avg`) and over the last three of them (`_latest_avg`) of `points`, `adj_points`, `goals_for`, `goals_against`,
+`adj_goals_for` and `adj_goals_against`, such as `home_points_avg`, never including its own match. Adjusted goals SHALL
+be the goals plus the red cards, a twentieth of the yellow cards, a tenth of the shots on target, a fiftieth of the
+shots and a hundredth of the corners, the opponent's for against. A number the feed lacks MUST count as missing.
 
 #### Scenario: First match has no form
 
@@ -114,6 +113,18 @@ its corners, and the adjusted goals against SHALL be the same sum over the oppon
   and 4 corners
 - **WHEN** the source transforms the season
 - **THEN** the `adj_goals_for` average that team carries into its second match is 3.84
+
+#### Scenario: A season without match statistics
+
+- **GIVEN** a season file with goals but no shots, shots on target, corners or cards
+- **WHEN** the source transforms the season
+- **THEN** a team's second match carries its `goals_for` average and a missing `adj_goals_for` and `adj_points` average
+
+#### Scenario: An upcoming match adds no form
+
+- **GIVEN** a team that won its only played match and has two upcoming fixtures
+- **WHEN** the source transforms the season with its fixtures
+- **THEN** both upcoming matches carry a `points` average of 3 and a `goals_for` average of that win's goals
 
 ### Requirement: Football-data odds snapshots
 

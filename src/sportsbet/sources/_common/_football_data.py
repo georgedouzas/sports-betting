@@ -575,7 +575,7 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
         columns=_build_output_cols_mapping(False, features_data.columns),
     )
     features_data = pd.concat([home_features_data, away_features_data]).reset_index().set_index(['team', 'date'])
-    features_data = features_data.sort_index()
+    features_data = features_data.sort_index().astype(float).mask(lambda frame: frame < 0)
     features_data['adj_goals_for'] = (
         features_data['goals_for']
         + features_data['red_cards_for']
@@ -592,13 +592,14 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
         + features_data['shots_against'] / 50
         + features_data['corners_against'] / 100
     )
-    features_data['points'] = 3 * (features_data['goals_for'] > features_data['goals_against']) + (
-        features_data['goals_for'] == features_data['goals_against']
-    )
+    features_data['points'] = (
+        3 * (features_data['goals_for'] > features_data['goals_against'])
+        + 1.0 * (features_data['goals_for'] == features_data['goals_against'])
+    ).where(features_data[['goals_for', 'goals_against']].notna().all(axis=1))
     features_data['adj_points'] = (
         3 * (features_data['adj_goals_for'] > features_data['adj_goals_against'] + DRAW_MARGIN)
         + 1.0 * (np.abs(features_data['adj_goals_for'] - features_data['adj_goals_against']) <= DRAW_MARGIN)
-    ).astype(int)
+    ).where(features_data[['adj_goals_for', 'adj_goals_against']].notna().all(axis=1))
     features_data = features_data[
         ['points', 'adj_points', 'goals_for', 'goals_against', 'adj_goals_for', 'adj_goals_against']
     ]

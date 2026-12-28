@@ -182,6 +182,42 @@ def test_get_data_adjusted_goals_weigh_each_statistic_once(sources, serve):
     assert preplay.loc['Liverpool', 'home_adj_goals_for_avg'] == pytest.approx(3.84)
 
 
+def test_get_data_missing_statistics_leave_adjusted_form_missing(sources, serve):
+    """Test a season without shots, corners or cards has goal form and no adjusted form, rather than counting -1."""
+    feed = (
+        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
+        'E0,10/08/2024,Arsenal,Chelsea,2,0,1,0,1.80,3.50,4.20\n'
+        'E0,17/08/2024,Arsenal,Liverpool,1,1,0,0,2.10,3.40,3.30\n'
+    )
+    stats, _ = sources
+    snapshots = _read(stats, serve, feed)
+    second = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team').loc['Liverpool']
+    assert second['home_goals_for_avg'] == pytest.approx(2.0)
+    assert second[['home_adj_goals_for_avg', 'home_adj_points_avg']].isna().all()
+
+
+def test_get_data_upcoming_match_adds_no_form(sources, serve):
+    """Test an upcoming match counts in no later form, so a team's second fixture sees only its played matches."""
+    season = (
+        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
+        'E0,10/08/2024,Arsenal,Chelsea,2,0,1,0,1.80,3.50,4.20\n'
+    )
+    fixtures = (
+        'Div,Date,Time,HomeTeam,AwayTeam,AvgH,AvgD,AvgA\n'
+        'E0,10/08/2099,15:00,Arsenal,Liverpool,1.80,3.50,4.20\n'
+        'E0,17/08/2099,15:00,Everton,Arsenal,4.50,3.60,1.75\n'
+    )
+    serve(MODULE, lambda url: (fixtures if url == FIXTURES_URL else season).encode(ENCODING))
+    stats, _ = sources
+    snapshots = stats.get_data(items=[Item(url=INDEX[0][3], params=SEASON), Item(url=FIXTURES_URL, params=SEASON)])
+    upcoming = snapshots[snapshots['date'] > pd.Timestamp('2099-01-01')].set_index('home_team')
+    form = [
+        upcoming.loc['Arsenal', ['home_points_avg', 'home_goals_for_avg']].tolist(),
+        upcoming.loc['Everton', ['away_points_avg', 'away_goals_for_avg']].tolist(),
+    ]
+    assert form == [[3.0, 2.0], [3.0, 2.0]]
+
+
 def test_get_data_date_is_utc_kickoff(sources, serve):
     """Test the feed's UK kick-off time becomes a UTC instant, so a snapshot has a wall-clock address."""
     stats, _ = sources
