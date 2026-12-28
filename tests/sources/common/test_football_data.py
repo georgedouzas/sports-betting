@@ -1,7 +1,6 @@
 """Tests for the football-data.co.uk sources.
 
-The feed is not redistributed, so the transform is exercised against a synthetic feed-shaped payload and the real feed
-is checked by the `network` marked equivalence gate.
+The feed is not redistributed, so the transform is exercised against a synthetic feed-shaped payload.
 """
 
 import pandas as pd

@@ -186,9 +186,8 @@ skips = ["B101"]
 ignore-vulns = ["PYSEC-2022-42969", "CVE-2026-137940"]
 
 [tool.pytest.ini_options]
-addopts = ["--cov", "--doctest-modules", "--dist=loadgroup", "-m", "not network"]
+addopts = ["--cov", "--doctest-modules", "--dist=loadgroup"]
 testpaths = ["src", "tests"]
-markers = ["network: reads the live feed; deselected by default, run with `-m network`"]
 
 [tool.coverage.run]
 branch = true
