@@ -13,7 +13,7 @@ Most examples use [`SampleSoccerStatsSource`][sportsbet.sources.SampleSoccerStat
 [`SampleSoccerOddsSource`][sportsbet.sources.SampleSoccerOddsSource], a real season frozen and shipped with the library, so they run
 offline. A few use a live feed or a paid odds source, marked where they appear.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
@@ -46,8 +46,8 @@ The library stores the data in long format as event snapshots. Each row is one m
 columns.
 
 * `event_status`: the phase of the match, `'preplay'`, `'inplay'` or `'postplay'`.
-* `event_time`: a [pandas Timedelta] since kick off, for example `pd.Timedelta('30min')`. It is `0min` at `preplay` and
-  `postplay`.
+* `event_time`: the whole minutes since kick off, for example `30`. It is `0` at `preplay` and `postplay`. A source
+  returns the minutes, and the dataloader reads them as a [pandas Timedelta], such as `pd.Timedelta('30min')`.
 
 ### Time is always UTC, and `date` is the kick-off
 
@@ -96,7 +96,7 @@ two keep the same columns.
 Ask the source what exists before you write a `param_grid`. The source holds the catalogue and decides what is
 available.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.sources import FootballDataStatsSource
 
 params = FootballDataStatsSource().get_all_params()
@@ -125,7 +125,7 @@ The dataloader selects the combinations the feed publishes, and a dimension you 
 
 Select a single league and let `division` and `year` default to all their values:
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 dataloader = DataLoader(
@@ -135,7 +135,7 @@ dataloader = DataLoader(
 
 Select explicit combinations with a dictionary of several keys:
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 dataloader = DataLoader(
     param_grid={'league': ['England', 'Spain'], 'division': [1], 'year': [2024]},
     stats=SampleSoccerStatsSource(),
@@ -145,7 +145,7 @@ dataloader = DataLoader(
 
 Select two separate groups with a list of dictionaries:
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 dataloader = DataLoader(
     param_grid=[{'league': ['England']}, {'league': ['Spain']}],
     stats=SampleSoccerStatsSource(),
@@ -160,7 +160,7 @@ Once initialised, extract the data, which downloads it.
 A source is where the data comes from. `DataLoader` takes two sources. Each source carries its own settings, so a
 source's configuration stays with the source.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
@@ -184,11 +184,11 @@ is the realistic setup.
 key. This makes an in-play bet backtestable, because the odds are the ones on offer at the minute the bet would have
 been placed.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import FootballDataStatsSource, OddsApiOddsSource
 
-dataloader = DataLoader(
+paid_dataloader = DataLoader(
     param_grid={'league': ['England'], 'division': [1], 'year': [2025]},
     stats=FootballDataStatsSource(),                                    # free
     odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h', 'totals'], regions=['eu']),   # yours
@@ -228,8 +228,13 @@ is clearly the best on the roster and clearly better than the next best. It leav
 The dataloader drops a name it cannot place. A small alias fixes this. When you know the club a leftover name means, you
 pass it, and the match keeps its odds. Each alias maps the odds source's name to the statistics source's name.
 
-```python
-DataLoader(..., aliases={'Athletic Bilbao': 'Ath Bilbao'})
+```python exec="1" source="block" result="text" session="dataloader"
+paid_dataloader = DataLoader(
+    param_grid={'league': ['Spain'], 'division': [1], 'year': [2025]},
+    stats=FootballDataStatsSource(),
+    odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']),
+    aliases={'Athletic Bilbao': 'Ath Bilbao'},
+)
 ```
 
 The reconciled odds take the statistics' identity, their kick-off and spelling, so the two tables line up. The free path
@@ -237,9 +242,9 @@ skips all of this, since statistics and odds come from the same row.
 
 ## Downloading the data
 
-Extracting the data downloads it, in one step.
+Extracting the data downloads it, in one step. The free dataloader of [Sources](#sources) shows it.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 X_train, Y_train, O_train = dataloader.extract_train_data()
 X_fix, Y_fix, O_fix = dataloader.extract_fixtures_data()
 ```
@@ -255,12 +260,15 @@ prices only the matches you selected and those still to be played.
 
 The frames an extraction returns are yours to keep, and the dataloader keeps what it learned.
 
-```python
-X_train.to_pickle('england_X.pkl')
-
+```python exec="1" source="block" result="text" session="dataloader"
+import tempfile
+from pathlib import Path
 from sportsbet.dataloaders import load_dataloader, save_dataloader
-save_dataloader(dataloader, 'england.pkl')
-dataloader = load_dataloader('england.pkl')      # its settings and learned columns come back with it
+
+folder = Path(tempfile.mkdtemp())
+X_train.to_pickle(folder / 'england_X.pkl')
+save_dataloader(dataloader, folder / 'england.pkl')
+dataloader = load_dataloader(folder / 'england.pkl')      # its settings and learned columns come back with it
 ```
 
 Save the frames to reuse the training data. For a paid feed, this reuses what you paid for. You own the files. Where
@@ -335,7 +343,7 @@ For the features alone, use [exploration data](#exploration-data).
 
 The examples below use this dataloader.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 sample = {'param_grid': {'league': ['England']}, 'stats': SampleSoccerStatsSource(), 'odds': SampleSoccerOddsSource()}
@@ -353,21 +361,21 @@ targets. Missing features stay missing, for the model to handle.
 `odds_type` selects the provider used for `O_train`. An extraction learns the providers the odds carry as
 `odds_types_`, and an `odds_type` that is not among them raises an error that lists them.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 X_train, _, O_train = dataloader.extract_train_data()
 assert dataloader.odds_types_ == ['market_average', 'market_maximum']
 ```
 
 Its default is `None`, which gives `O_train` no columns.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 *_, O_train = DataLoader(**sample).extract_train_data()
 assert O_train.columns.tolist() == []
 ```
 
 A named odds type gives the matching per provider odds columns.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 X_train, _, O_train = dataloader.extract_train_data()
 assert all(col.startswith('market_average__') for col in O_train.columns)
 assert 'market_average__moneyline_home_regulation__preplay__0min' in O_train.columns.tolist()
@@ -377,7 +385,7 @@ assert 'market_average__moneyline_home_regulation__preplay__0min' in O_train.col
 
 By default `extract_train_data` predicts the final `postplay` outcome, so every earlier snapshot becomes a feature.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 X_train, Y_train, O_train = dataloader.extract_train_data()
 assert Y_train.columns.tolist() == [
     'moneyline_home_regulation__postplay__0min',
@@ -392,7 +400,7 @@ For an in play target, set `target_event_status='inplay'` and `target_event_time
 are the snapshots before that moment, so the target stays out of `X_train`. In play targets need time stamped odds such
 as [`OddsApiOddsSource`][sportsbet.sources.OddsApiOddsSource], which the dataloader prices at the moments the statistics carry.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 import pandas as pd
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import FootballDataStatsSource, OddsApiOddsSource
@@ -405,18 +413,18 @@ inplay_loader = DataLoader(
     target_event_status='inplay',
     target_event_time=pd.Timedelta('60min'),
 )
-X_inplay, Y_inplay, O_inplay = inplay_loader.extract_train_data()
 ```
 
-Here `Y_inplay` holds the outcome at 60 minutes, `moneyline_home_regulation__inplay__60min` and the rest. `X_inplay` holds the snapshots
-before it.
+Its `extract_train_data` buys the odds of the selected matches, so the example stops before it. The `Y` it returns
+holds the outcome at 60 minutes, `moneyline_home_regulation__inplay__60min` and the rest, and its `X` holds the
+snapshots before it.
 
 ### The input horizon
 
 Every snapshot before the target becomes a feature by default. The input horizon caps them at a chosen moment, keeping
 the snapshots up to and including it. To train a pre match model, set the horizon to `preplay`.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 import pandas as pd
 pre_match = DataLoader(
     **sample,
@@ -440,7 +448,7 @@ The same horizon applies to the fixtures, so training and prediction share the f
 look at a sport before choosing a `param_grid` or a model, or when the source carries no odds. It uses the dataloader's
 target moment and input horizon, as `extract_train_data` does.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 X = dataloader.extract_exploration_data()
 assert 'home_league_points_avg' in X.columns
 ```
@@ -453,7 +461,7 @@ ones.
 A fixture is a match still to be played. After extracting the training data, which fixes the columns, extract the
 fixtures with `extract_fixtures_data`.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 dataloader = DataLoader(
@@ -479,7 +487,7 @@ X_fix     3 matches   England, upcoming    <- the current season, still to be pl
 
 The two frames share their columns. That is the contract: the model trained on the history bets on the fixtures.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert X_train.columns.tolist() == X_fix.columns.tolist()
 assert O_train.columns.tolist() == O_fix.columns.tolist()
 ```
@@ -493,18 +501,19 @@ out.
 
 A fixture has no target matrix.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert Y_fix is None
 ```
 
 ## Other sports and paid odds
 
 The dataloader is the same whatever the sport. What changes is the sources you give it. These examples use their own
-feeds, and `OddsApiOddsSource` needs a key, so they run against the network.
+feeds, and `OddsApiOddsSource` needs a key, so they build the dataloaders and leave the extraction, which buys the
+odds, to you.
 
 ### Basketball
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import EuroLeagueStatsSource, OddsApiOddsSource
 
@@ -514,7 +523,6 @@ dataloader = DataLoader(
     odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']),      # yours
     odds_type='pinnacle',
 )
-X, Y, O = dataloader.extract_train_data()
 ```
 
 [`EuroLeagueStatsSource`][sportsbet.sources.EuroLeagueStatsSource] reads the competition's public API, free and no key, and returns
@@ -537,7 +545,7 @@ The dataloader offers the seasons both sources publish.
 A league is a source. The NBA and the EuroLeague are both basketball, so the NBA uses the same dataloader with a
 different statistics source.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import NBAStatsSource, OddsApiOddsSource
 
@@ -563,11 +571,44 @@ format, and the dataloader works out the providers, markets, features and their 
 Bring data in by writing a source: two methods, `get_items` and `get_data`, covered in
 [the sources guide](sources.md#writing-your-own-source). Then give it to `DataLoader` beside any odds source.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
+import pandas as pd
 from sportsbet.dataloaders import DataLoader
+from sportsbet.sources import BaseOddsSource, BaseStatsSource, Item
+
+SEASON = Item(url='file:///mine', params={'league': 'England', 'division': 1, 'year': 2025})
+MATCH = {'date': pd.Timestamp('2025-08-16 15:00', tz='UTC'), **SEASON.params, 'home_team': 'Arsenal',
+         'away_team': 'Chelsea'}
+
+
+class MyStatsSource(BaseStatsSource):
+    name, sport = 'mine', 'soccer'
+
+    def _get_items(self, param_grid):
+        return [SEASON]
+
+    def _get_data(self, items):
+        result = {'home_score': 2, 'away_score': 1, 'home_score_regulation': 2, 'away_score_regulation': 1}
+        return pd.DataFrame([
+            {**MATCH, 'event_status': 'preplay', 'event_time': 0, 'home_form': 1.5},
+            {**MATCH, 'event_status': 'postplay', 'event_time': 0, 'home_form': 1.5, **result},
+        ])
+
+
+class MyOddsSource(BaseOddsSource):
+    name, sport = 'mine', 'soccer'
+
+    def _get_items(self, param_grid):
+        return [SEASON]
+
+    def _get_data(self, items):
+        prices = {'moneyline_home_regulation': 1.9, 'moneyline_away_regulation': 4.0}
+        return pd.DataFrame([{**MATCH, 'event_status': 'preplay', 'event_time': 0, 'provider': 'acme', **prices}])
+
 
 dataloader = DataLoader(stats=MyStatsSource(), odds=MyOddsSource(), odds_type='acme')
 X, Y, O = dataloader.extract_train_data()
+print(X.columns.tolist(), Y.columns.tolist())
 ```
 
 A source whose data is already on disk, or in memory, is still a source, so there is no other way in.
@@ -579,7 +620,7 @@ the disk.
 The extracted data is a tuple, `(X_train, Y_train, O_train)` for training and `(X_fix, None, O_fix)` for fixtures. The
 examples below use this data.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 dataloader = DataLoader(
@@ -595,7 +636,7 @@ X_fix, Y_fix, O_fix = dataloader.extract_fixtures_data()
 snapshots that precede the target. For the sample's pre match odds and default target, that is the identity columns and
 the two points averages, with the totals line the odds quote.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert X_train.columns.tolist() == [
     'league',
     'division',
@@ -610,7 +651,7 @@ assert X_train.columns.tolist() == [
 
 Its index is a [pandas DateTimeIndex] named `date`, sorted ascending.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 import pandas as pd
 assert isinstance(X_train.index, pd.DatetimeIndex)
 assert X_train.index.name == 'date'
@@ -622,7 +663,7 @@ assert X_train.index.is_monotonic_increasing
 `Y_train` holds the settled share of each market, 1 a win and 0 a loss, with a push in between. Column names follow
 `f'{market}__{target_event_status}__{target_event_time}'`.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert Y_train.columns.tolist() == [
     'moneyline_home_regulation__postplay__0min',
     'moneyline_draw_regulation__postplay__0min',
@@ -642,7 +683,7 @@ assert Y_train.columns.tolist() == [
 
 `O_train` holds the odds. Column names follow `f'{provider}__{market}__{event_status}__{event_time}'`.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert O_train.columns.tolist() == [
     'market_average__moneyline_away_regulation__preplay__0min',
     'market_average__moneyline_draw_regulation__preplay__0min',
@@ -663,7 +704,7 @@ and `O_train` stay aligned with `X_train`.
 
 `X_fix` holds the fixtures, matches whose target outcome is still open. Its features match `X_train`.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert X_train.columns.tolist() == X_fix.columns.tolist()
 ```
 
@@ -671,7 +712,7 @@ assert X_train.columns.tolist() == X_fix.columns.tolist()
 
 A fixture has no known outcome, so `Y_fix` is `None`.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert Y_fix is None
 ```
 
@@ -679,7 +720,7 @@ assert Y_fix is None
 
 `O_fix` holds the fixtures' odds, with the columns of `O_train`.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 assert O_train.columns.tolist() == O_fix.columns.tolist()
 ```
 
@@ -689,7 +730,7 @@ Save a dataloader with `save_dataloader` and reload it with `load_dataloader`. I
 it learned, so `extract_fixtures_data` gives the fixtures the training columns on another machine. An extraction always
 downloads, so keep the training frames themselves to reuse them.
 
-```python
+```python exec="1" source="block" result="text" session="dataloader"
 import tempfile
 from pathlib import Path
 from sportsbet.dataloaders import DataLoader, load_dataloader, save_dataloader

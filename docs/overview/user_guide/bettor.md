@@ -33,7 +33,7 @@ Every bettor takes three parameters from the base class.
 * `stake`: how much to stake on each value bet, as a number staked on every bet or a staking strategy. Defaults to
   `50.0`. See [Staking](#staking).
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sportsbet.evaluation import OddsComparisonBettor
 bettor = OddsComparisonBettor(betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'], init_cash=10000.0, stake=50.0)
 assert bettor.betting_markets == ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
@@ -50,7 +50,7 @@ The example below uses a classifier bettor built around a [decision tree classif
 columns (`league`, `home_team`, `away_team`) and columns with missing values, so the classifier goes in a pipeline that
 encodes and imputes them.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.impute import SimpleImputer
@@ -70,7 +70,7 @@ bettor = ClassifierBettor(classifier=classifier, betting_markets=['moneyline_hom
 
 The data is the sample the library ships with, so everything runs offline.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 dataloader = DataLoader(
@@ -105,7 +105,7 @@ data, and `_predict_proba` returns the class probabilities.
 Subclass [`BaseBettor`][sportsbet.evaluation.BaseBettor] and implement those two. You get value bets, backtesting and
 hyperparameter search for free.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 import numpy as np
 from sportsbet.evaluation import BaseBettor
 
@@ -145,13 +145,13 @@ and two in basketball, from the columns alone. A bettor that knows how likely a 
 You fit the bettor to `(X_train, Y_train)` with `fit`. When it fits, the bettor takes from `(X_train, Y_train)` whatever
 it uses at prediction time, whether or not that is a machine learning model.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 bettor.fit(X_train, Y_train)
 ```
 
 The bettor stores the selected markets as their base names.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 assert bettor.betting_markets_.tolist() == ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 ```
 
@@ -159,7 +159,7 @@ assert bettor.betting_markets_.tolist() == ['moneyline_home_regulation', 'moneyl
 
 Once the bettor is fitted, you predict class labels with `predict`.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 predictions = bettor.predict(X_train)
 assert predictions.shape == (380, 3)
 ```
@@ -167,7 +167,7 @@ assert predictions.shape == (380, 3)
 There are 380 training matches and three selected markets, so the result is `(380, 3)`. The target columns of the
 training data show every market that is modelled.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 assert Y_train.columns.tolist() == [
     'moneyline_home_regulation__postplay__0min',
     'moneyline_draw_regulation__postplay__0min',
@@ -186,7 +186,7 @@ You predict win probabilities with `predict_proba`. There is one probability per
 moneyline, such as `moneyline_home_regulation`, `moneyline_draw_regulation` and `moneyline_away_regulation`, the bettor
 normalises the probabilities to sum to one. The sides of a line market are not normalised, since a push wins neither.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 probabilities = bettor.predict_proba(X_train)
 assert probabilities.shape == (380, 3)
 assert abs(probabilities.sum(axis=1)[0] - 1.0) < 1e-6
@@ -205,7 +205,7 @@ That second rule comes from the data. `moneyline_home_game` and `moneyline_away_
 without a draw, and `moneyline_draw_regulation` joins the home and away sides in a sport with one. The columns tell the
 function which sport this is.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sportsbet.core import group_markets
 
 soccer = [
@@ -229,7 +229,7 @@ as `btts_yes` and `btts_no`, belongs to a group.
 The fitted bettor predicts the value bets with `bet`, which returns one boolean column per selected market. You can join
 these with the identity columns of `X_train`.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 import pandas as pd
 markets = bettor.betting_markets_.tolist()
 value_bets = pd.concat(
@@ -247,7 +247,7 @@ assert len(value_bets) == len(X_train)
 
 The `backtest` function evaluates a bettor's strategy over the training data tuple `(X_train, Y_train, O_train)`.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sportsbet.evaluation import backtest
 backtesting_results = backtest(bettor, X_train, Y_train, O_train)
 ```
@@ -259,7 +259,7 @@ It takes three further parameters.
 * `n_jobs`: the number of CPU cores for the parallel runs. `-1`, the default, uses all of them.
 * `verbose`: the verbosity level.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sklearn.model_selection import TimeSeriesSplit
 backtesting_results = backtest(bettor, X_train, Y_train, O_train, cv=TimeSeriesSplit(2), n_jobs=1)
 ```
@@ -271,7 +271,7 @@ per-market metrics are labelled by the market base names. `Number of bets`, `Yie
 with the bettor's staking strategy, so they measure the model and the way it stakes. A bet that settles void returns
 its stake, so it counts as a bet with a unit return of zero.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 assert backtesting_results.index.names == [
     'Training start',
     'Training end',
@@ -304,7 +304,7 @@ The `score` method returns the annual Sharpe ratio of the daily profit of the va
 staked with the bettor's staking strategy. It is convenient as an optimisation objective, and it is what
 `BettorGridSearchCV` ranks candidates by.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 sharpe_ratio = bettor.score(X_train, Y_train, O_train)
 ```
 
@@ -359,7 +359,10 @@ for stake in (FixedStaking(amount=50.0), KellyStaking(fraction=0.5), EdgeStaking
 
 A strategy's parameters are searched like any other, as nested parameters of the bettor's `stake`.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
+from sklearn.model_selection import TimeSeriesSplit
+from sportsbet.evaluation import BettorGridSearchCV, KellyStaking, OddsComparisonBettor
+
 search = BettorGridSearchCV(
     estimator=OddsComparisonBettor(stake=KellyStaking()),
     param_grid={'stake__fraction': [0.25, 0.5]},
@@ -373,7 +376,7 @@ The [`OddsComparisonBettor`][sportsbet.evaluation.OddsComparisonBettor] takes it
 as one over the latest odds of each market minus `alpha`. It needs the odds matrix `O` at fit time, and when it predicts
 probabilities, as `predict_proba(X, O)`.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sportsbet.evaluation import OddsComparisonBettor
 odds_bettor = OddsComparisonBettor(alpha=0.03, betting_markets=['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation'])
 odds_bettor.fit(X_train, Y_train, O_train)
@@ -391,7 +394,7 @@ whose keys are the bettor's parameter names. It is a bettor itself, so it expose
 `verbose`, with `cv` defaulting to a [TimeSeriesSplit]. You use the wrapped bettor like any other bettor, for example
 inside `backtest`.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 from sportsbet.evaluation import BettorGridSearchCV, OddsComparisonBettor
 from sklearn.model_selection import TimeSeriesSplit
 search = BettorGridSearchCV(
@@ -407,7 +410,7 @@ assert 'Number of bets' in backtesting_results.columns
 
 You can save a fitted bettor to disk and reload it later with `load_bettor`.
 
-```python
+```python exec="1" source="block" result="text" session="bettor"
 import tempfile
 from pathlib import Path
 from sportsbet.evaluation import save_bettor, load_bettor

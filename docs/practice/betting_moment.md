@@ -40,7 +40,7 @@ moment its price is quoted, so the features are capped at that moment automatica
 offered before kick off, so a model trained on it is handed pre match features and nothing else. The half time score is
 not available to a bet struck before the match, and asking for it is refused rather than quietly granted.
 
-```python
+```python exec="1" source="block" result="text" session="betting-moment"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import SampleSoccerOddsSource, SampleSoccerStatsSource
 
@@ -61,25 +61,27 @@ which is the point. What training and fixtures share is their shape, never their
 
 Ask for a later moment on purpose and it says no.
 
-```python
+```python exec="1" source="block" result="text" session="betting-moment"
 import pandas as pd
-DataLoader(
-    param_grid={'league': ['England']},
-    stats=SampleSoccerStatsSource(),
-    odds=SampleSoccerOddsSource(),
-    odds_type='market_average',
-    input_event_status='inplay',
-    input_event_time=pd.Timedelta('45min'),
-).extract_train_data()
-# ValueError: the features would be taken at inplay 45min, and the odds are pre-match.
+try:
+    DataLoader(
+        param_grid={'league': ['England']},
+        stats=SampleSoccerStatsSource(),
+        odds=SampleSoccerOddsSource(),
+        odds_type='market_average',
+        input_event_status='inplay',
+        input_event_time=pd.Timedelta('45min'),
+    ).extract_train_data()
+except ValueError as error:
+    print(error)
 ```
 
-That is not pedantry. The library used to allow it, and the worked example in the README backtested at a 269% return,
-because the model was shown the score at half time and asked to bet at the price offered before the match.
+That is not pedantry. A model shown the score at half time and asked to bet at the price offered before the match
+backtests at a return no bettor could ever have had.
 
 The rest is ordinary scikit-learn.
 
-```python
+```python exec="1" source="block" result="text" session="betting-moment"
 from sklearn.impute import SimpleImputer
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import make_pipeline
@@ -108,7 +110,7 @@ minute 45. The sample above cannot do it, and neither can football-data. A sourc
 To show the mechanism without buying anything, here are two sources of their own snapshots, with a price quoted at half
 time.
 
-```python
+```python exec="1" source="block" result="text" session="betting-moment"
 import pandas as pd
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import BaseOddsSource, BaseStatsSource, Item
@@ -121,16 +123,17 @@ def build_snapshots():
     """Two matches, each priced before kick-off and again at half time."""
     stats, odds = [], []
     for date, home, away, home_goals, away_goals in MATCHES:
-        identity = dict(date=date, league='England', division=1, year=2025, home_team=home, away_team=away)
+        kickoff = pd.Timestamp(date, tz='UTC')
+        identity = dict(date=kickoff, league='England', division=1, year=2025, home_team=home, away_team=away)
         stats += [
-            dict(**identity, event_status='preplay', event_time=pd.Timedelta('0min'), home_league_points_avg=2.1),
-            dict(**identity, event_status='inplay', event_time=pd.Timedelta('45min'), home_goals=1),
-            dict(**identity, event_status='postplay', event_time=pd.Timedelta('0min'), home_goals=home_goals,
+            dict(**identity, event_status='preplay', event_time=0, home_league_points_avg=2.1),
+            dict(**identity, event_status='inplay', event_time=45, home_league_points_avg=2.1, home_goals=1),
+            dict(**identity, event_status='postplay', event_time=0, home_league_points_avg=2.1, home_goals=home_goals,
                  home_score=home_goals, away_score=away_goals,
                  home_score_regulation=home_goals, away_score_regulation=away_goals),
         ]
-        for status, minutes, price in (('preplay', '0min', 1.7), ('inplay', '45min', 2.4)):
-            odds.append(dict(**identity, event_status=status, event_time=pd.Timedelta(minutes),
+        for status, minutes, price in (('preplay', 0, 1.7), ('inplay', 45, 2.4)):
+            odds.append(dict(**identity, event_status=status, event_time=minutes,
                              provider='live', moneyline_home_regulation=price, moneyline_draw_regulation=3.6,
                              moneyline_away_regulation=4.8))
     return pd.DataFrame(stats), pd.DataFrame(odds)
@@ -180,7 +183,7 @@ cap the features at kick off, half time odds cap them at half time.
 The sample above is a real season, but a frozen one, and it never grows a new fixture. A live feed does, and the flow is
 identical. The only difference is that its data comes over the network.
 
-```python
+```python exec="1" source="block" result="text" session="betting-moment"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 

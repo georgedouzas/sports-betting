@@ -121,7 +121,7 @@ You can then ask the agent to work through a full task. A typical session runs i
 
 Build a dataloader from a statistics source and an odds source, then extract the training data and the fixtures.
 
-```python
+```python exec="1" source="block" result="text" session="readme"
 from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import FootballDataOddsSource, FootballDataStatsSource
 
@@ -138,7 +138,7 @@ X_fix, _, O_fix = dataloader.extract_fixtures_data()
 `ClassifierBettor` turns a scikit-learn classifier into a bettor. This example backtests a bettor built on a logistic
 regression classifier.
 
-```python
+```python exec="1" source="block" result="text" session="readme"
 from sklearn.compose import make_column_transformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
