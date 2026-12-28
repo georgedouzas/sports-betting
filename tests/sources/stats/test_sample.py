@@ -4,7 +4,7 @@ import pandas as pd
 
 from sportsbet.sources import SampleSoccerStatsSource
 
-HALF_TIME = pd.Timedelta('45min')
+HALF_TIME = 45
 MIN_FORM_SHARE = 0.9
 
 
@@ -49,3 +49,10 @@ def test_get_data_form_on_every_moment():
     form = statistics[form_cols]
     pd.testing.assert_frame_equal(form, statistics.groupby(identity)[form_cols].transform('first'))
     assert form.notna().mean().gt(MIN_FORM_SHARE).all()
+
+
+def test_get_data_event_time_in_minutes():
+    """Test the moments are whole minutes, the half-time row at 45 and the others at 0."""
+    statistics = _read_statistics()
+    moments = statistics.groupby('event_status')['event_time'].unique().map(list).to_dict()
+    assert moments == {'inplay': [HALF_TIME], 'postplay': [0], 'preplay': [0]}

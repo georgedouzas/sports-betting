@@ -29,7 +29,7 @@ def _build_one_match_stats_odds(
 
 def _build_two_matches_stats_odds(odds_dates: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return the statistics of two meetings of one pairing, and odds on the given days."""
-    identity = {'league': 'Euroleague', 'division': 1, 'year': 2026, 'event_status': 'preplay', 'event_time': 0}
+    identity = {'league': 'EuroLeague', 'division': 1, 'year': 2026, 'event_status': 'preplay', 'event_time': 0}
     teams = {'home_team': 'Olympiacos', 'away_team': 'Real Madrid'}
     kickoffs = ['2025-10-16 19:00', '2026-03-05 19:00']
     stats = pd.DataFrame([{'date': pd.Timestamp(day, tz='UTC'), **identity, **teams} for day in kickoffs])

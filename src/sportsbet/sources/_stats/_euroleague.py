@@ -18,7 +18,7 @@ from .._fetcher import Item, download
 URL = 'https://api-live.euroleague.net/v2/competitions/E'
 SEASONS_URL = f'{URL}/seasons'
 GAMES_URL = f'{URL}/seasons/E{{season}}/games'
-LEAGUE = 'Euroleague'
+LEAGUE = 'EuroLeague'
 
 
 def _read_periods(side: dict[str, Any], prefix: str) -> dict[str, float]:
@@ -64,7 +64,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
     frame = pd.DataFrame(records)
     if frame.empty:
         return frame
-    frame['date'] = pd.to_datetime(frame['date'], utc=True, format='ISO8601').dt.tz_localize(None)
+    frame['date'] = pd.to_datetime(frame['date'], utc=True, format='ISO8601')
     return frame.sort_values('date').reset_index(drop=True)
 
 

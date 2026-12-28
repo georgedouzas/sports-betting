@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 
 from ...core import COLUMN_SEPARATOR, IDENTITY_COLS
 from .._fetcher import ENCODING, Item, download
+from ._form import _average_form
 
 URL = 'https://www.football-data.co.uk'
 BASE_URLS = [
@@ -460,7 +461,6 @@ CENTURY_PIVOT = 68
 FEED_TIMEZONE = 'Europe/London'
 DRAW_MARGIN = 0.25
 FIXTURES_URL = f'{URL}/fixtures.csv'
-ROLLING_GAMES = 3
 FEATURES = {
     'points': 'league_points',
     'adj_points': 'adj_league_points',
@@ -517,7 +517,7 @@ def _convert_data_types(data: pd.DataFrame) -> pd.DataFrame:
             data[converted_cols] = (
                 data_converted_cols.to_numpy().astype(data_type)
                 if data_type is not np.datetime64
-                else pd.to_datetime(data_converted_cols.iloc[:, 0])
+                else pd.to_datetime(data_converted_cols.iloc[:, 0], utc=True)
             )
     return data
 
@@ -613,12 +613,10 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
     features_cols = features_data.columns
     features_avg_cols = [f'{col}__avg' for col in features_cols]
     features_latest_avg_cols = [f'{col}__latest_avg' for col in features_cols]
-    features_data[features_avg_cols] = features_data.groupby('team')[features_cols].expanding().mean().to_numpy()
-    features_data[features_avg_cols] = features_data.groupby('team')[features_avg_cols].shift(1)
-    features_data[features_latest_avg_cols] = (
-        features_data.groupby('team')[features_cols].rolling(window=ROLLING_GAMES, min_periods=1).mean().to_numpy()
-    )
-    features_data[features_latest_avg_cols] = features_data.groupby('team')[features_latest_avg_cols].shift(1)
+    played = features_data[['score_for', 'score_against']].notna().all(axis=1)
+    to_date, latest = _average_form(features_data[features_cols], played)
+    features_data[features_avg_cols] = to_date.to_numpy()
+    features_data[features_latest_avg_cols] = latest.to_numpy()
     features_data = features_data.drop(columns=features_cols).reset_index()
 
     input_data = data[team_cols + odds_cols].copy()
@@ -750,7 +748,7 @@ def _derive_kickoff(data: pd.DataFrame, date_format: str) -> pd.Series:
         time = pd.to_timedelta(data['Time'].astype(str) + ':00', errors='coerce')
         date = date + time.fillna(pd.Timedelta(0))
     date = date.dt.tz_localize(FEED_TIMEZONE, ambiguous=True, nonexistent='shift_forward')
-    return date.dt.tz_convert('UTC').dt.tz_localize(None)
+    return date.dt.tz_convert('UTC')
 
 
 def _read_season_frames(items: list[Item], contents: list[bytes]) -> list[tuple[str, int, int, pd.DataFrame]]:
@@ -793,7 +791,7 @@ def _read_fixtures_frame(content: bytes, seasons: pd.DataFrame) -> pd.DataFrame:
     )
     data = data.merge(seasons, how='left')
     data = _convert_data_types(_normalize_feed_columns(data))
-    today = pd.Timestamp(pd.to_datetime('today').date())
+    today = pd.Timestamp.now(tz='UTC').normalize()
     return data.loc[data.index >= today, [col for col in data.columns if not col.startswith('target')]]
 
 

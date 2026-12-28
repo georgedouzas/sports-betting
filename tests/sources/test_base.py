@@ -5,6 +5,7 @@ import re
 from typing import ClassVar
 
 import pandas as pd
+import pandera.errors
 import pytest
 
 import sportsbet.sources
@@ -12,6 +13,13 @@ from sportsbet.sources import BaseOddsSource, BaseSource, BaseStatsSource, Item
 
 ENGLAND = {'league': 'England', 'division': 1, 'year': 2024}
 SPAIN = {'league': 'Spain', 'division': 1, 'year': 2024}
+KICK_OFF = pd.Timestamp('2024-08-16 19:00', tz='UTC')
+
+
+def _snapshot(season, **columns):
+    """Return the pre-play snapshot of one match of a season, with any column replaced."""
+    match = {'home_team': 'Arsenal', 'away_team': 'Chelsea'}
+    return {'event_status': 'preplay', 'event_time': 0, 'date': KICK_OFF, **season, **match, **columns}
 
 
 class _StatsSource(BaseStatsSource):
@@ -23,7 +31,7 @@ class _StatsSource(BaseStatsSource):
         return [Item(url=f'file:///{season["league"]}.csv', params=season) for season in (ENGLAND, SPAIN)]
 
     def _get_data(self, items):
-        return pd.DataFrame([item.params for item in items])
+        return pd.DataFrame([_snapshot(item.params) for item in items])
 
 
 class _OddsSource(BaseOddsSource):
@@ -35,7 +43,7 @@ class _OddsSource(BaseOddsSource):
         return [Item(url='file:///odds.csv', params=ENGLAND)]
 
     def _get_data(self, items):
-        return pd.DataFrame([item.params for item in items])
+        return pd.DataFrame([_snapshot(item.params) for item in items])
 
 
 class _ItemsOnlyStatsSource(BaseStatsSource):
@@ -56,7 +64,7 @@ class _FixturesStatsSource(BaseStatsSource):
         return [Item(url=f'file:///{kind}.csv', params=ENGLAND) for kind in ('results', 'fixtures')]
 
     def _get_data(self, items):
-        return pd.DataFrame([item.params for item in items])
+        return pd.DataFrame([_snapshot(item.params) for item in items])
 
 
 class _DatedOddsSource(BaseOddsSource):
@@ -197,12 +205,28 @@ def test_get_data_of_given_items():
     """Test the data comes from the items given, so a caller gets only the seasons it selected."""
     source = _StatsSource()
     data = source.get_data(items=source.get_items(param_grid={'league': ['Spain']}))
-    pd.testing.assert_frame_equal(data, pd.DataFrame([SPAIN]))
+    pd.testing.assert_frame_equal(data, pd.DataFrame([_snapshot(SPAIN)]))
 
 
 def test_get_data_every_item_by_default():
     """Test the data of a source without items given is the data of every item."""
-    pd.testing.assert_frame_equal(_StatsSource().get_data(), pd.DataFrame([ENGLAND, SPAIN]))
+    pd.testing.assert_frame_equal(_StatsSource().get_data(), pd.DataFrame([_snapshot(ENGLAND), _snapshot(SPAIN)]))
+
+
+@pytest.mark.parametrize(
+    'columns',
+    [{'date': KICK_OFF.tz_localize(None)}, {'event_time': pd.Timedelta('0min')}, {'division': '1'}],
+)
+def test_get_data_refuses_snapshot_types(monkeypatch, columns):
+    """Test a date without a time zone, a time delta and a text division all fail at the source boundary."""
+    monkeypatch.setattr(_StatsSource, '_get_data', lambda self, items: pd.DataFrame([_snapshot(ENGLAND, **columns)]))
+    with pytest.raises(pandera.errors.SchemaError):
+        _StatsSource().get_data()
+
+
+def test_get_data_no_items_empty():
+    """Test the data of no items is an empty frame, which has no columns to check."""
+    assert _StatsSource().get_data(items=[]).empty
 
 
 def test_get_data_items_keyword_only():

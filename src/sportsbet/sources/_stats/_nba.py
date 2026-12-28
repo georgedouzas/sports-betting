@@ -79,7 +79,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
     frame = pd.DataFrame(records)
     if frame.empty:
         return frame
-    frame['date'] = pd.to_datetime(frame['date'], utc=True, format='ISO8601').dt.tz_localize(None)
+    frame['date'] = pd.to_datetime(frame['date'], utc=True, format='ISO8601')
     return frame
 
 

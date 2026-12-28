@@ -272,9 +272,9 @@ def test_extract_train_data_rejects_invalid_statistics(long_snapshots):
 
 
 def test_extract_train_data_rejects_snapshots_missing_columns(long_snapshots):
-    """Test the dataloader rejects snapshots missing required identity columns."""
+    """Test snapshots missing an identity column are refused at the source, before the dataloader reads them."""
     stats, odds = long_snapshots
-    with pytest.raises(ValueError, match='missing the required columns'):
+    with pytest.raises(pa.errors.SchemaError, match='home_team'):
         build_snapshots_dataloader(stats.drop(columns=['home_team']), odds).extract_train_data()
 
 

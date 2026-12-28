@@ -38,6 +38,7 @@ HOME_POINTS = 77
 AWAY_POINTS = 87
 FORM_POINTS = 87
 OVERTIME_POINTS = 18
+LATEST_POINTS = 110
 SEASONS = json.dumps({'data': [{'code': 'E2024', 'year': 2024}, {'code': 'E2023', 'year': 2023}]}).encode()
 GAMES = json.dumps(
     {
@@ -82,14 +83,14 @@ SAMPLE_GAMES = 21
 
 SAMPLE_TEAMS = 20
 
-SEASON_2026 = {'league': 'Euroleague', 'division': 1, 'year': 2026}
+SEASON_2026 = {'league': 'EuroLeague', 'division': 1, 'year': 2026}
 
 
 def test_get_items_seasons_from_api(euroleague, serve):
     """Test the seasons are read from the competition, never fabricated from a range of years."""
     assert [item.params for item in _get_items(euroleague, serve)] == [
-        {'league': 'Euroleague', 'division': 1, 'year': 2024},
-        {'league': 'Euroleague', 'division': 1, 'year': 2025},
+        {'league': 'EuroLeague', 'division': 1, 'year': 2024},
+        {'league': 'EuroLeague', 'division': 1, 'year': 2025},
     ]
 
 
@@ -111,8 +112,8 @@ def test_get_data_tipoff_in_utc(euroleague, serve):
     """Test the tip-off is the instant the API gives in UTC, not the one it gives in its own time."""
     snapshots = _read(euroleague, serve)
     tipoffs = snapshots.set_index('home_team')['date']
-    assert tipoffs['Anadolu Efes Istanbul'].iloc[0] == pd.Timestamp('2024-10-03 16:30')
-    assert tipoffs['Alba Berlin'].iloc[0] == pd.Timestamp('2024-10-03 16:45')
+    assert tipoffs['Anadolu Efes Istanbul'].iloc[0] == pd.Timestamp('2024-10-03 16:30', tz='UTC')
+    assert tipoffs['Alba Berlin'].iloc[0] == pd.Timestamp('2024-10-03 16:45', tz='UTC')
 
 
 def test_get_data_played_game_carries_result(euroleague, serve):
@@ -184,3 +185,17 @@ def test_get_data_recorded_season_offline(euroleague, serve):
     final = postplay.sort_values('date').iloc[-1]
     assert (final['home_team'], final['away_team']) == ('Olympiacos Piraeus', 'Real Madrid')
     assert final['home_score'] > final['away_score']
+
+
+def test_get_data_postponed_game_takes_no_place_in_last_three(euroleague, serve):
+    """Test the last three of a team are its last three played games, a postponed game left out of the window."""
+    games = [
+        _game(1, '2024-10-03T18:00:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 100, 90, played=True),
+        _game(2, '2024-10-10T18:00:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 110, 90, played=True),
+        _game(3, '2024-10-17T18:00:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 0, 0, played=False),
+        _game(4, '2024-10-24T18:00:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 120, 90, played=True),
+        _game(5, '2024-10-31T18:00:00Z', 'Alba Berlin', 'Zalgiris Kaunas', 0, 0, played=False),
+    ]
+    snapshots = _read(euroleague, serve, json.dumps({'data': games}).encode())
+    last = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date').iloc[-1]
+    assert last['home_score_for_latest_avg'] == LATEST_POINTS

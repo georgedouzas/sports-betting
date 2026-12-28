@@ -124,6 +124,12 @@ def test_get_items_unmapped_season_has_no_item(odds_api):
     assert odds_api.get_items(param_grid=grid) == []
 
 
+def test_get_items_euroleague_mapped(odds_api):
+    """Test the EuroLeague, named as the statistics source names it, requests the vendor's EuroLeague."""
+    grid = {'league': ['EuroLeague'], 'division': [1], 'year': [2025], 'date': [KICKOFF], **CLOSING}
+    assert {'basketball_euroleague' in item.url for item in odds_api.get_items(param_grid=grid)} == {True}
+
+
 def test_get_items_historical_params(odds_api):
     """Test a historical item names its season, its kick-off and the moment it prices, and requests that instant."""
     item = _find_item(odds_api, 'inplay', 45)

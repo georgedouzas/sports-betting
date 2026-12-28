@@ -9,9 +9,28 @@ from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Self
 
 import pandas as pd
+import pandera.pandas as pa
 
 from ..core import GRID_KEYS, ParamGrid, check_param_grid
 from ._fetcher import Item
+
+SNAPSHOT_SCHEMA = pa.DataFrameSchema(
+    {
+        'event_status': pa.Column(str),
+        'event_time': pa.Column(int),
+        'date': pa.Column(
+            checks=pa.Check(
+                lambda date: isinstance(date.dtype, pd.DatetimeTZDtype) and str(date.dtype.tz) == 'UTC',
+                error='`date` is a UTC timestamp',
+            ),
+        ),
+        'league': pa.Column(str),
+        'division': pa.Column(int),
+        'year': pa.Column(int),
+        'home_team': pa.Column(str),
+        'away_team': pa.Column(str),
+    },
+)
 
 
 class BaseSource(ABC):
@@ -104,9 +123,14 @@ class BaseSource(ABC):
 
         Returns:
             snapshots:
-                The long snapshots of the items, one row per match and moment.
+                The long snapshots of the items, one row per match and moment, `date` a UTC timestamp and
+                `event_time` whole minutes.
+
+        Raises:
+            pandera.errors.SchemaError: If the snapshots carry an event or identity column of another type.
         """
-        return self._get_data(self.get_items() if items is None else items)
+        snapshots = self._get_data(self.get_items() if items is None else items)
+        return snapshots if snapshots.empty else SNAPSHOT_SCHEMA.validate(snapshots)
 
     def get_all_params(self: Self) -> list[dict[str, Any]]:
         """Get the params a grid may select, as a list of dictionaries.

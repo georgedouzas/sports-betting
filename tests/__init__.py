@@ -16,6 +16,16 @@ def _list_frame_items(frame: pd.DataFrame) -> list[Item]:
     return [Item(url=f'file:///{season["league"]}/{season["year"]}', params=season) for season in seasons]
 
 
+def _conform_snapshots(frame: pd.DataFrame) -> pd.DataFrame:
+    """Return the frame with `date` a UTC timestamp and `event_time` whole minutes, as a source returns them."""
+    frame = frame.copy()
+    if 'date' in frame:
+        frame['date'] = pd.to_datetime(frame['date'], utc=True)
+    if 'event_time' in frame and pd.api.types.is_timedelta64_dtype(frame['event_time']):
+        frame['event_time'] = frame['event_time'] // pd.Timedelta('1min')
+    return frame
+
+
 def _select_frame_rows(frame: pd.DataFrame, items: list[Item]) -> pd.DataFrame:
     """Return the rows of the frame that belong to the seasons of the items."""
     wanted = {tuple(item.params[col] for col in SEASON_COLS) for item in items}
@@ -38,7 +48,7 @@ class _FrameStatsSource(BaseStatsSource):
         return _list_frame_items(self.frame)
 
     def _get_data(self: '_FrameStatsSource', items: list[Item]) -> pd.DataFrame:
-        return _select_frame_rows(self.frame, items)
+        return _conform_snapshots(_select_frame_rows(self.frame, items))
 
 
 class _FrameOddsSource(BaseOddsSource):
@@ -64,7 +74,8 @@ class _FrameOddsSource(BaseOddsSource):
         if self.frame.empty:
             return self.frame
         wanted = {tuple(item.params.values()) for item in items}
-        return self.frame[[key in wanted for key in self._list_kickoffs().itertuples(index=False, name=None)]]
+        rows = [key in wanted for key in self._list_kickoffs().itertuples(index=False, name=None)]
+        return _conform_snapshots(self.frame[rows])
 
 
 def build_snapshots_dataloader(

@@ -25,6 +25,8 @@ CLOSING_FEED = (
     'E0,11/08/2024,Liverpool,Everton,0,0,0,0,1.50,4.00,6.00\n'
 )
 EXPECTED_SNAPSHOTS = 12
+LATEST_GOALS = 2.0
+ADJUSTED_GOALS = 3.84
 
 
 MODULE = 'sportsbet.sources._common._football_data'
@@ -232,7 +234,7 @@ def test_get_data_upcoming_match_adds_no_form(sources, serve):
     serve(MODULE, lambda url: (fixtures if url == FIXTURES_URL else season).encode(ENCODING))
     stats, _ = sources
     snapshots = stats.get_data(items=[Item(url=INDEX[0][3], params=SEASON), Item(url=FIXTURES_URL, params=SEASON)])
-    upcoming = snapshots[snapshots['date'] > pd.Timestamp('2099-01-01')].set_index('home_team')
+    upcoming = snapshots[snapshots['date'] > pd.Timestamp('2099-01-01', tz='UTC')].set_index('home_team')
     form = [
         upcoming.loc['Arsenal', ['home_league_points_avg', 'home_score_for_avg']].tolist(),
         upcoming.loc['Everton', ['away_league_points_avg', 'away_score_for_avg']].tolist(),
@@ -240,13 +242,33 @@ def test_get_data_upcoming_match_adds_no_form(sources, serve):
     assert form == [[3.0, 2.0], [3.0, 2.0]]
 
 
+def test_get_data_latest_form_counts_last_three_played(sources, serve):
+    """Test the last three of a team are its last three played matches, so its second fixture still averages three."""
+    season = (
+        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
+        'E0,10/08/2024,Arsenal,Chelsea,1,0,1,0,1.80,3.50,4.20\n'
+        'E0,17/08/2024,Arsenal,Everton,2,0,1,0,1.80,3.50,4.20\n'
+        'E0,24/08/2024,Arsenal,Fulham,3,0,1,0,1.80,3.50,4.20\n'
+    )
+    fixtures = (
+        'Div,Date,Time,HomeTeam,AwayTeam,AvgH,AvgD,AvgA\n'
+        'E0,10/08/2099,15:00,Arsenal,Liverpool,1.80,3.50,4.20\n'
+        'E0,17/08/2099,15:00,Arsenal,Wolves,1.75,3.60,4.50\n'
+    )
+    serve(MODULE, lambda url: (fixtures if url == FIXTURES_URL else season).encode(ENCODING))
+    stats, _ = sources
+    snapshots = stats.get_data(items=[Item(url=INDEX[0][3], params=SEASON), Item(url=FIXTURES_URL, params=SEASON)])
+    upcoming = snapshots[snapshots['event_status'].eq('preplay') & snapshots['away_team'].isin(['Liverpool', 'Wolves'])]
+    assert upcoming['home_score_for_latest_avg'].tolist() == [LATEST_GOALS, LATEST_GOALS]
+
+
 def test_get_data_date_is_utc_kickoff(sources, serve):
     """Test the feed's UK kick-off time becomes a UTC instant, so a snapshot has a wall-clock address."""
     stats, _ = sources
     snapshots = _read(stats, serve, TIMED_FEED)
     preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('home_team')
-    assert preplay.loc['Arsenal', 'date'] == pd.Timestamp('2024-08-10 19:00')
-    assert preplay.loc['Liverpool', 'date'] == pd.Timestamp('2024-12-26 15:00')
+    assert preplay.loc['Arsenal', 'date'] == pd.Timestamp('2024-08-10 19:00', tz='UTC')
+    assert preplay.loc['Liverpool', 'date'] == pd.Timestamp('2024-12-26 15:00', tz='UTC')
 
 
 def test_get_data_addressable_in_wall_clock_time(sources, serve):
@@ -255,7 +277,7 @@ def test_get_data_addressable_in_wall_clock_time(sources, serve):
     snapshots = _read(stats, serve, TIMED_FEED)
     inplay = snapshots[snapshots['event_status'] == 'inplay'].set_index('home_team')
     moment = inplay.loc['Arsenal', 'date'] + pd.Timedelta(minutes=int(inplay.loc['Arsenal', 'event_time']))
-    assert moment == pd.Timestamp('2024-08-10 19:45')
+    assert moment == pd.Timestamp('2024-08-10 19:45', tz='UTC')
 
 
 def test_get_data_fixtures_without_season_file(sources, serve):
@@ -268,3 +290,21 @@ def test_get_data_fixtures_without_season_file(sources, serve):
     assert stats.filter(like='_avg').isna().all().all()
     assert set(odds['event_status']) == {'preplay'}
     assert set(odds['league']) == {'England'}
+
+
+def test_get_data_latest_form_missing_where_last_three_lack_statistics(sources, serve):
+    """Test a fixture after three played matches without statistics has no adjusted last-three form to carry."""
+    header = 'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,HS,AS,HST,AST,HC,AC,HY,AY,HR,AR,AvgH,AvgD,AvgA\n'
+    season = (
+        header + 'E0,10/08/2024,Arsenal,Chelsea,2,0,1,0,10,3,5,1,4,1,2,0,1,0,1.80,3.50,4.20\n'
+        'E0,17/08/2024,Arsenal,Everton,1,0,1,0,,,,,,,,,,,1.80,3.50,4.20\n'
+        'E0,24/08/2024,Arsenal,Fulham,1,0,1,0,,,,,,,,,,,1.80,3.50,4.20\n'
+        'E0,31/08/2024,Arsenal,Wolves,1,0,1,0,,,,,,,,,,,1.80,3.50,4.20\n'
+    )
+    fixtures = 'Div,Date,Time,HomeTeam,AwayTeam,AvgH,AvgD,AvgA\nE0,10/08/2099,15:00,Arsenal,Liverpool,1.80,3.50,4.20\n'
+    serve(MODULE, lambda url: (fixtures if url == FIXTURES_URL else season).encode(ENCODING))
+    stats, _ = sources
+    snapshots = stats.get_data(items=[Item(url=INDEX[0][3], params=SEASON), Item(url=FIXTURES_URL, params=SEASON)])
+    fixture = snapshots[snapshots['event_status'].eq('preplay') & snapshots['away_team'].eq('Liverpool')].iloc[0]
+    assert pd.isna(fixture['home_adj_score_for_latest_avg'])
+    assert fixture['home_adj_score_for_avg'] == pytest.approx(ADJUSTED_GOALS)

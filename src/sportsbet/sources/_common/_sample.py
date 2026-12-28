@@ -52,5 +52,4 @@ class SampleSource:
         frames = [pd.read_csv(io.BytesIO(content), compression='gzip') for content in contents]
         snapshots = pd.concat(frames, ignore_index=True)
         snapshots['date'] = pd.to_datetime(snapshots['date'], utc=True)
-        snapshots['event_time'] = pd.to_timedelta(snapshots['event_time'])
         return snapshots

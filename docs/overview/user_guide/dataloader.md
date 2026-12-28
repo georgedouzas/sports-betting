@@ -509,7 +509,7 @@ from sportsbet.dataloaders import DataLoader
 from sportsbet.sources import EuroLeagueStatsSource, OddsApiOddsSource
 
 dataloader = DataLoader(
-    param_grid={'league': ['Euroleague'], 'division': [1], 'year': [2025]},
+    param_grid={'league': ['EuroLeague'], 'division': [1], 'year': [2025]},
     stats=EuroLeagueStatsSource(),                       # free, no key
     odds=OddsApiOddsSource(key_env='ODDS_API_KEY', markets=['h2h']),      # yours
     odds_type='pinnacle',

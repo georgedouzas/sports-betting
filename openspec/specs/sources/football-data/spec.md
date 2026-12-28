@@ -54,18 +54,18 @@ to divisions 1 to 4, `C` to division 5, and other leagues keep their digit.
 
 ### Requirement: Kick-off instant
 
-The sources SHALL set `date` to the kick-off instant in UTC, read from the feed's `Date` and `Time` in UK time
-(`Europe/London`), as a timestamp without a time zone. A match without a `Time` MUST start at midnight UK time.
+The sources SHALL set `date` to the kick-off instant as a UTC timestamp, read from the feed's `Date` and `Time` in UK
+time (`Europe/London`). A match without a `Time` MUST start at midnight UK time.
 
 #### Scenario: Summer kick-off
 
 - **WHEN** the feed lists a match on 10/08/2024 at 20:00
-- **THEN** its `date` is `2024-08-10 19:00`
+- **THEN** its `date` is `2024-08-10 19:00` UTC
 
 #### Scenario: Winter kick-off
 
 - **WHEN** the feed lists a match on 26/12/2024 at 15:00
-- **THEN** its `date` is `2024-12-26 15:00`
+- **THEN** its `date` is `2024-12-26 15:00` UTC
 
 ### Requirement: Football-data statistics moments
 
@@ -92,9 +92,9 @@ league matches with no extra time, so the full-time score is the whole match.
 ### Requirement: Football-data form features
 
 Every row of a match SHALL carry, for the home and the away team, the mean over all earlier matches of the season
-(`_avg`) and over the last three (`_latest_avg`) of `league_points`, `adj_league_points`, `score_for`,
-`score_against`, `adj_score_for` and `adj_score_against`, such as `home_league_points_avg`, never including its own
-match. Only played matches and the numbers the feed carries SHALL count.
+(`_avg`) and over the last three earlier played matches (`_latest_avg`) of `league_points`, `adj_league_points`,
+`score_for`, `score_against`, `adj_score_for` and `adj_score_against`, such as `home_league_points_avg`, never
+including its own match. Only played matches and the numbers the feed carries SHALL count.
 
 #### Scenario: First match has no form
 
@@ -130,6 +130,12 @@ match. Only played matches and the numbers the feed carries SHALL count.
 - **GIVEN** a team that won its only played match and has two upcoming fixtures
 - **WHEN** the source transforms the season with its fixtures
 - **THEN** both upcoming matches carry a `league_points` average of 3 and a `score_for` average of that win's goals
+
+#### Scenario: The last three played matches
+
+- **GIVEN** a team that scored 1, 2 and 3 goals in its three played matches and has two upcoming fixtures
+- **WHEN** the source transforms the season with its fixtures
+- **THEN** both upcoming matches carry a `score_for_latest_avg` of 2
 
 ### Requirement: Football-data odds snapshots
 

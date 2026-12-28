@@ -309,7 +309,7 @@ BASKETBALL_GAMES = [('Alba Berlin', 'Zalgiris', 77, 87), ('Zalgiris', 'Alba Berl
 @pytest.fixture
 def basketball_snapshots() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return the long `(stats, odds)` snapshots of a basketball season, which cannot be drawn."""
-    identity = {'league': 'Euroleague', 'division': 1, 'year': 2025}
+    identity = {'league': 'EuroLeague', 'division': 1, 'year': 2025}
     stats, odds = [], []
     for index, (home, away, home_points, away_points) in enumerate(BASKETBALL_GAMES):
         date = pd.Timestamp('2024-10-03 16:45', tz='UTC') + pd.Timedelta(days=index)

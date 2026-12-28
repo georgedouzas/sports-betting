@@ -54,7 +54,7 @@ LEAGUES_MAPPING = {
     'soccer_sweden_allsvenskan': ('Sweden', 1),
     'soccer_switzerland_superleague': ('Switzerland', 1),
     'soccer_usa_mls': ('USA', 1),
-    'basketball_euroleague': ('Euroleague', 1),
+    'basketball_euroleague': ('EuroLeague', 1),
     'basketball_nba': ('NBA', 1),
     'basketball_wnba': ('WNBA', 1),
     'basketball_ncaab': ('NCAAB', 1),

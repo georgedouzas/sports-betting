@@ -7,12 +7,12 @@
 import pandas as pd
 
 from ...core import IDENTITY_COLS, OVERTIME, QUARTERS
+from ._form import _average_form
 
 DIVISION = 1
 PERIODS = [*QUARTERS, OVERTIME]
 PERIOD_SCORES = [f'{side}_score_{period}' for side in ('home', 'away') for period in PERIODS]
 FEATURES = ['score_for', 'score_against', 'wins']
-ROLLING_GAMES = 3
 
 
 def _build_form(games: pd.DataFrame) -> pd.DataFrame:
@@ -31,13 +31,9 @@ def _build_form(games: pd.DataFrame) -> pd.DataFrame:
         for side, other in (('home', 'away'), ('away', 'home'))
     ]
     form = pd.concat(sides).set_index(['team', 'date']).sort_index()
-
-    averages = [f'{col}_avg' for col in FEATURES]
-    latest = [f'{col}_latest_avg' for col in FEATURES]
-    form[averages] = form.groupby('team')[FEATURES].expanding().mean().to_numpy()
-    form[averages] = form.groupby('team')[averages].shift(1)
-    form[latest] = form.groupby('team')[FEATURES].rolling(window=ROLLING_GAMES, min_periods=1).mean().to_numpy()
-    form[latest] = form.groupby('team')[latest].shift(1)
+    to_date, latest = _average_form(form[FEATURES], form['score_for'].notna())
+    form[[f'{col}_avg' for col in FEATURES]] = to_date.to_numpy()
+    form[[f'{col}_latest_avg' for col in FEATURES]] = latest.to_numpy()
     return form.drop(columns=FEATURES).reset_index()
 
 

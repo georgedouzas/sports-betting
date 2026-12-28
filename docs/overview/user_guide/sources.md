@@ -204,6 +204,7 @@ class MyStatsSource(BaseStatsSource):
             home, away = games.loc[played, 'home_goals'], games.loc[played, 'away_goals']
             postplay = games.loc[played, IDENTITY].assign(
                 event_status='postplay', event_time=0,
+                home_form=games.loc[played, 'home_form'], away_form=games.loc[played, 'away_form'],
                 home_score=home, away_score=away,                           # the final score
                 home_score_regulation=home, away_score_regulation=away,     # the score of each period
             )
@@ -248,7 +249,9 @@ Follow four rules.
 2. `date` is the kick-off instant, in UTC. Resolve your feed's time zone at your boundary, so `date + event_time` is the
    wall-clock instant of a snapshot. That instant is the address an odds vendor is asked for. The feeds the library
    ships show how this varies: football-data publishes every league in UK time, which the library converts to UTC, while
-   the EuroLeague API already reports UTC. Check your feed's time zone before you trust it.
+   the EuroLeague API already reports UTC. Check your feed's time zone before you trust it. Return `date` as a UTC
+   timestamp and `event_time` as whole minutes, an integer. `get_data` checks both, with the identity columns, and
+   raises `pandera.errors.SchemaError` for a frame of other types.
 3. The upcoming matches are rows dated in the future, held by the items of the season in progress. A feed that lists
    them in a file of their own gives that file an item of the season in progress too.
 4. A credential never goes in an item's URL. Add it inside `get_data`, just before you `download`, so it is never saved.

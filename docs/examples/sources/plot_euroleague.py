@@ -38,7 +38,7 @@ sorted({param['year'] for param in params})[-5:]
 # Without odds there are no markets and nothing to predict, so `extract_train_data` stops and says so. The features are
 # still useful, so `extract_exploration_data` returns them on their own.
 
-dataloader = DataLoader(param_grid={'league': ['Euroleague'], 'year': [2024]}, stats=stats)
+dataloader = DataLoader(param_grid={'league': ['EuroLeague'], 'year': [2024]}, stats=stats)
 X = dataloader.extract_exploration_data()
 
 # %%

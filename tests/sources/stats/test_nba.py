@@ -16,6 +16,7 @@ HOME_POINTS = 120
 AWAY_POINTS = 96
 FORM_POINTS = 120
 OVERTIME_POINTS = 18
+LATEST_POINTS = 110
 
 
 def _event(date, home, away, home_points, away_points, *, played, season_type=2, competition='STD'):
@@ -157,7 +158,7 @@ def test_get_data_tipoff_is_feed_instant(nba, serve):
     """Test the tip-off is read as the UTC instant the feed publishes, never inferred from a local time."""
     snapshots = _read(nba, serve)
     tipoffs = snapshots.set_index('home_team')['date']
-    assert tipoffs['Boston Celtics'].iloc[0] == pd.Timestamp('2025-10-21 23:30')
+    assert tipoffs['Boston Celtics'].iloc[0] == pd.Timestamp('2025-10-21 23:30', tz='UTC')
 
 
 def test_get_data_excludes_exhibition(nba, serve):
@@ -272,3 +273,17 @@ def test_get_data_form_on_every_moment(nba, serve):
         'preplay': FORM_POINTS,
         'postplay': FORM_POINTS,
     }
+
+
+def test_get_data_postponed_game_takes_no_place_in_last_three(nba, serve):
+    """Test the last three of a team are its last three played games, a postponed game left out of the window."""
+    games = [
+        _event('2025-10-21T23:30Z', 'Boston Celtics', 'New York Knicks', 100, 90, played=True),
+        _event('2025-10-23T23:30Z', 'Boston Celtics', 'New York Knicks', 110, 90, played=True),
+        _event('2025-10-25T23:30Z', 'Boston Celtics', 'New York Knicks', 0, 0, played=False),
+        _event('2025-10-27T23:30Z', 'Boston Celtics', 'New York Knicks', 120, 90, played=True),
+        _event('2025-10-29T23:30Z', 'Boston Celtics', 'New York Knicks', 0, 0, played=False),
+    ]
+    snapshots = _read(nba, serve, json.dumps({'events': games}).encode())
+    last = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date').iloc[-1]
+    assert last['home_score_for_latest_avg'] == LATEST_POINTS
