@@ -68,6 +68,10 @@ The snapshots live in two long tables, `stats` and `odds`. The two tables share 
 interface. You pick a target moment. Every earlier snapshot becomes a feature, and the target outcome becomes the
 labels.
 
+A row carries each value as it stands at that moment. A team's form is known before kick-off and stays the same
+through the match, so the `preplay`, `inplay` and `postplay` rows of a match all carry it. A missing value means the
+value was not known at that moment.
+
 ### Everything is derived from the data
 
 A dataloader reads its snapshots and works out the layout from them.
@@ -76,7 +80,8 @@ A dataloader reads its snapshots and works out the layout from them.
 * the markets, from the odds value columns such as `moneyline_home_regulation` and `total_over_regulation`,
 * the features, from the stats value columns,
 * and for each value column, whether it is fixed within a match, so it keeps a bare name, or time varying, so it is
-  expanded per moment, and where it carries values.
+  expanded per moment, and where it carries values. A fixed column takes for each match the value of its first moment
+  that carries one.
 
 The library builds [pandera] schemas from the data and validates the data against them. A source may publish any
 columns in this long format, and the dataloader adapts. See [data of your own](#data-of-your-own).

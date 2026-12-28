@@ -159,6 +159,18 @@ def test_get_data_form_excludes_own_game(euroleague, serve):
     assert later['home_wins_avg'] == 1
 
 
+def test_get_data_form_on_every_moment(euroleague, serve):
+    """Test the post-play row of a completed game carries the form the game had before it started."""
+    snapshots = _read(euroleague, serve)
+    preplay = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date')
+    later = preplay[preplay['home_team'] == 'Panathinaikos Athens'].iloc[0]
+    game = snapshots[snapshots['date'].eq(later['date']) & snapshots['home_team'].eq('Panathinaikos Athens')]
+    assert game.set_index('event_status')['home_score_for_avg'].to_dict() == {
+        'preplay': FORM_POINTS,
+        'postplay': FORM_POINTS,
+    }
+
+
 def test_get_data_recorded_season_offline(euroleague, serve):
     """Test the first two rounds and the final of the 2025-26 season, as the API returned them, become snapshots."""
     serve(MODULE, lambda url: SAMPLE.read_bytes())

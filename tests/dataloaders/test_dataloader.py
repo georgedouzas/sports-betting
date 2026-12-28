@@ -31,6 +31,7 @@ IDENTITY = {'league': 'England', 'division': 1, 'year': 2025, 'home_team': 'A', 
 LATER = {'league': 'England', 'division': 1, 'year': 2025, 'home_team': 'C', 'away_team': 'D'}
 HALF_TIME = pd.Timedelta('45min')
 KICK_OFF = pd.Timedelta('0min')
+FORM = 1.5
 
 
 class _AmericanOddsSource(SampleSoccerOddsSource):
@@ -320,6 +321,15 @@ def test_extract_train_data_keeps_match_without_features():
     X, Y, O = build_snapshots_dataloader(stats, _odds([('preplay', KICK_OFF)]), odds_type='book').extract_train_data()
     assert len(X) == len(Y) == len(O) == MATCHES
     assert 'home_form' in X.columns
+
+
+def test_extract_train_data_fixed_feature_of_match_without_inplay_row():
+    """Test a fixed feature carried on every row reads its value for a match with no in-play row."""
+    stats = _stats().assign(home_form=FORM)
+    stats = stats[~(stats['event_status'].eq('inplay') & stats['date'].eq('2024-08-23'))]
+    odds = _odds([('preplay', KICK_OFF), ('inplay', HALF_TIME)])
+    X, _, _ = build_snapshots_dataloader(stats, odds, odds_type='book').extract_train_data()
+    assert X['home_form'].tolist() == [FORM, FORM]
 
 
 def test_extract_train_data_refuses_without_odds():

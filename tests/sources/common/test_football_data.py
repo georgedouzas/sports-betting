@@ -117,7 +117,7 @@ def test_get_data_postplay_carries_whole_match_and_regulation(sources, serve):
     stats, _ = sources
     snapshots = _read(stats, serve)
     postplay = snapshots[snapshots['event_status'] == 'postplay'].dropna(axis=1, how='all').set_index('home_team')
-    scores = [col for col in postplay.columns if 'score' in col]
+    scores = [col for col in postplay.columns if 'score' in col and not col.endswith('avg')]
     assert scores == ['home_score', 'away_score', 'home_score_regulation', 'away_score_regulation']
     assert postplay.loc['Chelsea', scores].tolist() == [1, 3, 1, 3]
 
@@ -168,6 +168,14 @@ def test_get_data_features_precede_match(sources, serve):
     preplay = snapshots[snapshots['event_status'] == 'preplay'].set_index('home_team')
     assert pd.isna(preplay.loc['Arsenal', 'home_league_points_avg'])
     assert preplay.loc['Chelsea', 'home_league_points_avg'] == 0
+
+
+def test_get_data_form_on_every_moment(sources, serve):
+    """Test every row of a match carries the form the match had at kick-off."""
+    stats, _ = sources
+    snapshots = _read(stats, serve)
+    chelsea = snapshots[snapshots['home_team'] == 'Chelsea'].set_index('event_status')
+    assert chelsea['home_league_points_avg'].to_dict() == {'preplay': 0, 'inplay': 0, 'postplay': 0}
 
 
 def test_get_data_adjusted_goals_weigh_each_statistic_once(sources, serve):

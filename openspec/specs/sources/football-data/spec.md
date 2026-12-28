@@ -69,10 +69,10 @@ The sources SHALL set `date` to the kick-off instant in UTC, read from the feed'
 
 ### Requirement: Football-data statistics moments
 
-`FootballDataStatsSource.get_data` SHALL return for each played match a `preplay` row at time zero with form features,
-an `inplay` row at 45 minutes with the half-time score when the feed has it, and a `postplay` row at time zero with
-the full-time score. The in-play and post-play rows MUST carry the running score as `home_score` and `away_score`.
-The feed's matches are league matches with no extra time, so the full-time score is the whole match.
+`FootballDataStatsSource.get_data` SHALL return for each played match a `preplay` row at time zero, an `inplay` row at
+45 minutes with the half-time score when the feed has it, and a `postplay` row at time zero with the full-time score.
+The in-play and post-play rows MUST carry the running score as `home_score` and `away_score`. The feed's matches are
+league matches with no extra time, so the full-time score is the whole match.
 
 #### Scenario: Every moment
 
@@ -91,7 +91,7 @@ The feed's matches are league matches with no extra time, so the full-time score
 
 ### Requirement: Football-data form features
 
-The pre-play row SHALL carry, for the home and the away team, the mean over all earlier matches of the season
+Every row of a match SHALL carry, for the home and the away team, the mean over all earlier matches of the season
 (`_avg`) and over the last three (`_latest_avg`) of `league_points`, `adj_league_points`, `score_for`,
 `score_against`, `adj_score_for` and `adj_score_against`, such as `home_league_points_avg`, never including its own
 match. Only played matches and the numbers the feed carries SHALL count.
@@ -105,6 +105,11 @@ match. Only played matches and the numbers the feed carries SHALL count.
 
 - **WHEN** Chelsea lost its first match and then plays at home
 - **THEN** that pre-play `home_league_points_avg` is 0
+
+#### Scenario: Form on every moment
+
+- **WHEN** Chelsea lost its first match and then plays at home
+- **THEN** the `preplay`, `inplay` and `postplay` rows of that match all carry `home_league_points_avg` 0
 
 #### Scenario: Adjusted goals count each statistic once
 

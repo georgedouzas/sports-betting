@@ -275,8 +275,8 @@ class MySchema(BaseStatsSchema):
     league: str = required_col()
     home_team: str = required_col()
     away_team: str = required_col()
-    home_goals: float = optional_col(['inplay', 'postplay'], fixed=False)   # varies by moment
-    home_form: float = optional_col(['preplay'], fixed=True)              # one value per match
+    home_goals: float = optional_col(['inplay', 'postplay'], fixed=False)            # varies by moment
+    home_form: float = optional_col(['preplay', 'inplay', 'postplay'], fixed=True)   # one value per match
 ```
 
 An odds schema is the same, with a `provider`.

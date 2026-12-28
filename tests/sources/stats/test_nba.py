@@ -260,3 +260,15 @@ def test_get_data_form_excludes_own_game(nba, serve):
     later = preplay[preplay['home_team'] == 'Boston Celtics'].iloc[1]
     assert later['home_score_for_avg'] == FORM_POINTS
     assert later['home_wins_avg'] == 1
+
+
+def test_get_data_form_on_every_moment(nba, serve):
+    """Test the post-play row of a completed game carries the form the game had before it started."""
+    snapshots = _read(nba, serve)
+    preplay = snapshots[snapshots['event_status'] == 'preplay'].sort_values('date')
+    later = preplay[preplay['home_team'] == 'Boston Celtics'].iloc[1]
+    game = snapshots[snapshots['date'].eq(later['date']) & snapshots['home_team'].eq('Boston Celtics')]
+    assert game.set_index('event_status')['home_score_for_avg'].to_dict() == {
+        'preplay': FORM_POINTS,
+        'postplay': FORM_POINTS,
+    }

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from types import NoneType
 from typing import Any, Self
@@ -462,27 +464,24 @@ class DataLoader:
         index_cols = self._list_identity_cols()
         feature_cols = [col for col in stats.columns if col not in self.stats_schema_.list_snapshot_cols()]
         X = stats.pivot_table(values=feature_cols, index=index_cols, columns=EVENT_COLS, aggfunc='first')
-        keep = [
-            (col, event_status, event_time)
-            for col, event_status, event_time in X.columns
-            if event_status in self.stats_schema_.get_col_metadata(col)['include']
-        ]
-        X = X[keep]
-        cols = pd.DataFrame(X.columns.tolist(), columns=['col', 'event_status', 'event_time'])
-        cols = cols.groupby(['col'], group_keys=False)[['col', 'event_status', 'event_time']].apply(
-            lambda group: (
-                group.iloc[:1] if self.stats_schema_.get_col_metadata(group.iloc[0]['col'])['fixed'] else group
-            ),
-        )
-        X = X[list(cols.itertuples(index=False, name=None))]
-        X.columns = [
+        keep = sorted(
             (
-                col
-                if self.stats_schema_.get_col_metadata(col)['fixed']
-                else self._build_column_name(col, event_status=event_status, event_time=event_time)
-            )
-            for col, event_status, event_time in X.columns
-        ]
+                (col, event_status, event_time)
+                for col, event_status, event_time in X.columns
+                if event_status in self.stats_schema_.get_col_metadata(col)['include']
+            ),
+            key=lambda moment: (moment[0], STATUS_RANK[moment[1]], moment[2]),
+        )
+        features = {}
+        for col, group in groupby(keep, key=itemgetter(0)):
+            moments = list(group)
+            if self.stats_schema_.get_col_metadata(col)['fixed']:
+                features[col] = X[moments].bfill(axis=1).iloc[:, 0]
+                continue
+            for _, event_status, event_time in moments:
+                name = self._build_column_name(col, event_status=event_status, event_time=event_time)
+                features[name] = X[(col, event_status, event_time)]
+        X = pd.DataFrame(features, index=X.index)
         matches = stats[index_cols].drop_duplicates().sort_values(index_cols).set_index(index_cols).index
         return X.reindex(matches)
 

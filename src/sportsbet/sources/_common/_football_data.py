@@ -653,7 +653,7 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
 
 
 def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Explode a wide modelling frame into long `stats` and `odds`, an unplayed match keeping only pre-play."""
+    """Explode a wide modelling frame into long `stats` and `odds`, each row with its form."""
     modelling = modelling.reset_index() if modelling.index.name == 'date' else modelling.copy()
     feature_cols = [col for col in modelling.columns if col.endswith('avg')]
 
@@ -667,7 +667,7 @@ def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
         else pd.Series(False, index=modelling.index)
     )
     if has_half:
-        inplay = modelling.loc[half_mask, IDENTITY_COLS].assign(
+        inplay = modelling.loc[half_mask, IDENTITY_COLS + feature_cols].assign(
             home_score=modelling.loc[half_mask, 'home_half_goals'].astype(int),
             away_score=modelling.loc[half_mask, 'away_half_goals'].astype(int),
             event_status='inplay',
@@ -678,7 +678,7 @@ def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
     full_mask = modelling['home_goals'].ge(0) & modelling['away_goals'].ge(0)
     home_goals = modelling.loc[full_mask, 'home_goals'].astype(int)
     away_goals = modelling.loc[full_mask, 'away_goals'].astype(int)
-    postplay = modelling.loc[full_mask, IDENTITY_COLS].assign(
+    postplay = modelling.loc[full_mask, IDENTITY_COLS + feature_cols].assign(
         home_score=home_goals,
         away_score=away_goals,
         home_score_regulation=home_goals,

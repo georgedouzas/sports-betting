@@ -5,6 +5,7 @@ import pandas as pd
 from sportsbet.sources import SampleSoccerStatsSource
 
 HALF_TIME = pd.Timedelta('45min')
+MIN_FORM_SHARE = 0.9
 
 
 def _read_statistics() -> pd.DataFrame:
@@ -38,3 +39,13 @@ def test_get_data_half_time_score_on_in_play_row():
     ]
     paired = played.merge(half_time, on=identity, how='left')
     assert paired[['home_score', 'away_score']].notna().all().all()
+
+
+def test_get_data_form_on_every_moment():
+    """Test the three rows of every match carry the same league points averages."""
+    statistics = _read_statistics()
+    identity = ['league', 'date', 'home_team', 'away_team']
+    form_cols = ['home_league_points_avg', 'away_league_points_avg']
+    form = statistics[form_cols]
+    pd.testing.assert_frame_equal(form, statistics.groupby(identity)[form_cols].transform('first'))
+    assert form.notna().mean().gt(MIN_FORM_SHARE).all()

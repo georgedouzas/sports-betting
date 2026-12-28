@@ -42,25 +42,25 @@ def _build_form(games: pd.DataFrame) -> pd.DataFrame:
 
 
 def _build_snapshots(games: pd.DataFrame) -> pd.DataFrame:
-    """Return the long snapshots of a season, an unplayed game keeping only its pre-play row."""
+    """Return the long snapshots of a season, each row with its form and an unplayed game pre-play only."""
     if games.empty:
         return games
     form = _build_form(games)
     feature_cols = [col for col in form.columns if col.endswith('avg')]
-    preplay = games[IDENTITY_COLS].copy()
     for side in ('home', 'away'):
-        sided = [f'{side}_{col}' for col in feature_cols]
-        side_form = form.rename(columns=dict(zip(feature_cols, sided, strict=True)))
-        preplay = preplay.merge(
-            side_form[['team', 'date', *sided]],
+        side_cols = [f'{side}_{col}' for col in feature_cols]
+        side_form = form.rename(columns=dict(zip(feature_cols, side_cols, strict=True)))
+        games = games.merge(
+            side_form[['team', 'date', *side_cols]],
             left_on=['date', f'{side}_team'],
             right_on=['date', 'team'],
             how='left',
         ).drop(columns='team')
-    preplay = preplay.assign(event_status='preplay', event_time=0)
+    sided = [f'{side}_{col}' for side in ('home', 'away') for col in feature_cols]
+    preplay = games[IDENTITY_COLS + sided].assign(event_status='preplay', event_time=0)
 
     played = games['home_points'].ge(0) & games['away_points'].ge(0)
-    postplay = games.loc[played, IDENTITY_COLS].assign(
+    postplay = games.loc[played, IDENTITY_COLS + sided].assign(
         home_score=games.loc[played, 'home_points'].astype(int),
         away_score=games.loc[played, 'away_points'].astype(int),
         event_status='postplay',
@@ -71,6 +71,5 @@ def _build_snapshots(games: pd.DataFrame) -> pd.DataFrame:
             postplay[col] = games.loc[played, col]
 
     snapshots = pd.concat([preplay, postplay], ignore_index=True)
-    sided = [f'{side}_{col}' for side in ('home', 'away') for col in feature_cols]
     order = ['event_status', 'event_time', *IDENTITY_COLS, 'home_score', 'away_score', *PERIOD_SCORES, *sided]
     return snapshots.reindex(columns=[col for col in order if col in snapshots.columns])
