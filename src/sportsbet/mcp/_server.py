@@ -11,13 +11,18 @@ from typing import Any
 
 import cloudpickle
 import pandas as pd
-from mcp.server.mcpserver import MCPServer
 from sklearn.model_selection import TimeSeriesSplit
 
 from ..dataloaders import DataLoader
 from ..evaluation import backtest as run_backtest
 from ..evaluation import load_bettor, save_bettor
 from ._builders import DEFAULT_KEY_ENV, build_bettor, build_dataloader
+
+try:
+    from mcp.server.mcpserver import MCPServer
+except ModuleNotFoundError as error:
+    msg = "The MCP server needs the `mcp` extra. Install it with `pip install 'sports-betting[mcp]'`."
+    raise ImportError(msg) from error
 
 server: MCPServer = MCPServer('sportsbet')
 
@@ -78,9 +83,17 @@ def _load_extraction(path: str) -> dict[str, Any]:
 
 
 def _read_available_params(selection: Selection) -> list[dict]:
-    """Return what can be selected."""
-    stats_source = build_dataloader(**selection).stats
-    return stats_source.get_all_params() if stats_source is not None else []
+    """Return what can be selected among the leagues, divisions and years the selection names."""
+    dataloader = build_dataloader(**selection)
+    if dataloader.stats is None:
+        return []
+    grids = [{}] if dataloader.param_grid is None else dataloader.param_grid
+    grids = grids if isinstance(grids, list) else [grids]
+    return [
+        params
+        for params in dataloader.stats.get_all_params()
+        if any(all(params.get(name) in values for name, values in grid.items()) for grid in grids)
+    ]
 
 
 def _read_odds_types(selection: Selection) -> list[str]:
