@@ -608,7 +608,8 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
         3 * (features_data['adj_goals_for'] > features_data['adj_goals_against'] + DRAW_MARGIN)
         + 1.0 * (np.abs(features_data['adj_goals_for'] - features_data['adj_goals_against']) <= DRAW_MARGIN)
     ).where(features_data[['adj_goals_for', 'adj_goals_against']].notna().all(axis=1))
-    features_data = features_data[list(FEATURES)].rename(columns=FEATURES)
+    features = [col for col in FEATURES if not col.startswith('adj_') or features_data[col].notna().any()]
+    features_data = features_data[features].rename(columns=FEATURES)
 
     features_cols = features_data.columns
     features_avg_cols = [f'{col}__avg' for col in features_cols]
