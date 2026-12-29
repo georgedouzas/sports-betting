@@ -1,6 +1,21 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 16.1.0 -> 17.0.0
+Rationale: Hold the dataloader to the contract it needs. The Project Profile required the dataloaders to keep the
+scikit-learn estimator surface, `get_params` and `set_params` included, which no dataloader has had. A dataloader makes
+data rather than fitting a model, so it cannot sit in a grid search or a pipeline, and nothing in the library or the MCP
+tools needs its parameters (#176). The Profile also named the source contract and a builder that were removed,
+`list_index_items`, `read_catalogue`, `to_snapshots` and `build_extraction_settings` among them, and now names the
+current ones (#177). MAJOR: the ecosystem contract is redefined.
+
+Modified sections:
+  - Project Profile: the scikit-learn estimator contract binds the bettors alone, the source contract names
+    `get_items`, `get_data`, `get_all_params`, `required_params` and `default_odds_type`, and the builders are
+    `build_dataloader` and `build_bettor`.
+  - Tests: the counter-example calls the current source methods.
+
+---- history ----
 Version change: 16.0.0 -> 16.1.0
 Rationale: Name every source one way. The sources were named for their vendor and kind three ways, `FootballDataStats`,
 `SampleSoccerOdds` and `OddsApi`, and went by a second name in the MCP server, `football-data` and `odds-api`. A source
@@ -800,10 +815,10 @@ A vague name, a private import, and a call that reaches the network.
 ```python
 def test_fixtures():
     """Test the fixtures."""
-    from sportsbet.sources._base import fetch_payloads
+    from sportsbet.sources._fetcher import download
 
     source = FootballDataStatsSource()
-    assert source.read_catalogue(fetch_payloads(source.list_index_items(), str))
+    assert download([item.url for item in source.get_items()])
 ```
 
 Rationale:
@@ -1651,10 +1666,11 @@ A contributor reads the repository before they read this file, so what they find
 ### Project Profile
 
 - Every rule below MUST bind the sports-betting repository alone.
-- Ecosystem contract: the estimators, the dataloaders and the bettors, MUST conform to the scikit-learn estimator
-  contract, keeping the surface of `fit`, `predict`, `predict_proba`, `bet`, `score`, `get_params`, and `set_params`.
-  Sources MUST implement the source-plugin contract of `list_index_items`, `read_catalogue`, `list_required_items`,
-  `list_fixtures_items`, `to_snapshots`, and `request_url`.
+- Ecosystem contract: the bettors MUST conform to the scikit-learn estimator contract, keeping the surface of `fit`,
+  `predict`, `predict_proba`, `bet`, `score`, `get_params`, and `set_params`. A dataloader makes data rather than fitting
+  a model, so it MUST NOT be held to that contract. Sources MUST implement the source contract of `get_items`,
+  `get_data` and `get_all_params` through `_get_items` and `_get_data`, declaring `name`, `sport` and
+  `required_params`, and an odds source MUST declare `default_odds_type`.
 - Application concerns: a model, a model key, a model choice, or an agent loop MUST NOT enter the package.
 - Delivery surfaces: the surfaces MUST be the Python API and the MCP server (`sportsbet-mcp`).
 - Schema validation: the boundary frames, the training data, the fixtures, and the odds, MUST be validated against a
@@ -1676,8 +1692,7 @@ A contributor reads the repository before they read this file, so what they find
 - Style: the line length MUST be 120, the docstrings MUST be Google style, and `black` MUST run with
   skip-string-normalization.
 - Package layering: the layers MUST be `core`, then the domain packages `sources`, `dataloaders` and `evaluation`, then
-  the surface `mcp`, and the builders MUST be `build_dataloader`, `build_extraction_settings` and `build_bettor`, in
-  `mcp`.
+  the surface `mcp`, and the builders MUST be `build_dataloader` and `build_bettor`, in `mcp`.
 - Named exceptions: `core/_errors.py` MUST define `BuildError` and `NotExtractedError`, and `sportsbet.core` MUST be the
   one surface that offers them. The dataloaders and the evaluation package MUST raise the `ValueError` and `TypeError`
   the scikit-learn contract expects for invalid input, since the ecosystem contract wins where the two disagree. A state
@@ -1707,4 +1722,4 @@ Rationale:
 One repo-specific section keeps the body portable. A reader of another repository reads the same rules and a different
 profile.
 
-**Version**: 16.1.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-27
+**Version**: 17.0.0 | **Ratified**: 2026-07-08 | **Last Amended**: 2026-12-29
