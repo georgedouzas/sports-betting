@@ -20,6 +20,7 @@ from ._builders import DEFAULT_KEY_ENV, build_bettor, build_dataloader
 
 try:
     from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
 except ModuleNotFoundError as error:
     msg = "The MCP server needs the `mcp` extra. Install it with `pip install 'sports-betting[mcp]'`."
     raise ImportError(msg) from error
@@ -30,8 +31,14 @@ Selection = dict[str, Any]
 
 
 async def _offload[Answer](work: Callable[..., Answer], *args: object) -> Answer:
-    """Run the work in a thread, off the tool's event loop."""
-    return await asyncio.to_thread(work, *args)
+    """Run the work in a thread, off the tool's event loop, raising its error as one the client is told about.
+
+    The server sends a client the message of a `ToolError` alone, and the name of the tool for any other error.
+    """
+    try:
+        return await asyncio.to_thread(work, *args)
+    except Exception as error:
+        raise ToolError(str(error)) from error
 
 
 def _to_records(frame: pd.DataFrame | None) -> list[dict[str, Any]]:
