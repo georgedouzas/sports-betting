@@ -177,7 +177,7 @@ def backtest(
     _check_is_dataframe(Y, 'Y')
     _check_is_dataframe(O, 'O')
 
-    indices = np.argsort(X.index)
+    indices = np.argsort(X.index, kind='stable')
     X, Y, O = X.iloc[indices], Y.iloc[indices], O.iloc[indices]
 
     if cv is None:
