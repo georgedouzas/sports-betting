@@ -201,7 +201,11 @@ class BaseBettor(MultiOutputMixin, ClassifierMixin, BaseEstimator, metaclass=ABC
             error_msg = 'Parameter `betting_markets` should be a list of betting market names.'
             raise TypeError(error_msg)
         elif not set(self.betting_markets).issubset(markets):
-            error_msg = 'Parameter `betting_markets` does not contain valid names.'
+            absent = [market for market in self.betting_markets if market not in markets]
+            error_msg = (
+                f'Parameter `betting_markets` names markets `Y` does not hold: {absent}. '
+                f'The markets of `Y` are {markets}.'
+            )
             raise ValueError(error_msg)
         else:
             self.betting_markets_ = np.array(self.betting_markets)

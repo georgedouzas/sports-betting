@@ -72,7 +72,7 @@ Wherever a bettor reads `O`, `O` MUST be a DataFrame, or `TypeError` SHALL be ra
 ### Requirement: Betting markets
 `betting_markets` SHALL select markets by base name, the part of a column before the first `__`. `None` SHALL select
 every market of `Y` in column order. A value that is not a list, or an empty list, SHALL raise `TypeError` at fit. A
-name absent from `Y` SHALL raise `ValueError` at fit. After fit, `betting_markets_` SHALL hold the selected names and
+name absent from `Y` SHALL raise `ValueError` at fit, naming the absent names and the markets of `Y`. After fit, `betting_markets_` SHALL hold the selected names and
 `feature_names_out_` the matching `Y` columns.
 
 #### Scenario: Default markets
@@ -90,7 +90,7 @@ name absent from `Y` SHALL raise `ValueError` at fit. After fit, `betting_market
 
 #### Scenario: An unknown market
 - **WHEN** the user fits a bettor with `betting_markets=['not_a_market']`
-- **THEN** a `ValueError` is raised whose message contains `does not contain valid names`
+- **THEN** a `ValueError` is raised whose message names `not_a_market` and lists the markets of `Y`
 
 ### Requirement: Cash and stake
 `init_cash` SHALL default to `10000.0`, and MUST be an `int` or a `float` greater than zero, or `fit` SHALL raise
