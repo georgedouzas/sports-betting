@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 <!-- insertion marker -->
+## [0.17.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.17.0) - 2026-12-29
+
+<small>[Compare with 0.16.0](https://github.com/georgedouzas/sports-betting/compare/0.16.0...0.17.0)</small>
+
 ## [0.16.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.16.0) - 2026-12-28
 
 <small>[Compare with 0.15.1](https://github.com/georgedouzas/sports-betting/compare/0.15.1...0.16.0)</small>
@@ -104,6 +108,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Chore
 
+- Release 0.16.0 ([5747057](https://github.com/georgedouzas/sports-betting/commit/5747057e52fe07608b13b6a156bae51797a349b6) by georgedouzas).
 - drop the unfinished execution rebuild, superseded by remove-execution ([24bc1be](https://github.com/georgedouzas/sports-betting/commit/24bc1be01cde61b6ed9377ce56066963c1da1897) by georgedouzas).
 - update the copier template to 2.3.0 and the mcp server library to 2.3 ([b913e71](https://github.com/georgedouzas/sports-betting/commit/b913e71b01c320397cf508fde7348befc795bd8d) by georgedouzas).
 - move from Spec Kit to OpenSpec ([1144171](https://github.com/georgedouzas/sports-betting/commit/1144171e7de8ee7c19ff7af92ce6941fbe238f3b) by georgedouzas).
