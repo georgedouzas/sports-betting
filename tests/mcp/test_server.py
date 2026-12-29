@@ -10,6 +10,8 @@ import sys
 
 import pandas as pd
 import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import backtest
@@ -61,6 +63,32 @@ def test_server_without_mcp_extra_names_it(monkeypatch):
     monkeypatch.setitem(sys.modules, 'mcp', None)
     with pytest.raises(ImportError, match=r"pip install 'sports-betting\[mcp\]'"):
         importlib.import_module('sportsbet.mcp')
+
+
+async def _call_over_stdio(name, arguments):
+    """Call a tool of a server started the way a client starts it, and return the result the client receives."""
+    command = StdioServerParameters(command=sys.executable, args=['-c', 'from sportsbet.mcp import run; run()'])
+    async with stdio_client(command) as (read, write), ClientSession(read, write) as session:
+        await session.initialize()
+        return await session.call_tool(name, arguments)
+
+
+def test_server_client_receives_reason_of_failure():
+    """Test a client is told why a tool failed, in the message the library raised."""
+    result = asyncio.run(_call_over_stdio('available_params', {'stats': 'unknown'}))
+    assert result.is_error
+    assert [content.text for content in result.content] == [
+        'Error executing tool available_params: `unknown` is not a statistics source. '
+        'Available: euro_league, football_data, nba.',
+    ]
+
+
+def test_server_unknown_model_named_in_error(offline_dataloader, tmp_path):
+    """Test a model that does not exist fails with a message naming it and showing how to write one."""
+    saved = str(tmp_path / 'dataloader.pkl')
+    _call('extract_train_data', **SELECTION, output=saved)
+    with pytest.raises(Exception, match=r'Error executing tool backtest: .*`wishful`.*OddsComparisonBettor'):
+        _call('backtest', dataloader=saved, model='wishful')
 
 
 def test_server_lists_every_tool():
