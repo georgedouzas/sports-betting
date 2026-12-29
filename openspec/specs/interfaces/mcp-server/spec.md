@@ -10,13 +10,19 @@ turn a tool's text arguments into a dataloader, extraction settings and a bettor
 
 ### Requirement: Server entry point
 The library SHALL install a `sportsbet-mcp` console command that runs an MCP server named `sportsbet` over standard
-input and output. The server SHALL require the `mcp` extra, installed with `pip install 'sports-betting[mcp]'`. The
-Python module `sportsbet.mcp` SHALL expose the server as `server` and the command as `run`.
+input and output. The server SHALL require the `mcp` extra, installed with `pip install 'sports-betting[mcp]'`.
+Without it, importing `sportsbet.mcp` SHALL raise `ImportError` naming that command. The Python module `sportsbet.mcp`
+SHALL expose the server as `server` and the command as `run`.
 
 #### Scenario: The server lists its tools
 - **GIVEN** the `mcp` extra is installed
 - **WHEN** a client lists the tools of `sportsbet.mcp.server`
 - **THEN** it receives the tools of this capability
+
+#### Scenario: The missing extra is named
+- **GIVEN** the `mcp` package is not installed
+- **WHEN** a caller imports `sportsbet.mcp`
+- **THEN** an `ImportError` is raised whose message contains `pip install 'sports-betting[mcp]'`
 
 ### Requirement: Tool set
 The server SHALL offer, in this order, `available_params`, `odds_types`, `extract_train_data`,
@@ -69,12 +75,19 @@ frame columns and not the frame index.
 
 ### Requirement: available_params
 `available_params` SHALL take the data selection arguments and return a list of objects, each one a league, division
-and season combination the statistics source publishes.
+and season combination the statistics source publishes. It SHALL return only the combinations whose league, division
+and year are among the `leagues`, `divisions` and `years` it is given, and a selection argument left out SHALL allow
+every value.
 
 #### Scenario: Parameters are returned
 - **WHEN** a client calls `available_params` with `stats='football_data'`, `odds='football_data'` and
   `leagues=['England']`
 - **THEN** the result is a non-empty list
+- **AND** every object in it has `league` `England`
+
+#### Scenario: No selection lists everything
+- **WHEN** a client calls `available_params` with `stats='football_data'` alone
+- **THEN** the result equals the statistics source's `get_all_params()`
 
 ### Requirement: odds_types
 `odds_types` SHALL take the data selection arguments, download the selected data, and return the sorted list of odds

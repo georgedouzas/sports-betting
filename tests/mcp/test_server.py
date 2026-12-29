@@ -4,7 +4,9 @@ The surface it replaces had no tests at all, which is most of why it was replace
 """
 
 import asyncio
+import importlib
 import inspect
+import sys
 
 import pandas as pd
 import pytest
@@ -12,7 +14,7 @@ import pytest
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import backtest
 from sportsbet.mcp import server
-from sportsbet.sources import OddsApiOddsSource
+from sportsbet.sources import OddsApiOddsSource, SampleSoccerStatsSource
 
 SELECTION = {'stats': 'football_data', 'odds': 'football_data', 'leagues': ['England']}
 TOOLS = [
@@ -50,6 +52,15 @@ def _tools():
 def _parameters(callable_):
     """Return the parameters of an API callable that a tool should be able to reach."""
     return {name for name in inspect.signature(callable_).parameters if name not in UNREACHABLE}
+
+
+def test_server_without_mcp_extra_names_it(monkeypatch):
+    """Test importing the server without the `mcp` package says which extra to install."""
+    for name in [name for name in sys.modules if name == 'mcp' or name.startswith(('mcp.', 'sportsbet.mcp'))]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, 'mcp', None)
+    with pytest.raises(ImportError, match=r"pip install 'sports-betting\[mcp\]'"):
+        importlib.import_module('sportsbet.mcp')
 
 
 def test_server_lists_every_tool():
@@ -95,6 +106,17 @@ def test_extract_train_data_opens_own_event_loop(monkeypatch):
     monkeypatch.setattr('sportsbet.mcp._server.build_dataloader', lambda **selection: _Dataloader())
     _call('extract_train_data', **SELECTION)
     assert opened
+
+
+def test_available_params_keeps_selection(offline_dataloader):
+    """Test only the params of the selected leagues are listed."""
+    expected = [params for params in SampleSoccerStatsSource().get_all_params() if params['league'] == 'England']
+    assert _call('available_params', **SELECTION) == expected
+
+
+def test_available_params_without_selection_lists_everything(offline_dataloader):
+    """Test every param is listed when nothing is selected."""
+    assert _call('available_params', stats='football_data') == SampleSoccerStatsSource().get_all_params()
 
 
 def test_server_journey_to_value_bets(offline_dataloader, tmp_path):
