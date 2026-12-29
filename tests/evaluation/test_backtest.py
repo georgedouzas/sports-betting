@@ -47,6 +47,7 @@ RECORDED_BACKTEST = {
 }
 
 DAILY_SCORE = 1.146740496606021
+ALPHA = 0.03
 
 BETTING_DAYS = [44, 40]
 
@@ -138,6 +139,17 @@ def test_backtest_returns_per_period_results(bettor):
     assert len(results) == cv.get_n_splits()
     assert 'Number of bets' in results.columns
     assert any(col.startswith('Yield percentage per bet') for col in results.columns)
+
+
+def test_backtest_rows_sharing_date_keep_order():
+    """Test the splits are those of `X` as given, so matches sharing a kick-off time stay in their split."""
+    cv = TimeSeriesSplit(n_splits=3)
+    results = backtest(OddsComparisonBettor(alpha=ALPHA), X_train, Y_train, O_train, cv=cv, n_jobs=1)
+    own = []
+    for train, test in cv.split(X_train):
+        bettor = OddsComparisonBettor(alpha=ALPHA).fit(X_train.iloc[train], Y_train.iloc[train], O_train.iloc[train])
+        own.append(int(np.asarray(bettor.bet(X_train.iloc[test], O_train.iloc[test])).sum()))
+    assert results['Number of bets'].tolist() == own
 
 
 def test_backtest_fixed_stake_reproduces_recorded_results():
