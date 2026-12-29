@@ -162,11 +162,17 @@ def test_fit_betting_markets_raise_type_error(betting_markets):
         bettor.fit(X_train, Y_train)
 
 
-@pytest.mark.parametrize('betting_markets', [['not_a_market'], ['moneyline_home_regulation', 'unknown']])
-def test_fit_betting_markets_raise_value_error(betting_markets):
-    """Test raising an error on the wrong betting markets value."""
+@pytest.mark.parametrize(
+    ('betting_markets', 'absent'),
+    [(['not_a_market'], ['not_a_market']), (['moneyline_home_regulation', 'unknown'], ['unknown'])],
+)
+def test_fit_betting_markets_raise_value_error(betting_markets, absent):
+    """Test an unknown betting market is refused, naming it and the markets of `Y`."""
     bettor = TestBettor(betting_markets=betting_markets)
-    msg = re.escape('Parameter `betting_markets` does not contain valid names.')
+    markets = list(dict.fromkeys(col.split('__')[0] for col in Y_train.columns))
+    msg = re.escape(
+        f'Parameter `betting_markets` names markets `Y` does not hold: {absent}. The markets of `Y` are {markets}.',
+    )
     with pytest.raises(ValueError, match=msg):
         bettor.fit(X_train, Y_train)
 
