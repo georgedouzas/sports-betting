@@ -17,27 +17,60 @@ from yarl import URL
 
 ENCODING = 'ISO-8859-1'
 FILE_SCHEME = 'file://'
+RETRIED_STATUSES = frozenset({429, 502, 503, 504})
+RETRY_WAITS = (1, 2, 4)
+MAX_RETRY_AFTER = 60
+
+
+async def _sleep(seconds: float) -> None:
+    """Wait the given seconds before a request is sent again."""
+    await asyncio.sleep(seconds)
+
+
+def _hide_query(error: aiohttp.ClientResponseError, url: str) -> aiohttp.ClientResponseError:
+    """Return the error of a response, naming its URL without the query, so a credential in it never shows."""
+    shown = URL(urlunparse(urlparse(url)._replace(query='')))
+    request_info = aiohttp.RequestInfo(
+        url=shown,
+        method=error.request_info.method,
+        headers=CIMultiDictProxy(CIMultiDict()),
+        real_url=shown,
+    )
+    return aiohttp.ClientResponseError(request_info, (), status=error.status, message=error.message)
+
+
+def _retry_wait(error: aiohttp.ClientResponseError, wait: float) -> float:
+    """Return the seconds to wait before asking again, the server's `Retry-After` if it names one."""
+    named = error.headers.get('Retry-After', '') if error.headers is not None else ''
+    return min(int(named), MAX_RETRY_AFTER) if named.isdigit() else wait
+
+
+async def _read_remote_content(client: aiohttp.ClientSession, url: str) -> str:
+    """Return the text of a URL, read over the network in one request."""
+
+    async with client.get(url) as response:
+        return await response.text(encoding=ENCODING)
 
 
 async def _download_remote_content(client: aiohttp.ClientSession, url: str) -> str:
-    """Return the text of a URL, read over the network, naming it without its query if the server answers an error."""
+    """Return the text of a URL, asking again after a failure that passes.
+
+    A failure that passes is a status of `RETRIED_STATUSES`, a dropped connection or a timeout. Any other error status
+    raises at once, naming the URL without its query.
+    """
+    for wait in RETRY_WAITS:
+        try:
+            return await _read_remote_content(client, url)
+        except aiohttp.ClientResponseError as error:
+            if error.status not in RETRIED_STATUSES:
+                raise _hide_query(error, url) from None
+            await _sleep(_retry_wait(error, wait))
+        except (aiohttp.ClientConnectionError, TimeoutError):
+            await _sleep(wait)
     try:
-        async with client.get(url) as response:
-            return await response.text(encoding=ENCODING)
+        return await _read_remote_content(client, url)
     except aiohttp.ClientResponseError as error:
-        shown = URL(urlunparse(urlparse(url)._replace(query='')))
-        request_info = aiohttp.RequestInfo(
-            url=shown,
-            method=error.request_info.method,
-            headers=CIMultiDictProxy(CIMultiDict()),
-            real_url=shown,
-        )
-        raise aiohttp.ClientResponseError(
-            request_info,
-            (),
-            status=error.status,
-            message=error.message,
-        ) from None
+        raise _hide_query(error, url) from None
 
 
 async def _download_remote_contents(urls: list[str]) -> list[str]:
@@ -59,7 +92,10 @@ def download(urls: list[str]) -> list[bytes]:
     r"""Download the content behind each URL, in the order given.
 
     A `file://` URL is read from disk and the rest over the network, all at once. A URL given twice is downloaded
-    once. An error status raises, naming the URL without its query string, so a credential in the query never shows.
+    once. A request that fails in a way that passes, a status of 429, 502, 503 or 504, a dropped connection or a
+    timeout, is sent again up to three times, after 1, 2 and 4 seconds or the seconds the server's `Retry-After` names,
+    at most 60. Any other error status raises at once, naming the URL without its query string, so a credential in the
+    query never shows.
 
     Args:
         urls:
