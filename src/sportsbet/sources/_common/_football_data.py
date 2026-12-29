@@ -449,6 +449,7 @@ HANDICAP_SIZE = 'size_of_handicap_home_team'
 SPREAD_MARKETS = ['spread_home_regulation', 'spread_away_regulation']
 TOTAL_MARKETS = ['total_over_regulation', 'total_under_regulation']
 LINES = ['total_line_regulation', 'spread_line_regulation']
+LINE_MARKETS = {'total_line_regulation': TOTAL_MARKETS, 'spread_line_regulation': SPREAD_MARKETS}
 SCORES = ['home_score', 'away_score']
 PERIOD_SCORES = ['home_score_regulation', 'away_score_regulation']
 PROVIDERS = ['market_average', 'market_maximum']
@@ -711,10 +712,20 @@ def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
         )
         provider_odds['spread_line_regulation'] = line.where(provider_odds[SPREAD_MARKETS].notna().any(axis=1))
         provider_odds.loc[line.isna(), SPREAD_MARKETS] = np.nan
+        priced = [market for market in MARKETS if provider_odds[market].notna().any()]
+        if not priced:
+            continue
+        lines = [line for line, markets in LINE_MARKETS.items() if set(markets) & set(priced)]
+        provider_odds = provider_odds[IDENTITY_COLS + priced + lines]
         provider_odds = provider_odds.assign(provider=provider, event_status='preplay', event_time=0)
         odds_frames.append(provider_odds)
-    odds = pd.concat(odds_frames, ignore_index=True)
-    odds = odds.reindex(columns=['event_status', 'event_time', *IDENTITY_COLS, 'provider', *MARKETS, *LINES])
+    order = ['event_status', 'event_time', *IDENTITY_COLS, 'provider', *MARKETS, *LINES]
+    odds = (
+        pd.concat(odds_frames, ignore_index=True)
+        if odds_frames
+        else pd.DataFrame(columns=order[: -len(MARKETS + LINES)])
+    )
+    odds = odds.reindex(columns=[col for col in order if col in odds.columns])
     return stats, odds
 
 

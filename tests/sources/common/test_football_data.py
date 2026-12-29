@@ -166,6 +166,7 @@ def test_get_data_zero_price_missing(sources, serve):
     feed = (
         'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA,AHh,AvgAHH,AvgAHA\n'
         'E0,10/08/2024,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20,-0.5,1.95,0\n'
+        'E0,11/08/2024,Liverpool,Everton,0,0,0,0,1.50,4.00,6.00,-1,1.90,1.95\n'
     )
     _, odds = sources
     average = _read(odds, serve, feed).query('provider == "market_average"').set_index('home_team')
@@ -231,6 +232,14 @@ def test_get_data_missing_statistics_leave_no_adjusted_form(sources, serve):
     second = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team').loc['Liverpool']
     assert second['home_score_for_avg'] == pytest.approx(2.0)
     assert snapshots.filter(like='_adj_').columns.tolist() == []
+
+
+def test_get_data_moneyline_alone_writes_no_other_market(sources, serve):
+    """Test a season priced on the moneyline alone carries no total or spread market or line column."""
+    _, odds = sources
+    snapshots = _read(odds, serve, GOALS_FEED)
+    markets = [col for col in snapshots.columns if is_market(col) or col.endswith('_line_regulation')]
+    assert markets == ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 
 
 def test_get_data_mixed_seasons_keep_adjusted_form_where_it_exists(sources, serve):

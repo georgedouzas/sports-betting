@@ -342,6 +342,14 @@ A feed loses a result now and then. scikit-learn needs a value in `y`, so the da
 feed never recorded. It drops the match's `X`, `Y` and `O` rows together, so the three stay aligned. This concerns the
 targets. Missing features stay missing, for the model to handle.
 
+### The markets a dataloader predicts
+
+The markets of `Y` and `O` are the ones the provider of `odds_type` prices in every selected season, listed as
+`targets_`. A market no match of a season is priced on would be a target missing on every row, and every row of that
+season would be dropped. Some football-data leagues, such as Argentina, are priced on the moneyline alone. A selection of
+England and Argentina therefore predicts the three moneyline markets and keeps the matches of both leagues. Select the
+England seasons alone to predict the totals and spreads as well.
+
 ### The `odds_type` parameter
 
 `odds_type` selects the provider used for `O_train`, the one whose prices you bet at. Its lines also settle the
