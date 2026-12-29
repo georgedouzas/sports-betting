@@ -6,6 +6,7 @@ import pytest
 
 from sportsbet.core import (
     Market,
+    compute_implied_probabilities,
     compute_unit_returns,
     convert_odds,
     group_markets,
@@ -26,6 +27,10 @@ BASKETBALL_QUARTERS = {
     'away_score_third_quarter': [20],
     'away_score_fourth_quarter': [24],
 }
+
+
+MONEYLINE = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
+TOTAL = ['total_over_regulation', 'total_under_regulation']
 
 
 def regulation(home, away):
@@ -209,6 +214,29 @@ def test_group_markets_orders_sides_and_skips_other_names():
     """Test the sides are ordered and a name outside the grammar is left out."""
     markets = ['moneyline_away_game', 'btts_yes', 'moneyline_home_game']
     assert group_markets(markets) == [['moneyline_home_game', 'moneyline_away_game']]
+
+
+def test_compute_implied_probabilities_removes_margin_proportionally():
+    """Test each group sums to 1, a share of its inverse prices, and a market in no group keeps its inverse price."""
+    prices = pd.DataFrame([[2.0, 3.5, 4.0, 1.8, 2.0, 1.25]], columns=[*MONEYLINE, *TOTAL, 'btts_yes'])
+    moneyline = [1 / 2.0, 1 / 3.5, 1 / 4.0]
+    total = [1 / 1.8, 1 / 2.0]
+    expected = pd.DataFrame(
+        [[*(value / sum(moneyline) for value in moneyline), *(value / sum(total) for value in total), 1 / 1.25]],
+        columns=prices.columns,
+    )
+    pd.testing.assert_frame_equal(compute_implied_probabilities(prices), expected)
+
+
+def test_compute_implied_probabilities_missing_price_leaves_group_missing():
+    """Test a group with a missing price is missing in every column, and the other groups are not."""
+    prices = pd.DataFrame([[2.0, 3.5, 4.0, 1.8, np.nan]], columns=[*MONEYLINE, *TOTAL])
+    probabilities = compute_implied_probabilities(prices)
+    expected = pd.DataFrame(
+        [[*compute_implied_probabilities(prices[MONEYLINE]).iloc[0], np.nan, np.nan]],
+        columns=prices.columns,
+    )
+    pd.testing.assert_frame_equal(probabilities, expected)
 
 
 def test_convert_odds_american_prices():

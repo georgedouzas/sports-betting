@@ -38,6 +38,7 @@ class _OddsSource(BaseOddsSource):
     """An odds source holding one season."""
 
     name = 'odds'
+    default_odds_type = 'acme'
 
     def _get_items(self, param_grid):
         return [Item(url='file:///odds.csv', params=ENGLAND)]
@@ -71,6 +72,7 @@ class _DatedOddsSource(BaseOddsSource):
     """An odds source that cannot list its kick-offs, so every grid names them, recording the grids it is given."""
 
     name = 'dated'
+    default_odds_type = 'acme'
     required_params: ClassVar[list[str]] = ['date']
 
     def __init__(self):
@@ -132,6 +134,29 @@ def test_base_source_shipped_names_follow_vendor_and_kind():
         vendor = cls.__name__.removesuffix(f'{kind}Source')
         assert cls.__name__ == f'{vendor}{kind}Source'
         assert cls.name == re.sub(r'(?<=[a-z])(?=[A-Z])', '_', vendor).lower()
+
+
+def test_base_odds_source_refuses_class_without_default_odds_type():
+    """Test a concrete odds source that declares no default odds type is refused when its class is defined."""
+    with pytest.raises(TypeError, match='`_UndefaultedOddsSource` declares no `default_odds_type`'):
+
+        class _UndefaultedOddsSource(BaseOddsSource):
+            name = 'undefaulted'
+
+            def _get_items(self, param_grid):
+                return []
+
+            def _get_data(self, items):
+                return pd.DataFrame()
+
+
+def test_base_odds_source_abstract_subclass_needs_no_default_odds_type():
+    """Test an odds base of your own that leaves the data abstract declares no default yet."""
+
+    class _VendorOddsSource(BaseOddsSource):
+        name = 'vendor'
+
+    assert inspect.isabstract(_VendorOddsSource)
 
 
 def test_get_items_every_item_without_grid():

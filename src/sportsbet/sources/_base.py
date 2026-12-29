@@ -197,9 +197,10 @@ class BaseStatsSource(BaseSource):
 class BaseOddsSource(BaseSource):
     r"""The abstract base class for odds sources.
 
-    `odds_format` names how the source quotes its prices, which the dataloader turns into decimal. A source priced by
-    kick-off reads the instants it prices from the grid's `date` values, and the moments from its `event_status` and
-    `event_time` values.
+    `odds_format` names how the source quotes its prices, which the dataloader turns into decimal. `default_odds_type`
+    names the provider a dataloader uses when it is given no `odds_type`, and every concrete odds source declares it. A
+    source priced by kick-off reads the instants it prices from the grid's `date` values, and the moments from its
+    `event_status` and `event_time` values.
 
     Examples:
         >>> import io
@@ -218,6 +219,7 @@ class BaseOddsSource(BaseSource):
         ...
         ...     name = 'my_odds'
         ...     sport = 'soccer'
+        ...     default_odds_type = 'acme'
         ...
         ...     def _get_items(self, param_grid):
         ...         return [Item(url=path.as_uri(), params={'league': 'Ruritania', 'division': 1, 'year': 2025})]
@@ -238,3 +240,13 @@ class BaseOddsSource(BaseSource):
     """
 
     odds_format: ClassVar[str] = 'decimal'
+    default_odds_type: ClassVar[str]
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        """Refuse a concrete odds source that declares no default odds type."""
+        super().__init_subclass__(**kwargs)
+        methods = [getattr(cls, name) for name in BaseSource.__abstractmethods__]
+        abstract = any(getattr(method, '__isabstractmethod__', False) for method in methods)
+        if not abstract and not hasattr(cls, 'default_odds_type'):
+            msg = f'`{cls.__name__}` declares no `default_odds_type`, the provider a dataloader uses by default.'
+            raise TypeError(msg)

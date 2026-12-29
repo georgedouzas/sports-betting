@@ -283,6 +283,32 @@ def group_markets(markets: list[str]) -> list[list[str]]:
     ]
 
 
+def compute_implied_probabilities(prices: pd.DataFrame) -> pd.DataFrame:
+    """Compute the implied probabilities of decimal prices, with the bookmaker margin removed proportionally.
+
+    Within each group of markets that exclude each other, the probability of a market is its `1 / price` divided by
+    the sum of the group's `1 / price`, so the group sums to 1. A group missing a price is missing in every column. A
+    market in no group keeps its `1 / price`, since there is no margin to remove from it alone.
+
+    Args:
+        prices: Decimal prices, a column per market.
+
+    Returns:
+        The implied probabilities, with the columns and index of `prices`.
+
+    Examples:
+        >>> import pandas as pd
+        >>> from sportsbet.core import compute_implied_probabilities
+        >>> prices = pd.DataFrame({'total_over_regulation': [1.8], 'total_under_regulation': [2.0]})
+        >>> compute_implied_probabilities(prices).round(3).to_dict('records')
+        [{'total_over_regulation': 0.526, 'total_under_regulation': 0.474}]
+    """
+    probabilities = 1 / prices.astype(float)
+    for group in group_markets(list(prices.columns)):
+        probabilities[group] = probabilities[group].div(probabilities[group].sum(axis=1, skipna=False), axis=0)
+    return probabilities
+
+
 def convert_odds(prices: ArrayLike, odds_format: str) -> NDArray[np.float64]:
     """Convert prices from the format a feed quotes them in into decimal odds.
 

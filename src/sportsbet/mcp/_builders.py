@@ -112,7 +112,7 @@ def build_dataloader(
         aliases:
             The teams the sources spell differently, each as `odds name=stats name`.
         odds_type:
-            The provider whose odds to extract, or `None` for no odds.
+            The provider whose odds to extract, or `None` for the default of the odds source.
         target_event_status:
             Where the targets are taken from, or `None` for the end of the match.
         target_event_time:

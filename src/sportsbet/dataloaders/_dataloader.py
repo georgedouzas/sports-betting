@@ -31,6 +31,7 @@ from ..core import (
     ParamGrid,
     TrainData,
     check_param_grid,
+    compute_implied_probabilities,
     convert_odds,
     format_event_time,
     is_line,
@@ -44,6 +45,7 @@ from ._schemas import BaseOddsSchema, BaseSchema, BaseStatsSchema, optional_col,
 DAY = pd.Timedelta('1D')
 IN_PLAY_PERIODS = ('regulation', 'game')
 ZERO_MINUTES = pd.Timedelta('0min')
+PROBABILITY_SUFFIX = '_probability'
 CLOSING_MOMENT = ('preplay', ZERO_MINUTES)
 PERIOD_ENDS = {'soccer': {HALVES[0]: pd.Timedelta('45min')}}
 
@@ -83,7 +85,7 @@ class DataLoader:
 
         odds_type:
             The provider whose odds make `O`, one of `odds_types_`. `None`
-            returns no odds.
+            (default) uses the `default_odds_type` of the odds source.
 
         target_event_status:
             `'inplay'` or `'postplay'` (default `'postplay'`), the moment the
@@ -109,6 +111,10 @@ class DataLoader:
         param_grid_ (list[dict]):
             The league, division and year combinations of the loaded data.
 
+        odds_type_ (str | None):
+            The provider whose odds make `O`, `odds_type` or else the default
+            of the odds source, and `None` with no odds source.
+
         odds_types_ (list[str]):
             The providers the odds carry, sorted.
 
@@ -116,7 +122,7 @@ class DataLoader:
             The validated long `stats` snapshots.
 
         odds_ (pd.DataFrame):
-            The validated long `odds` snapshots of the selected provider.
+            The validated long `odds` snapshots of every provider.
 
         stats_schema_ (Schema):
             The schema derived from the `stats` snapshots.
@@ -294,7 +300,7 @@ class DataLoader:
         namespace: dict = {col: required_col() for col in IDENTITY_FIELDS}
         if issubclass(base, BaseOddsSchema):
             annotations['provider'] = str
-            namespace['provider'] = optional_col(['preplay'], fixed=True)
+            namespace['provider'] = required_col()
         for col, meta in metadata.items():
             field = col.replace('.', '_')
             annotations[field] = meta['type']
@@ -411,17 +417,30 @@ class DataLoader:
             return stats, self._build_empty_odds()
         return stats, odds
 
+    def _resolve_odds_type(self: Self) -> str | None:
+        """Return the odds type of `O`, the one given or else the default of the odds source."""
+        if self.odds_type is not None or self.odds is None:
+            return self.odds_type
+        return self.odds.default_odds_type
+
+    def _check_odds_type(self: Self, odds_type: str | None) -> None:
+        """Refuse an odds type the odds do not carry, unless it is a default and there are no odds at all."""
+        if odds_type is None or odds_type in self.odds_types_ or (self.odds_type is None and not self.odds_types_):
+            return
+        msg = f'Invalid odds type. It should be one of {self.odds_types_}. Got {odds_type} instead.'
+        if self.odds_type is None:
+            msg += ' It is the default of the odds source, so pass `odds_type` to choose a provider.'
+        raise ValueError(msg)
+
     def _validate(self: Self, stats: pd.DataFrame, odds: pd.DataFrame, odds_type: str | None) -> None:
-        """Validate the snapshots against the schemas derived from them, and keep the odds of `odds_type`."""
+        """Validate the snapshots against the schemas derived from them, and learn the odds type of `O`."""
         self.odds_types_ = sorted(odds['provider'].dropna().unique().tolist())
-        if odds_type is not None and odds_type not in self.odds_types_:
-            msg = f'Invalid odds type. It should be one of {self.odds_types_}. Got {odds_type} instead.'
-            raise ValueError(msg)
+        self._check_odds_type(odds_type)
+        self.odds_type_ = odds_type
         stats_cols = [col for col in stats.columns if col not in EVENT_COLS + IDENTITY_COLS]
         odds_cols = [col for col in odds.columns if col not in EVENT_COLS + IDENTITY_COLS + ['provider']]
         self.stats_schema_ = self._build_schema(BaseStatsSchema, self._derive_metadata(stats, stats_cols, fixed=True))
         self.odds_schema_ = self._build_schema(BaseOddsSchema, self._derive_metadata(odds, odds_cols, fixed=False))
-        odds = odds[odds['provider'] == odds_type] if odds_type is not None else odds.iloc[0:0]
         self.stats_ = self.stats_schema_.validate(stats)
         self.odds_ = self.odds_schema_.validate(odds)
         self.targets_ = [col for col in odds_cols if not is_line(col)]
@@ -506,25 +525,33 @@ class DataLoader:
         ]
         return O
 
-    def _pivot_lines(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
-        """Pivot the lines of the selected odds into moment-aware feature columns, one per line and moment."""
+    def _pivot_market_features(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
+        """Pivot every provider's implied probabilities and lines into moment-aware feature columns."""
         index_cols = self._list_identity_cols()
-        line_cols = [col for col in odds.columns if is_line(col)]
-        if not line_cols or odds.empty:
+        keys = [*index_cols, *EVENT_COLS, 'provider']
+        if odds.empty:
             return pd.DataFrame(index=pd.MultiIndex.from_tuples([], names=index_cols))
-        lines = odds.pivot_table(values=line_cols, index=index_cols, columns=EVENT_COLS, aggfunc='first')
-        lines = lines[
-            [
-                (col, event_status, event_time)
-                for col, event_status, event_time in lines.columns
-                if event_status in self.odds_schema_.get_col_metadata(col)['include']
-            ]
+        price_cols = [col for col in odds.columns if col not in keys and not is_line(col)]
+        line_cols = [col for col in odds.columns if is_line(col)]
+        probabilities = compute_implied_probabilities(odds[price_cols]).add_suffix(PROBABILITY_SUFFIX)
+        values = pd.concat([odds[keys], probabilities, odds[line_cols]], axis=1)
+        features = values.pivot_table(
+            values=[*probabilities.columns, *line_cols],
+            index=index_cols,
+            columns=[*EVENT_COLS, 'provider'],
+            aggfunc='first',
+        )
+        keep = [
+            (col, event_status, event_time, provider)
+            for col, event_status, event_time, provider in features.columns
+            if event_status in self.odds_schema_.get_col_metadata(col.removesuffix(PROBABILITY_SUFFIX))['include']
         ]
-        lines.columns = [
-            self._build_column_name(col, event_status=event_status, event_time=event_time)
-            for col, event_status, event_time in lines.columns
+        features = features[sorted(keep, key=lambda key: (key[3], STATUS_RANK[key[1]], key[2], key[0]))]
+        features.columns = [
+            self._build_column_name(provider, col, event_status=event_status, event_time=event_time)
+            for col, event_status, event_time, provider in features.columns
         ]
-        return lines
+        return features
 
     def _find_latest_lines(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
         """Return the line of each line market at the latest moment the odds quote it, one row per match."""
@@ -555,9 +582,14 @@ class DataLoader:
         stats: pd.DataFrame,
         odds: pd.DataFrame,
     ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-        """Build aligned, date-indexed `X` and `O`, and the latest lines, taking features no later than the odds."""
+        """Build aligned, date-indexed `X` and `O`, and the latest lines, taking features no later than the odds.
+
+        `O`, the bet moment and the lines come from the odds of `odds_type_`, and the features from every provider.
+        """
+        odds = odds if self.odds_type_ is not None else odds.iloc[0:0]
+        selected = odds[odds['provider'] == self.odds_type_]
         input_event_status, input_event_time = self.input_event_status_, self.input_event_time_
-        bet = self._find_bet_moment(odds)
+        bet = self._find_bet_moment(selected)
         if bet is not None and input_event_status is None:
             input_event_status, input_event_time = bet
         elif bet is not None and input_event_status is not None:
@@ -571,9 +603,9 @@ class DataLoader:
                 )
                 raise ValueError(msg)
         X = self._pivot_features(stats[self._mask_moments(stats, input_event_status, input_event_time)])
-        priced = odds[self._mask_moments(odds, input_event_status, input_event_time)]
+        priced = selected[self._mask_moments(selected, input_event_status, input_event_time)]
         O = self._pivot_odds(priced).reindex(X.index)
-        X = X.join(self._pivot_lines(priced))
+        X = X.join(self._pivot_market_features(odds[self._mask_moments(odds, input_event_status, input_event_time)]))
         lines = self._find_latest_lines(priced).reindex(X.index)
         X = X.reset_index().set_index('date')
         O.index = X.index
@@ -666,7 +698,7 @@ class DataLoader:
                 `extract_exploration_data` for the features on their own.
         """
         self._check_moments()
-        self._validate(*self._download(upcoming=False), self.odds_type)
+        self._validate(*self._download(upcoming=False), self._resolve_odds_type())
         stats, odds = self._select_resolved_matches()
         X, O, lines = self._build_inputs(stats, odds)
         if not self.targets_:
@@ -728,7 +760,6 @@ class DataLoader:
             msg = 'Call `extract_train_data` before `extract_fixtures_data`, since it fixes the columns to match.'
             raise NotExtractedError(msg)
         stats, odds = self._download(upcoming=True)
-        odds = odds[odds['provider'] == self.odds_type] if self.odds_type is not None else odds.iloc[0:0]
         index_cols = self._list_identity_cols()
         played = pd.MultiIndex.from_frame(
             stats.loc[

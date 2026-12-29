@@ -307,24 +307,10 @@ So `moneyline_home_regulation` is a home win at full time, `total_over_first_hal
 `spread_away_game` is the away side against the spread, overtime included. A whole line can push, and a quarter line
 such as 2.25 settles half at each of its neighbours, so a target holds the settled share of a bet: 1 a win, 0.5 a push
 or 0.75 and 0.25 a half won or half lost bet. The dataloader settles each market from the scores the statistics carry,
-`home_score_{period}` and `away_score_{period}`, and the lines become features, such as
-`total_line_regulation__preplay__0min`. A target the statistics carry under the market's own name, such as
+`home_score_{period}` and `away_score_{period}`, and every provider's lines become features, such as
+`market_average__total_line_regulation__preplay__0min`. A target the statistics carry under the market's own name, such as
 `btts_yes`, is copied rather than settled. In play, only `regulation` and `game` markets are settled, from the running
 score, and a market of another period is refused.
-
-The market names before this version map to the new ones as follows.
-
-| Before | Now |
-| --- | --- |
-| `home_win` | `moneyline_home_regulation` |
-| `draw` | `moneyline_draw_regulation` |
-| `away_win` | `moneyline_away_regulation` |
-| `over_2.5` | `total_over_regulation`, with `total_line_regulation` 2.5 |
-| `under_2.5` | `total_under_regulation`, with `total_line_regulation` 2.5 |
-| `asian_handicap_home_team` | `spread_home_regulation`, with its line in `spread_line_regulation` |
-| `asian_handicap_away_team` | `spread_away_regulation` |
-| basketball `home_win`, `away_win` | `moneyline_home_game`, `moneyline_away_game` |
-| `home_points`, `away_points` | `home_score`, `away_score` |
 
 ## Training data
 
@@ -332,7 +318,7 @@ The training data is `(X_train, Y_train, O_train)`: the input matrix, the multi 
 with `extract_train_data`, which takes no argument. Its settings are arguments of the `DataLoader`, so training,
 exploration and fixtures share them.
 
-* `odds_type`: the provider used for `O_train`.
+* `odds_type`: the provider used for `O_train`, by default the odds source's own.
 * `target_event_status` and `target_event_time`: the target moment.
 * `input_event_status` and `input_event_time`: the input horizon, the latest snapshot kept as a feature.
 
@@ -358,19 +344,22 @@ targets. Missing features stay missing, for the model to handle.
 
 ### The `odds_type` parameter
 
-`odds_type` selects the provider used for `O_train`. An extraction learns the providers the odds carry as
-`odds_types_`, and an `odds_type` that is not among them raises an error that lists them.
+`odds_type` selects the provider used for `O_train`, the one whose prices you bet at. Its lines also settle the
+total and spread targets. An extraction learns the providers the odds carry as `odds_types_`, and an `odds_type` that
+is not among them raises an error that lists them.
 
 ```python exec="1" source="block" result="text" session="dataloader"
 X_train, _, O_train = dataloader.extract_train_data()
 assert dataloader.odds_types_ == ['market_average', 'market_maximum']
 ```
 
-Its default is `None`, which gives `O_train` no columns.
+Its default is `None`, which uses the provider the odds source declares as its `default_odds_type`. The extraction
+records the provider it used as `odds_type_`.
 
 ```python exec="1" source="block" result="text" session="dataloader"
-*_, O_train = DataLoader(**sample).extract_train_data()
-assert O_train.columns.tolist() == []
+defaulted = DataLoader(**sample)
+*_, O_train = defaulted.extract_train_data()
+print(defaulted.odds_type_)
 ```
 
 A named odds type gives the matching per provider odds columns.
@@ -596,7 +585,7 @@ class MyStatsSource(BaseStatsSource):
 
 
 class MyOddsSource(BaseOddsSource):
-    name, sport = 'mine', 'soccer'
+    name, sport, default_odds_type = 'mine', 'soccer', 'acme'
 
     def _get_items(self, param_grid):
         return [SEASON]
@@ -632,9 +621,10 @@ X_fix, Y_fix, O_fix = dataloader.extract_fixtures_data()
 
 ### X_train
 
-`X_train` is a [pandas DataFrame] of what is known before the target moment: the match identity and the feature
-snapshots that precede the target. For the sample's pre match odds and default target, that is the identity columns and
-the two points averages, with the totals line the odds quote.
+`X_train` is a [pandas DataFrame] of what is known before the target moment: the match identity, the feature
+snapshots that precede the target, and what the odds say about the match. For the sample's pre match odds and default
+target, that is the identity columns, the two points averages, and, for each provider, the implied probability of each
+market and the totals line.
 
 ```python exec="1" source="block" result="text" session="dataloader"
 assert X_train.columns.tolist() == [
@@ -645,8 +635,29 @@ assert X_train.columns.tolist() == [
     'away_team',
     'away_league_points_avg',
     'home_league_points_avg',
-    'total_line_regulation__preplay__0min'
+    'market_average__moneyline_away_regulation_probability__preplay__0min',
+    'market_average__moneyline_draw_regulation_probability__preplay__0min',
+    'market_average__moneyline_home_regulation_probability__preplay__0min',
+    'market_average__total_line_regulation__preplay__0min',
+    'market_average__total_over_regulation_probability__preplay__0min',
+    'market_average__total_under_regulation_probability__preplay__0min',
+    'market_maximum__moneyline_away_regulation_probability__preplay__0min',
+    'market_maximum__moneyline_draw_regulation_probability__preplay__0min',
+    'market_maximum__moneyline_home_regulation_probability__preplay__0min',
+    'market_maximum__total_line_regulation__preplay__0min',
+    'market_maximum__total_over_regulation_probability__preplay__0min',
+    'market_maximum__total_under_regulation_probability__preplay__0min'
 ]
+```
+
+The odds reach `X_train` as implied probabilities, never as prices, so `X_train` does not repeat `O_train`. A
+probability is `1 / price` with the bookmaker margin removed proportionally: within the markets that exclude each
+other, such as the home win, the draw and the away win, each `1 / price` is divided by their sum, so they add up to 1.
+`compute_implied_probabilities` from `sportsbet.core` does the same to prices of your own.
+
+```python exec="1" source="block" result="text" session="dataloader"
+moneyline = X_train.filter(regex='^market_average__moneyline_.*_probability')
+print(moneyline.sum(axis=1).round(6).unique())
 ```
 
 Its index is a [pandas DateTimeIndex] named `date`, sorted ascending.

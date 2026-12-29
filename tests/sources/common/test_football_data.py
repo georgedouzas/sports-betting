@@ -154,6 +154,18 @@ def test_get_data_asian_handicap_with_line(sources, serve):
     assert average.loc['Liverpool', spread].isna().all()
 
 
+def test_get_data_zero_price_missing(sources, serve):
+    """Test a price of 0, which the feed writes for a price it does not have, is missing rather than a price."""
+    feed = (
+        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA,AHh,AvgAHH,AvgAHA\n'
+        'E0,10/08/2024,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20,-0.5,1.95,0\n'
+    )
+    _, odds = sources
+    average = _read(odds, serve, feed).query('provider == "market_average"').set_index('home_team')
+    prices = ['moneyline_home_regulation', 'spread_line_regulation', 'spread_home_regulation', 'spread_away_regulation']
+    assert average.loc['Arsenal', prices].tolist() == pytest.approx([1.80, -0.5, 1.95, float('nan')], nan_ok=True)
+
+
 def test_get_data_closing_odds_backfill_missing(sources, serve):
     """Test an odds column absent from the feed is back-filled from its closing twin, so it is not lost."""
     _, odds = sources
@@ -307,3 +319,8 @@ def test_get_data_latest_form_missing_where_last_three_lack_statistics(sources, 
     fixture = snapshots[snapshots['event_status'].eq('preplay') & snapshots['away_team'].eq('Liverpool')].iloc[0]
     assert pd.isna(fixture['home_adj_score_for_latest_avg'])
     assert fixture['home_adj_score_for_avg'] == pytest.approx(ADJUSTED_GOALS)
+
+
+def test_football_data_odds_source_defaults_to_market_average():
+    """Test the dataloader uses the market average when it is given no odds type."""
+    assert FootballDataOddsSource.default_odds_type == 'market_average'
