@@ -154,7 +154,9 @@ item = Item(url='https://example.com/2025.csv', params={'league': 'Ruritania', '
 print(item.params)
 ```
 
-An odds source's class attribute `odds_format` says how it quotes prices.
+An odds source's class attribute `odds_format` says how it quotes prices. Its class attribute `default_odds_type` names
+the provider a dataloader uses when it is given no `odds_type`. Every odds source declares one, and defining an odds
+source without it raises `TypeError`.
 
 ### A statistics and an odds feed
 
@@ -217,6 +219,7 @@ class MyOddsSource(BaseOddsSource):
     """Odds from a feed of your own."""
 
     name = 'my_odds'
+    default_odds_type = 'acme'
 
     def _get_items(self, param_grid):
         return [Item(url=(feed / 'odds.csv').as_uri(), params=SEASON)]

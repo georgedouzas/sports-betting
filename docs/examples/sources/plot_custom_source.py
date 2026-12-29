@@ -96,6 +96,7 @@ class MyOddsSource(BaseOddsSource):
 
     name = 'my_odds'
     sport = 'soccer'
+    default_odds_type = 'acme'
 
     def _get_items(self, param_grid):
         return [Item(url=(feed / 'odds_2025.csv').as_uri(), params=SEASON)]

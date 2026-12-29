@@ -4,7 +4,7 @@
 # License: MIT
 
 
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 from .._base import BaseOddsSource
 from .._common._sample import SampleSource
@@ -30,6 +30,8 @@ class SampleSoccerOddsSource(SampleSource, BaseOddsSource):
         >>> sorted(snapshots['provider'].unique())
         ['market_average', 'market_maximum']
     """
+
+    default_odds_type: ClassVar[str] = 'market_average'
 
     def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get the bundled odds file of every sample season.

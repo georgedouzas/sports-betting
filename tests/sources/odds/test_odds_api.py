@@ -317,3 +317,8 @@ def test_get_data_live_prices_upcoming_match_preplay(odds_api, serve):
     snapshots = _read(odds_api, serve, item, content)
     assert set(snapshots['event_status']) == {'preplay'}
     assert set(snapshots['event_time']) == {0}
+
+
+def test_odds_api_odds_source_defaults_to_pinnacle(odds_api):
+    """Test the dataloader uses Pinnacle's odds when it is given no odds type."""
+    assert odds_api.default_odds_type == 'pinnacle'

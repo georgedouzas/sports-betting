@@ -56,6 +56,7 @@ class _FrameOddsSource(BaseOddsSource):
 
     name: ClassVar[str] = 'frames'
     sport: ClassVar[str | None] = None
+    default_odds_type: ClassVar[str] = 'market_average'
 
     def __init__(self: '_FrameOddsSource', frame: pd.DataFrame) -> None:
         self.frame = frame

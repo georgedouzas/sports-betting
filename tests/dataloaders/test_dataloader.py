@@ -32,6 +32,7 @@ LATER = {'league': 'England', 'division': 1, 'year': 2025, 'home_team': 'C', 'aw
 HALF_TIME = pd.Timedelta('45min')
 KICK_OFF = pd.Timedelta('0min')
 FORM = 1.5
+MONEYLINE = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 
 
 class _AmericanOddsSource(SampleSoccerOddsSource):
@@ -209,9 +210,27 @@ def test_extract_train_data_odds_type_selects_provider(long_snapshots):
 
 
 def test_extract_train_data_without_odds_type(long_snapshots):
-    """Test odds_type None returns no odds columns."""
-    _, _, O = build_snapshots_dataloader(*long_snapshots).extract_train_data()
-    assert O.shape[1] == 0
+    """Test odds_type None takes the odds of the odds source's default provider."""
+    dataloader = build_snapshots_dataloader(*long_snapshots)
+    _, _, O = dataloader.extract_train_data()
+    assert dataloader.odds_type_ == 'market_average'
+    assert {col.split('__')[0] for col in O.columns} == {'market_average'}
+
+
+def test_extract_train_data_rejects_default_odds_type_odds_lack():
+    """Test a default provider the odds do not carry is refused, naming it and the providers there are."""
+    dataloader = build_snapshots_dataloader(_stats(), _odds([('preplay', KICK_OFF)]))
+    with pytest.raises(ValueError, match=re.escape("It should be one of ['book']. Got market_average instead.")):
+        dataloader.extract_train_data()
+
+
+def test_extract_train_data_sources_alone_extract_every_match():
+    """Test statistics and odds sources with no other argument extract every match, at the odds source's default."""
+    dataloader = DataLoader(param_grid=SAMPLE, stats=SampleSoccerStatsSource(), odds=SampleSoccerOddsSource())
+    X, Y, O = dataloader.extract_train_data()
+    stats = SampleSoccerStatsSource().get_data(items=SampleSoccerStatsSource().get_items(param_grid=SAMPLE))
+    assert len(X) == len(Y) == len(O) == stats[stats['event_status'] == 'postplay'].shape[0]
+    assert dataloader.odds_type_ == 'market_average'
 
 
 def test_extract_train_data_rejects_unknown_odds_type(long_snapshots):
@@ -371,10 +390,31 @@ def test_extract_train_data_push_is_void(long_snapshots):
 
 
 def test_extract_train_data_lines_are_features(long_snapshots):
-    """Test the totals line of the selected odds is a feature, at each odds moment the horizon keeps."""
+    """Test the totals line of every provider is a feature, at each odds moment the horizon keeps."""
     X, _, O = build_snapshots_dataloader(*long_snapshots, odds_type='market_average').extract_train_data()
-    assert (X['total_line_regulation__preplay__0min'] == TOTAL_LINE).all()
+    lines = [f'{provider}__total_line_regulation__preplay__0min' for provider in PROVIDERS]
+    assert (X[lines] == TOTAL_LINE).all().all()
     assert not [col for col in O.columns if '_line_' in col]
+
+
+def test_extract_train_data_implied_probabilities_are_features(long_snapshots):
+    """Test every provider's implied probabilities are features, and they sum to 1 within each market group."""
+    X, _, O = build_snapshots_dataloader(*long_snapshots, odds_type='market_average').extract_train_data()
+    for provider in PROVIDERS:
+        moneyline = [f'{provider}__{market}_probability__preplay__0min' for market in MONEYLINE]
+        assert X[moneyline].sum(axis=1).round(9).eq(1).all()
+    assert not set(O.columns) & set(X.columns)
+
+
+def test_extract_train_data_drops_other_providers_after_bet():
+    """Test another provider's in-play odds are no feature of a bet placed before kick-off."""
+    odds = pd.concat(
+        [_odds([('preplay', KICK_OFF)]), _odds([('inplay', HALF_TIME)]).assign(provider='other')],
+        ignore_index=True,
+    )
+    X, _, _ = build_snapshots_dataloader(_stats(), odds, odds_type='book').extract_train_data()
+    assert 'book__home_win_probability__preplay__0min' in X.columns
+    assert not [col for col in X.columns if 'inplay' in col]
 
 
 def test_extract_train_data_settles_first_half_from_half_time_row(monkeypatch):
@@ -555,7 +595,7 @@ def test_extract_train_data_odds_of_own_items_ignore_dates():
     )
     dataloader.extract_train_data()
     odds = SampleSoccerOddsSource().get_data(items=SampleSoccerOddsSource().get_items(param_grid=SAMPLE))
-    assert len(dataloader.odds_) == len(odds[odds['provider'] == 'market_average'])
+    assert len(dataloader.odds_) == len(odds)
     assert dataloader.odds_[['league', 'division', 'year']].drop_duplicates().to_dict('records') == [
         {'league': 'England', 'division': 1, 'year': 2024},
     ]

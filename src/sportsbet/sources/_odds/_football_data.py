@@ -3,7 +3,7 @@
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 import pandas as pd
 
@@ -30,6 +30,8 @@ class FootballDataOddsSource(FootballDataSource, BaseOddsSource):
         >>> source.get_data(items=[]).empty
         True
     """
+
+    default_odds_type: ClassVar[str] = 'market_average'
 
     def _get_items(self: Self, param_grid: list[dict[str, list[Any]]] | None) -> list[Item]:
         """Get the season files the feed lists, and the fixtures file of each league's latest season.

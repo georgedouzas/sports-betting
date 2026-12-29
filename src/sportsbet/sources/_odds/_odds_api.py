@@ -222,6 +222,7 @@ class OddsApiOddsSource(BaseOddsSource):
     """
 
     name: ClassVar[str] = 'odds_api'
+    default_odds_type: ClassVar[str] = 'pinnacle'
     required_params: ClassVar[list[str]] = GRID_KEYS
 
     def __init__(

@@ -172,9 +172,9 @@ keep only snapshots at or before it as features.
 
 ### Requirement: Resolved moment attributes
 After an extraction, the dataloader SHALL expose the resolved `target_event_status_`, `target_event_time_`,
-`input_event_status_` and `input_event_time_`, the sorted providers `odds_types_`, the market columns `targets_`, and the column
-indexes `input_cols_`, `output_cols_` and `odds_cols_`. `output_cols_` SHALL be `None` after an exploration
-extraction.
+`input_event_status_` and `input_event_time_`, the odds type `odds_type_`, the sorted providers `odds_types_`, the
+odds of every provider `odds_`, the market columns `targets_`, and the column indexes `input_cols_`, `output_cols_`
+and `odds_cols_`. `output_cols_` SHALL be `None` after an exploration extraction.
 
 #### Scenario: Defaults are resolved
 - **WHEN** the user extracts training data with `odds_type='market_average'` and no moments
@@ -236,18 +236,17 @@ statistics column of the same name at the target moment.
 - **THEN** `Y` contains `moneyline_home_regulation__inplay__60min`
 
 ### Requirement: Odds column naming and provider selection
-`O` SHALL hold the odds of the provider named by `odds_type`, with columns named
-`{provider}__{market}__{event_status}__{n}min`. `odds_type=None` SHALL give an `O` with no columns. An `odds_type`
-that is not among the providers SHALL make an extraction raise `ValueError` with `Invalid odds type`, listing the
-providers.
+`O` SHALL hold the odds of the provider `odds_type_`, with columns named `{provider}__{market}__{event_status}__{n}min`.
+An `odds_type` that is not among the providers SHALL make an extraction raise `ValueError` with `Invalid odds type`,
+listing the providers.
 
 #### Scenario: One provider is selected
 - **WHEN** the user extracts training data with `odds_type='market_maximum'`
 - **THEN** every column of `O` starts with `market_maximum__`
 
 #### Scenario: No odds type
-- **WHEN** the user extracts training data with `odds_type=None`
-- **THEN** `O` has zero columns
+- **WHEN** the user extracts the England sample with `odds_type=None`
+- **THEN** every column of `O` starts with `market_average__`
 
 #### Scenario: An unknown odds type
 - **WHEN** the user extracts training data with `odds_type='bet365'` on data whose providers are `market_average` and
@@ -311,8 +310,8 @@ It SHALL NOT download the training seasons, and it SHALL download on every call.
 
 ### Requirement: Fixtures are future matches without a target snapshot
 `extract_fixtures_data` SHALL keep only matches whose `date` is at or after the current UTC time. It SHALL exclude
-every match that already has a snapshot at the stored target moment. Its odds SHALL be those of the
-dataloader's `odds_type`, and `None` SHALL give no odds.
+every match that already has a snapshot at the stored target moment. Its odds SHALL be those of `odds_type_`, and its
+features SHALL carry every provider's implied probabilities and lines.
 
 #### Scenario: The upcoming match is returned
 - **GIVEN** snapshots with played matches and one upcoming match between Arsenal and Chelsea
@@ -369,12 +368,13 @@ A match without that line SHALL have a missing target for that market.
 - **THEN** its `total_over_regulation__postplay__0min` target is 0.5
 
 ### Requirement: Lines are features
-Each line column of the selected `odds_type` SHALL become a feature of `X`, named `{line column}__{event_status}__{n}min`
-at each odds moment the input horizon keeps, since the line is known when the bet is placed.
+Each line column of every provider SHALL become a feature of `X`, named
+`{provider}__{line column}__{event_status}__{n}min` at each odds moment the input horizon keeps, since the line is
+known when the bet is placed.
 
 #### Scenario: A totals line is a feature
 - **WHEN** the user extracts the England sample with `odds_type='market_average'`
-- **THEN** `X` contains `total_line_regulation__preplay__0min`, and its values are 2.5
+- **THEN** `X` contains `market_average__total_line_regulation__preplay__0min`, and its values are 2.5
 
 ### Requirement: Every extraction downloads
 Each call to `extract_train_data`, `extract_exploration_data` or `extract_fixtures_data` SHALL download the data it
@@ -409,3 +409,41 @@ no grid, and one with no priced moment SHALL be priced at `preplay` 0. For fixtu
 - **GIVEN** statistics carrying only `postplay` at 0 for one England 2025 match
 - **WHEN** a dataloader over those statistics and `OddsApiOddsSource` extracts training data
 - **THEN** the odds items are requested for that match's kick-off at `preplay` 0
+
+### Requirement: The odds type defaults to the odds source's
+
+`odds_type=None` SHALL use the odds source's `default_odds_type`. After an extraction, `odds_type_` SHALL be the odds
+type used, and `None` when there is no odds source. A default the downloaded odds do not carry SHALL raise
+`ValueError` with `Invalid odds type`, naming the default and listing the providers.
+
+#### Scenario: Statistics and odds alone extract every match
+
+- **GIVEN** the England sample's statistics and odds sources
+- **WHEN** the user extracts training data with no other argument
+- **THEN** `odds_type_` is `'market_average'`
+- **AND** `X`, `Y` and `O` have one row per match of the sample
+
+#### Scenario: A default the odds lack is refused
+
+- **GIVEN** an odds source whose `default_odds_type` is `market_average` and whose odds carry only `book`
+- **WHEN** the user extracts training data with no `odds_type`
+- **THEN** a `ValueError` is raised whose message contains `Invalid odds type`, `market_average` and `book`
+
+### Requirement: Implied probabilities are features
+
+For every provider and every odds moment the input horizon keeps, each market SHALL become a feature of `X` holding
+its implied probability, as "Implied probabilities" defines it, named
+`{provider}__{market}_probability__{event_status}__{n}min`. `X` SHALL NOT hold prices, which stay in `O`.
+
+#### Scenario: Every provider's probabilities are features
+
+- **WHEN** the user extracts the England sample with `odds_type='market_average'`
+- **THEN** `X` contains `market_average__moneyline_home_regulation_probability__preplay__0min` and
+  `market_maximum__moneyline_home_regulation_probability__preplay__0min`
+- **AND** each provider's three moneyline probabilities sum to 1 in every row
+
+#### Scenario: In-play odds after the bet stay out
+
+- **GIVEN** odds quoted before kick-off by `book` and at 45 minutes in play by `other`, and `odds_type='book'`
+- **WHEN** the user extracts training data
+- **THEN** no column of `X` contains `inplay`

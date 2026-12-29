@@ -150,7 +150,7 @@ class LiveStatsSource(BaseStatsSource):
 
 
 class LiveOddsSource(BaseOddsSource):
-    name, sport = 'live', None
+    name, sport, default_odds_type = 'live', None, 'live'
 
     def _get_items(self, param_grid):
         return [SEASON]

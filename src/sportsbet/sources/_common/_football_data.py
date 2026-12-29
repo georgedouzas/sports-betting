@@ -701,6 +701,7 @@ def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
             continue
         provider_odds = modelling[IDENTITY_COLS + list(mapping)].rename(columns=mapping)
         provider_odds = provider_odds.reindex(columns=IDENTITY_COLS + MARKETS)
+        provider_odds[MARKETS] = provider_odds[MARKETS].where(provider_odds[MARKETS] > 1)
         totals = provider_odds[TOTAL_MARKETS].notna().any(axis=1)
         provider_odds['total_line_regulation'] = np.where(totals, TOTAL_LINE, np.nan)
         size = f'market_average__{HANDICAP_SIZE}'
