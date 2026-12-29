@@ -72,6 +72,19 @@ class _UnknownFormatOddsSource(SampleSoccerOddsSource):
     odds_format = 'hongkong'
 
 
+def _sample_without_totals(leagues):
+    """The sample statistics and odds, the totals of the given leagues left as empty columns."""
+    odds = SampleSoccerOddsSource().get_data()
+    unpriced = odds['league'].isin(leagues)
+    odds.loc[unpriced, ['total_over_regulation', 'total_under_regulation', 'total_line_regulation']] = float('nan')
+    return SampleSoccerStatsSource().get_data(), odds
+
+
+def _played(stats, leagues):
+    """The number of played matches of the given leagues."""
+    return int((stats['event_status'].eq('postplay') & stats['league'].isin(leagues)).sum())
+
+
 def _stats():
     """The statistics of two matches, each of them seen before, during and after."""
     rows = []
@@ -231,6 +244,27 @@ def test_extract_train_data_sources_alone_extract_every_match():
     stats = SampleSoccerStatsSource().get_data(items=SampleSoccerStatsSource().get_items(param_grid=SAMPLE))
     assert len(X) == len(Y) == len(O) == stats[stats['event_status'] == 'postplay'].shape[0]
     assert dataloader.odds_type_ == 'market_average'
+
+
+def test_extract_train_data_empty_market_columns_are_not_targets():
+    """Test a market no match is priced on is no target, so every match of the season is kept."""
+    stats, odds = _sample_without_totals(['England'])
+    X, Y, O = build_snapshots_dataloader(stats, odds, param_grid=SAMPLE).extract_train_data()
+    assert [col.split('__')[0] for col in Y.columns] == MONEYLINE
+    assert {col.split('__')[1] for col in O.columns} == set(MONEYLINE)
+    assert len(X) == _played(stats, ['England'])
+
+
+def test_extract_train_data_seasons_pricing_different_markets_keep_every_match():
+    """Test seasons that price different markets share their common markets, and keep the matches of both."""
+    stats, odds = _sample_without_totals(['Spain'])
+    X, Y, O = build_snapshots_dataloader(stats, odds).extract_train_data()
+    assert [col.split('__')[0] for col in Y.columns] == MONEYLINE
+    assert {col.split('__')[1] for col in O.columns} == set(MONEYLINE)
+    assert X['league'].value_counts().to_dict() == {
+        'England': _played(stats, ['England']),
+        'Spain': _played(stats, ['Spain']),
+    }
 
 
 def test_extract_train_data_rejects_unknown_odds_type(long_snapshots):

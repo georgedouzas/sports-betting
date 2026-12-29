@@ -131,7 +131,8 @@ class DataLoader:
             The schema derived from the `odds` snapshots.
 
         targets_ (list[str]):
-            The market columns the targets are built from.
+            The market columns the targets are built from, the markets the odds of `odds_type_` price in every season
+            they cover.
 
         target_event_status_ (str):
             The resolved status of the target moment.
@@ -443,7 +444,7 @@ class DataLoader:
         self.odds_schema_ = self._build_schema(BaseOddsSchema, self._derive_metadata(odds, odds_cols, fixed=False))
         self.stats_ = self.stats_schema_.validate(stats)
         self.odds_ = self.odds_schema_.validate(odds)
-        self.targets_ = [col for col in odds_cols if not is_line(col)]
+        self.targets_ = self._find_priced_markets([col for col in odds_cols if not is_line(col)], odds_type)
         self.param_grid_ = stats[GROUPS_COLS].drop_duplicates().to_dict('records')
         if not [status for status in self.stats_['event_status'].unique() if status != 'preplay']:
             msg = 'No `inplay` or `postplay` events were found.'
@@ -504,14 +505,18 @@ class DataLoader:
         matches = stats[index_cols].drop_duplicates().sort_values(index_cols).set_index(index_cols).index
         return X.reindex(matches)
 
+    def _find_priced_markets(self: Self, markets: list[str], odds_type: str | None) -> list[str]:
+        """Return the markets the odds of the odds type price in every season they cover, all providers' if none."""
+        odds = self.odds_ if odds_type is None else self.odds_[self.odds_['provider'] == odds_type]
+        if odds.empty:
+            return markets
+        priced = odds.groupby(GROUPS_COLS, dropna=False)[markets].count() > 0
+        return [market for market in markets if priced[market].all()]
+
     def _pivot_odds(self: Self, odds: pd.DataFrame) -> pd.DataFrame:
-        """Pivot long odds snapshots into wide, per-provider odds columns."""
+        """Pivot long odds snapshots into wide, per-provider odds columns of the target markets."""
         index_cols = self._list_identity_cols()
-        odds_cols = [
-            col
-            for col in odds.columns
-            if col not in self.odds_schema_.list_snapshot_cols() and col != 'provider' and not is_line(col)
-        ]
+        odds_cols = [col for col in self.targets_ if col in odds.columns]
         O = odds.pivot_table(values=odds_cols, index=index_cols, columns=[*EVENT_COLS, 'provider'], aggfunc='first')
         keep = [
             (col, event_status, event_time, provider)
