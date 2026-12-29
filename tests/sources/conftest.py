@@ -2,42 +2,94 @@
 
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
 
-def _serve_status(status: int) -> Iterator[str]:
-    """Serve every request with the given status on a local port and yield the server's address."""
+@dataclass
+class LocalServer:
+    """A local server's address and the paths it was asked for."""
+
+    url: str
+    requests: list[str] = field(default_factory=list)
+
+
+def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) -> Iterator[LocalServer]:
+    """Serve requests with the given statuses in turn, the last one repeated, and yield the server.
+
+    A success answers the body `season`.
+    """
+    local = LocalServer(url='')
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            local.requests.append(self.path)
+            status = statuses[min(len(local.requests), len(statuses)) - 1]
+            body = b'season' if status == HTTPStatus.OK else b''
             self.send_response(status)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, *args: object) -> None:
             """Keep the test output quiet."""
             return
 
     server = HTTPServer(('127.0.0.1', 0), Handler)
+    local.url = f'http://127.0.0.1:{server.server_port}'
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f'http://127.0.0.1:{server.server_port}'
+        yield local
     finally:
         server.shutdown()
 
 
 @pytest.fixture
-def missing_server() -> Iterator[str]:
+def missing_server() -> Iterator[LocalServer]:
     """A local server that answers 404 to everything."""
-    yield from _serve_status(404)
+    yield from _serve_statuses([HTTPStatus.NOT_FOUND])
 
 
 @pytest.fixture
-def refusing_server() -> Iterator[str]:
+def refusing_server() -> Iterator[LocalServer]:
     """A local server that answers 401 to everything."""
-    yield from _serve_status(401)
+    yield from _serve_statuses([HTTPStatus.UNAUTHORIZED])
+
+
+@pytest.fixture
+def flaky_server() -> Iterator[LocalServer]:
+    """A local server that answers 504 once and then the content."""
+    yield from _serve_statuses([HTTPStatus.GATEWAY_TIMEOUT, HTTPStatus.OK])
+
+
+@pytest.fixture
+def unavailable_server() -> Iterator[LocalServer]:
+    """A local server that answers 503 to everything."""
+    yield from _serve_statuses([HTTPStatus.SERVICE_UNAVAILABLE])
+
+
+@pytest.fixture
+def throttling_server() -> Iterator[LocalServer]:
+    """A local server that answers 429 with a wait of 3 seconds once, and then the content."""
+    yield from _serve_statuses([HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.OK], headers={'Retry-After': '3'})
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record the waits between retries instead of sleeping them."""
+    recorded: list[float] = []
+
+    async def record(seconds: float) -> None:
+        recorded.append(seconds)
+
+    monkeypatch.setattr('sportsbet.sources._fetcher._sleep', record)
+    return recorded
 
 
 Serve = Callable[[str, Callable[[str], bytes]], None]

@@ -1,6 +1,7 @@
 """Tests for the items a source holds and the download of their data."""
 
 import traceback
+from http import HTTPStatus
 
 import aiohttp
 import pytest
@@ -9,6 +10,8 @@ from sportsbet.sources import Item, download
 
 KEY = 'secret'
 UNAUTHORIZED = 401
+REQUESTS = 4
+RETRY_AFTER = 3
 
 
 def test_item_keeps_url_and_params():
@@ -37,15 +40,38 @@ def test_download_repeated_url_answered_for_each(tmp_path):
     assert download([path.as_uri(), path.as_uri()]) == [b'season', b'season']
 
 
-def test_download_error_status_raises(missing_server):
-    """Test a server's error status raises rather than returning its body as data."""
+def test_download_error_status_raises_after_one_request(missing_server, waits):
+    """Test a server's error status raises at once, rather than returning its body as data or asking again."""
     with pytest.raises(aiohttp.ClientResponseError):
-        download([f'{missing_server}/missing.csv'])
+        download([f'{missing_server.url}/missing.csv'])
+    assert missing_server.requests == ['/missing.csv']
+    assert waits == []
+
+
+def test_download_gateway_time_out_retried(flaky_server, waits):
+    """Test a gateway time-out is asked for again after a second, and its content returned."""
+    assert download([f'{flaky_server.url}/season.csv']) == [b'season']
+    assert waits == [1]
+
+
+def test_download_lasting_failure_raises_after_retries(unavailable_server, waits):
+    """Test a failure that lasts raises after the first request and three retries, waiting 1, 2 and 4 seconds."""
+    with pytest.raises(aiohttp.ClientResponseError) as caught:
+        download([f'{unavailable_server.url}/season.csv'])
+    assert caught.value.status == HTTPStatus.SERVICE_UNAVAILABLE
+    assert len(unavailable_server.requests) == REQUESTS
+    assert waits == [1, 2, 4]
+
+
+def test_download_retry_after_kept(throttling_server, waits):
+    """Test a throttled request waits the seconds the server names before asking again."""
+    assert download([f'{throttling_server.url}/odds']) == [b'season']
+    assert waits == [RETRY_AFTER]
 
 
 def test_download_key_kept_out_of_error(refusing_server):
     """Test a refused request names the URL without its query, so a key in the query never shows, even in a trace."""
-    url = f'{refusing_server}/odds'
+    url = f'{refusing_server.url}/odds'
     with pytest.raises(aiohttp.ClientResponseError) as caught:
         download([f'{url}?date=2026-11-11&apiKey={KEY}'])
     assert caught.value.status == UNAUTHORIZED
