@@ -23,6 +23,13 @@ CLOSING_FEED = (
     'E0,10/08/2024,Arsenal,Chelsea,2,1,1,0,1.80,3.50,4.20\n'
     'E0,11/08/2024,Liverpool,Everton,0,0,0,0,1.50,4.00,6.00\n'
 )
+GOALS_FEED = (
+    'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
+    'E0,10/08/2024,Arsenal,Chelsea,2,0,1,0,1.80,3.50,4.20\n'
+    'E0,17/08/2024,Arsenal,Liverpool,1,1,0,0,2.10,3.40,3.30\n'
+)
+GOALS_URL = 'https://www.football-data.co.uk/mmz4281/2425/SP1.csv'
+GOALS_SEASON = {'league': 'Spain', 'division': 1, 'year': 2025}
 EXPECTED_SNAPSHOTS = 12
 LATEST_GOALS = 2.0
 ADJUSTED_GOALS = 3.84
@@ -217,18 +224,22 @@ def test_get_data_adjusted_league_points_draw_within_quarter_goal(sources, serve
     assert second[['home_adj_score_for_avg', 'home_adj_league_points_avg']].tolist() == pytest.approx([1.2, 1.0])
 
 
-def test_get_data_missing_statistics_leave_adjusted_form_missing(sources, serve):
-    """Test a season without shots, corners or cards has goal form and no adjusted form, rather than counting -1."""
-    feed = (
-        'Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HTHG,HTAG,AvgH,AvgD,AvgA\n'
-        'E0,10/08/2024,Arsenal,Chelsea,2,0,1,0,1.80,3.50,4.20\n'
-        'E0,17/08/2024,Arsenal,Liverpool,1,1,0,0,2.10,3.40,3.30\n'
-    )
+def test_get_data_missing_statistics_leave_no_adjusted_form(sources, serve):
+    """Test a season without shots, corners or cards has goal form and no adjusted form column."""
     stats, _ = sources
-    snapshots = _read(stats, serve, feed)
+    snapshots = _read(stats, serve, GOALS_FEED)
     second = snapshots[snapshots['event_status'] == 'preplay'].set_index('away_team').loc['Liverpool']
     assert second['home_score_for_avg'] == pytest.approx(2.0)
-    assert second[['home_adj_score_for_avg', 'home_adj_league_points_avg']].isna().all()
+    assert snapshots.filter(like='_adj_').columns.tolist() == []
+
+
+def test_get_data_mixed_seasons_keep_adjusted_form_where_it_exists(sources, serve):
+    """Test a season with match statistics keeps its adjusted form beside one with goals alone."""
+    serve(MODULE, lambda url: (GOALS_FEED if url == GOALS_URL else FEED).encode(ENCODING))
+    stats, _ = sources
+    snapshots = stats.get_data(items=[Item(url=INDEX[0][3], params=SEASON), Item(url=GOALS_URL, params=GOALS_SEASON)])
+    adjusted = snapshots.groupby('league')['home_adj_score_for_avg'].apply(lambda col: col.notna().any())
+    assert adjusted.to_dict() == {'England': True, 'Spain': False}
 
 
 def test_get_data_upcoming_match_adds_no_form(sources, serve):

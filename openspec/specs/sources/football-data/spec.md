@@ -122,8 +122,7 @@ including its own match. Only played matches and the numbers the feed carries SH
 
 - **GIVEN** a season file with goals but no shots, shots on target, corners or cards
 - **WHEN** the source transforms the season
-- **THEN** a team's second match carries its `score_for` average and a missing `adj_score_for` and
-  `adj_league_points` average
+- **THEN** a team's second match carries its `score_for` average
 
 #### Scenario: An upcoming match adds no form
 
@@ -253,3 +252,20 @@ not have and a decimal price is always above 1.
 - **GIVEN** a feed row whose `AvgAHA` is 0 and whose `AvgAHH` is 1.95 with a handicap of -0.5
 - **WHEN** a caller reads the `market_average` odds
 - **THEN** `spread_away_regulation` is missing and `spread_home_regulation` is 1.95
+
+### Requirement: Football-data adjusted features only where they exist
+
+A season in which no match has an adjusted score SHALL carry no `adj_` form feature. A selection that mixes it with a
+season that has them SHALL keep the `adj_` columns, missing on the rows of the season without them.
+
+#### Scenario: A season without match statistics has no adjusted features
+
+- **GIVEN** a season file with goals but no shots, shots on target, corners or cards
+- **WHEN** the source transforms the season
+- **THEN** the snapshots have no `adj_` feature column
+
+#### Scenario: Mixed seasons keep the adjusted features where they exist
+
+- **GIVEN** one season file with shots, shots on target, corners and cards, and one with goals alone
+- **WHEN** the source transforms both seasons
+- **THEN** the snapshots carry `home_adj_score_for_avg`, missing on every row of the season with goals alone
