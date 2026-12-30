@@ -6,26 +6,38 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 <!-- insertion marker -->
+## [0.19.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.19.0) - 2026-12-30
+
+<small>[Compare with 0.18.0](https://github.com/georgedouzas/sports-betting/compare/0.18.0...0.19.0)</small>
+
+### Features
+
+- send headers and pace requests in download ([e35017b](https://github.com/georgedouzas/sports-betting/commit/e35017bf17de2fef813b79ecdc2e095939b62952) by georgedouzas).
+
 ## [0.18.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.18.0) - 2026-12-29
 
 <small>[Compare with 0.17.0](https://github.com/georgedouzas/sports-betting/compare/0.17.0...0.18.0)</small>
 
 ### Features
 
-- retry a download that fails in a way that passes ([f619823](https://github.com/georgedouzas/sports-betting/commit/f619823a959f6f536aa36b49e0a5927bdff48453) by georgedouzas).
+- retry a download that fails in a way that passes ([7994e0f](https://github.com/georgedouzas/sports-betting/commit/7994e0f5b290417e423b77aeaa55ccf385e077a6) by georgedouzas).
 
 ### Bug Fixes
 
-- name the unknown betting markets and the markets of Y ([5f1cc90](https://github.com/georgedouzas/sports-betting/commit/5f1cc9023cfe198489e7597b44dc6da85f4b86e7) by georgedouzas).
-- keep the order of matches sharing a kick-off time in backtest ([a60501d](https://github.com/georgedouzas/sports-betting/commit/a60501d0fc1b839da766c9b4060c8bb36628a7a3) by georgedouzas).
-- tell the client why a tool failed ([427223a](https://github.com/georgedouzas/sports-betting/commit/427223a8dcc825c5179a9447b80a3d47f0d3c7d3) by georgedouzas).
-- predict only the markets every selected season prices ([d0e19e8](https://github.com/georgedouzas/sports-betting/commit/d0e19e88e78aac4d56f7eb378e5888baf960be0c) by georgedouzas).
-- write football-data's adjusted form only for seasons that carry it ([6f9bc2b](https://github.com/georgedouzas/sports-betting/commit/6f9bc2b9d27080755b7c824fcdb1c6756ea3b259) by georgedouzas).
-- name the missing mcp extra, and keep the selection in available_params ([7840914](https://github.com/georgedouzas/sports-betting/commit/78409147d5e6980f7c7bfb8ad0c5d50e6a629164) by georgedouzas).
+- name the unknown betting markets and the markets of Y ([b574790](https://github.com/georgedouzas/sports-betting/commit/b5747907ed9624b932f59822754c1f43bf769e7a) by georgedouzas).
+- keep the order of matches sharing a kick-off time in backtest ([024859f](https://github.com/georgedouzas/sports-betting/commit/024859f882ac22b537ab58835dc80c928f21603f) by georgedouzas).
+- tell the client why a tool failed ([b06935a](https://github.com/georgedouzas/sports-betting/commit/b06935a410edd75681cc31cc79739f1e46b06fff) by georgedouzas).
+- predict only the markets every selected season prices ([7e49f12](https://github.com/georgedouzas/sports-betting/commit/7e49f1295b23a1e40ccaa43bdd35c835d8e1e96b) by georgedouzas).
+- write football-data's adjusted form only for seasons that carry it ([d83bce7](https://github.com/georgedouzas/sports-betting/commit/d83bce793c7c64df888da77886f4dd4f74d27627) by georgedouzas).
+- name the missing mcp extra, and keep the selection in available_params ([510b965](https://github.com/georgedouzas/sports-betting/commit/510b965629df50a59a5b12364b7a8398eab269d1) by georgedouzas).
 
 ### Docs
 
-- amend constitution to v17.0.0 (hold the estimator contract to the bettors) ([eef1e14](https://github.com/georgedouzas/sports-betting/commit/eef1e14c9c8aa27065a121b336d4812e012165c1) by georgedouzas).
+- amend constitution to v17.0.0 (hold the estimator contract to the bettors) ([a4acfd9](https://github.com/georgedouzas/sports-betting/commit/a4acfd97e26a5ef0e77c798ec90b3f04a3b5474d) by georgedouzas).
+
+### Chore
+
+- Release 0.18.0 ([08ac3bd](https://github.com/georgedouzas/sports-betting/commit/08ac3bdba6cb22553a619f354d12355f670fa43d) by georgedouzas).
 
 ## [0.17.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.17.0) - 2026-12-29
 
