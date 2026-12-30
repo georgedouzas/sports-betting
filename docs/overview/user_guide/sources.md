@@ -146,6 +146,10 @@ grid must name it.
 An item is a `url`, or a `file://` path, and its `params`, the `league`, `division` and `year` it belongs to. The
 dataloader picks the items of the seasons you select and gets their data. A source reads its items with
 [`download`][sportsbet.sources.download], which reads them all at once and keeps a key in a query out of any error.
+A vendor that takes its key in a header gets it through `headers`, such as `download(urls, headers={'X-Api-Key':
+key})`, and no header shows in an error either. A vendor that limits how often it is asked gets `request_interval`,
+the fewest seconds between the start of two requests, retries included. A source allowed 20 requests a minute passes
+`request_interval=3`, and reads its items one every 3 seconds.
 
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import Item
@@ -257,7 +261,8 @@ Follow four rules.
    raises `pandera.errors.SchemaError` for a frame of other types.
 3. The upcoming matches are rows dated in the future, held by the items of the season in progress. A feed that lists
    them in a file of their own gives that file an item of the season in progress too.
-4. A credential never goes in an item's URL. Add it inside `get_data`, just before you `download`, so it is never saved.
+4. A credential never goes in an item's URL. Read it from the environment variable your source is given, inside
+   `get_data`, and pass it to `download` in the header or the query your vendor names, so it is never saved.
 
 ### Describing your own columns
 

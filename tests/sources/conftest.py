@@ -1,6 +1,7 @@
 """Fixtures of the source tests."""
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -11,10 +12,12 @@ import pytest
 
 @dataclass
 class LocalServer:
-    """A local server's address and the paths it was asked for."""
+    """A local server's address, and the path, the headers and the arrival of each request it received."""
 
     url: str
     requests: list[str] = field(default_factory=list)
+    headers: list[dict[str, str]] = field(default_factory=list)
+    arrivals: list[float] = field(default_factory=list)
 
 
 def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) -> Iterator[LocalServer]:
@@ -26,6 +29,8 @@ def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) 
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            local.arrivals.append(time.monotonic())
+            local.headers.append(dict(self.headers.items()))
             local.requests.append(self.path)
             status = statuses[min(len(local.requests), len(statuses)) - 1]
             body = b'season' if status == HTTPStatus.OK else b''
@@ -48,6 +53,12 @@ def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) 
         yield local
     finally:
         server.shutdown()
+
+
+@pytest.fixture
+def content_server() -> Iterator[LocalServer]:
+    """A local server that answers the content to everything."""
+    yield from _serve_statuses([HTTPStatus.OK])
 
 
 @pytest.fixture

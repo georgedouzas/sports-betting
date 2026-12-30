@@ -1,5 +1,6 @@
 """Tests for the items a source holds and the download of their data."""
 
+import time
 import traceback
 from http import HTTPStatus
 
@@ -12,6 +13,27 @@ KEY = 'secret'
 UNAUTHORIZED = 401
 REQUESTS = 4
 RETRY_AFTER = 3
+KEY_HEADER = {'X-Api-Key': KEY}
+BEARER_HEADER = {'Authorization': f'Bearer {KEY}'}
+INTERVAL = 0.2
+CLOCK_TOLERANCE = 0.01
+FILE_INTERVAL = 60
+FILE_READ_SECONDS = 1
+
+
+def _read_received(server, names):
+    """Return the headers of each request the server received, kept to the given names."""
+    return [{name: headers.get(name) for name in names} for headers in server.headers]
+
+
+def _measure_gaps(server):
+    """Return the seconds between the arrival of each request the server received and the one before it."""
+    return [later - earlier for earlier, later in zip(server.arrivals, server.arrivals[1:], strict=False)]
+
+
+def _format_error(error):
+    """Return the formatted traceback of an error, its chained errors included."""
+    return ''.join(traceback.format_exception(error))
 
 
 def test_item_keeps_url_and_params():
@@ -76,4 +98,72 @@ def test_download_key_kept_out_of_error(refusing_server):
         download([f'{url}?date=2026-11-11&apiKey={KEY}'])
     assert caught.value.status == UNAUTHORIZED
     assert url in str(caught.value)
-    assert KEY not in ''.join(traceback.format_exception(caught.value))
+    assert KEY not in _format_error(caught.value)
+
+
+def test_download_headers_sent_with_every_request(content_server):
+    """Test a key given in a header reaches the server with each URL."""
+    urls = [f'{content_server.url}/a', f'{content_server.url}/b']
+    assert download(urls, headers=KEY_HEADER) == [b'season', b'season']
+    assert _read_received(content_server, KEY_HEADER) == [KEY_HEADER, KEY_HEADER]
+
+
+def test_download_headers_kept_by_retry(flaky_server, waits):
+    """Test a retried request sends the headers the first one sent."""
+    assert download([f'{flaky_server.url}/odds'], headers=BEARER_HEADER) == [b'season']
+    assert _read_received(flaky_server, BEARER_HEADER) == [BEARER_HEADER, BEARER_HEADER]
+    assert waits == [1]
+
+
+def test_download_header_key_kept_out_of_refusal(refusing_server):
+    """Test a refused request never shows the key it sent in a header, even in a trace."""
+    with pytest.raises(aiohttp.ClientResponseError) as caught:
+        download([f'{refusing_server.url}/odds'], headers=KEY_HEADER)
+    assert caught.value.status == UNAUTHORIZED
+    assert KEY not in _format_error(caught.value)
+
+
+def test_download_header_key_kept_out_of_lasting_failure(unavailable_server, waits):
+    """Test a failure that outlasts the retries never shows the key it sent in a header."""
+    with pytest.raises(aiohttp.ClientResponseError) as caught:
+        download([f'{unavailable_server.url}/odds'], headers=KEY_HEADER)
+    assert caught.value.status == HTTPStatus.SERVICE_UNAVAILABLE
+    assert len(unavailable_server.requests) == REQUESTS
+    assert KEY not in _format_error(caught.value)
+
+
+def test_download_request_interval_spaces_requests(content_server):
+    """Test each request starts at least the interval after the one before it."""
+    urls = [f'{content_server.url}/{name}' for name in ('a', 'b', 'c')]
+    assert download(urls, request_interval=INTERVAL) == [b'season'] * len(urls)
+    assert len(content_server.requests) == len(urls)
+    assert all(gap >= INTERVAL - CLOCK_TOLERANCE for gap in _measure_gaps(content_server))
+
+
+def test_download_request_interval_holds_retries(flaky_server, waits):
+    """Test a retry waits for its own turn, so the retried and the other requests keep the interval."""
+    urls = [f'{flaky_server.url}/a', f'{flaky_server.url}/b']
+    assert download(urls, request_interval=INTERVAL) == [b'season', b'season']
+    assert len(flaky_server.requests) == len(urls) + 1
+    assert all(gap >= INTERVAL - CLOCK_TOLERANCE for gap in _measure_gaps(flaky_server))
+    assert waits == [1]
+
+
+@pytest.mark.parametrize('request_interval', [0, -1])
+def test_download_request_interval_not_positive_refused(content_server, request_interval):
+    """Test an interval that is not positive raises naming it before any request is sent."""
+    with pytest.raises(ValueError, match='`request_interval`'):
+        download([f'{content_server.url}/a'], request_interval=request_interval)
+    assert content_server.requests == []
+
+
+def test_download_request_interval_ignored_by_files(tmp_path):
+    """Test files on disk are read without waiting for the interval."""
+    urls = []
+    for name in ('a', 'b', 'c'):
+        path = tmp_path / name
+        path.write_bytes(name.encode())
+        urls.append(path.as_uri())
+    start = time.monotonic()
+    assert download(urls, request_interval=FILE_INTERVAL) == [b'a', b'b', b'c']
+    assert time.monotonic() - start < FILE_READ_SECONDS

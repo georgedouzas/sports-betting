@@ -129,7 +129,19 @@ odds_source.get_data()
 # 1. Each item's `params` name its season, `league`, `division` and `year`, so a selection can pick it.
 # 2. `date` is the kick-off instant in UTC. Convert your feed's time zone at your own boundary.
 # 3. The upcoming matches are rows dated in the future, held by the items of the season in progress.
-# 4. A credential never goes in an item's URL. Add it inside `get_data`, just before you `download`.
+# 4. A credential never goes in an item's URL. Read it from the environment inside `get_data`, and pass it to
+#    `download` in the header your vendor names.
+#
+# A vendor that takes its key in a header and allows 20 requests a minute reads its items like this:
+#
+# ```python
+# import os
+#
+# def _get_data(self, items):
+#     headers = {'X-Api-Key': os.environ[self.key_env]}
+#     contents = download([item.url for item in items], headers=headers, request_interval=3)
+#     ...
+# ```
 
 # %%
 # A picture of it
