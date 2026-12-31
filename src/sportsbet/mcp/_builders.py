@@ -68,6 +68,9 @@ def _build_odds_source(
     if odds not in ODDS_SOURCES:
         msg = f'`{odds}` is not an odds source. Available: {", ".join(sorted(ODDS_SOURCES))}.'
         raise BuildError(msg)
+    if bookmakers and odds != OddsRelayOddsSource.name:
+        msg = f'`{odds}` takes no bookmakers. Leave out `odds_bookmakers`, or name them for `odds_relay`.'
+        raise BuildError(msg)
     if odds not in KEYED_SOURCES:
         unused = [f'`{name}`' for name, value in (('odds_markets', markets), ('odds_regions', regions)) if value]
         if unused:
@@ -135,7 +138,7 @@ def build_dataloader(
         input_event_time:
             The moment of the input horizon, as `45min`, or `None`.
         odds_bookmakers:
-            The bookmakers `odds_relay` should price, or `None` for its own default. The other sources ignore them.
+            The bookmakers `odds_relay` should price, or `None` for its own default.
 
     Returns:
         dataloader:
