@@ -33,9 +33,27 @@ MONEYLINE = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneylin
 TOTAL = ['total_over_regulation', 'total_under_regulation']
 
 
+CORNERS_TOTAL = ['corners_total_over_regulation', 'corners_total_under_regulation']
+REBOUNDS_QUARTERS = {
+    'home_rebounds_first_quarter': [10],
+    'home_rebounds_second_quarter': [12],
+    'home_rebounds_third_quarter': [9],
+    'home_rebounds_fourth_quarter': [11],
+    'away_rebounds_first_quarter': [8],
+    'away_rebounds_second_quarter': [9],
+    'away_rebounds_third_quarter': [10],
+    'away_rebounds_fourth_quarter': [10],
+}
+
+
 def regulation(home, away):
     """Build the regulation scores of soccer matches."""
     return pd.DataFrame({'home_score_regulation': home, 'away_score_regulation': away})
+
+
+def corners(home, away):
+    """Build the regulation corners of soccer matches."""
+    return pd.DataFrame({'home_corners_regulation': home, 'away_corners_regulation': away})
 
 
 def test_parse_market_soccer_moneyline():
@@ -56,6 +74,45 @@ def test_parse_market_refuses_name_outside_vocabulary(name):
         parse_market(name)
 
 
+def test_parse_market_corners_total():
+    """Test the words in front of the kind are the statistic, and a market without them is on the score."""
+    assert parse_market('corners_total_over_first_half') == Market('total', 'over', 'first_half', 'corners')
+    assert parse_market('total_over_first_half').statistic == 'score'
+
+
+def test_parse_market_statistic_of_several_words():
+    """Test a statistic may hold several words."""
+    assert parse_market('shots_on_target_spread_home_regulation') == Market(
+        'spread',
+        'home',
+        'regulation',
+        'shots_on_target',
+    )
+
+
+def test_parse_market_refuses_score_prefix():
+    """Test the score is written without a prefix, so a market has one name."""
+    with pytest.raises(ValueError, match=r'`score`.*`total_over_regulation`'):
+        parse_market('score_total_over_regulation')
+
+
+@pytest.mark.parametrize('name', ['Corners_total_over_regulation', 'corners__total_over_regulation'])
+def test_parse_market_refuses_statistic_outside_snake_case(name):
+    """Test a statistic that is not snake case is refused by name."""
+    with pytest.raises(ValueError, match='snake case'):
+        parse_market(name)
+
+
+def test_parse_market_canonical_name_and_line():
+    """Test a market gives back its name and the column of its line, and a moneyline has none."""
+    market = parse_market('rebounds_spread_home_game')
+    assert (market.name, market.line) == ('rebounds_spread_home_game', 'rebounds_spread_line_game')
+    assert (parse_market('total_over_regulation').line, parse_market('moneyline_home_game').line) == (
+        'total_line_regulation',
+        None,
+    )
+
+
 def test_is_market_false_outside_grammar():
     """Test a name outside the grammar is not a market."""
     assert not is_market('both_teams_to_score')
@@ -67,6 +124,13 @@ def test_is_line_only_line_columns():
     assert is_line('spread_line_first_half')
     assert not is_line('total_over_regulation')
     assert not is_line('moneyline_line_game')
+
+
+def test_is_line_statistic_line():
+    """Test the line of a statistic market carries its prefix."""
+    assert is_line('corners_total_line_regulation')
+    assert not is_line('corners_total_over_regulation')
+    assert not is_line('corners_moneyline_line_regulation')
 
 
 def test_settle_markets_overtime_counts_in_game_only():
@@ -177,6 +241,34 @@ def test_settle_markets_missing_without_line_or_score():
     assert settle_markets(regulation([1], [0]), None, ['spread_home_regulation']).isna().all().all()
 
 
+def test_settle_markets_corners_total_on_corners():
+    """Test a corners total settles on the corners, and a goals total on the goals of the same matches."""
+    counts = regulation([2], [1]).join(corners([6], [5]))
+    lines = pd.DataFrame({'corners_total_line_regulation': [10.5], 'total_line_regulation': [2.5]})
+    settled = settle_markets(counts, lines, [*CORNERS_TOTAL, 'total_over_regulation'])
+    assert settled.iloc[0].tolist() == [1.0, 0.0, 1.0]
+
+
+def test_settle_markets_corners_spread_quarter_line():
+    """Test a corners handicap on a quarter line settles as two half stakes."""
+    lines = pd.DataFrame({'corners_spread_line_regulation': [1.75]})
+    settled = settle_markets(corners([4], [6]), lines, ['corners_spread_home_regulation'])
+    assert settled.iloc[0, 0] == pytest.approx(0.25)
+
+
+def test_settle_markets_statistic_half_from_quarters():
+    """Test a statistic's first half adds its first two quarters."""
+    lines = pd.DataFrame({'rebounds_total_line_first_half': [40.5]})
+    settled = settle_markets(pd.DataFrame(REBOUNDS_QUARTERS), lines, ['rebounds_total_over_first_half'])
+    assert settled.iloc[0, 0] == 0.0
+
+
+def test_settle_markets_refuses_statistic_nobody_counts():
+    """Test a statistic counted in neither its period nor its parts is refused by market, statistic and period."""
+    with pytest.raises(ValueError, match=r'corners_total_over_regulation.*`corners`.*`regulation`'):
+        settle_markets(regulation([1], [0]), None, ['corners_total_over_regulation'])
+
+
 def test_split_settled_values_shares_sum_to_one():
     """Test a half win is half won and half void."""
     won, void, lost = split_settled_values([0.0, 0.25, 0.5, 0.75, 1.0])
@@ -214,6 +306,11 @@ def test_group_markets_orders_sides_and_skips_other_names():
     """Test the sides are ordered and a name outside the grammar is left out."""
     markets = ['moneyline_away_game', 'btts_yes', 'moneyline_home_game']
     assert group_markets(markets) == [['moneyline_home_game', 'moneyline_away_game']]
+
+
+def test_group_markets_corners_apart_from_goals():
+    """Test corners totals form a group of their own beside the goals totals."""
+    assert group_markets([*TOTAL, *CORNERS_TOTAL]) == [TOTAL, CORNERS_TOTAL]
 
 
 def test_compute_implied_probabilities_removes_margin_proportionally():

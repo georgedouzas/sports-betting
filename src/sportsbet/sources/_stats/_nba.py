@@ -20,6 +20,7 @@ GAMES_URL = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreb
 LEAGUE = 'NBA'
 EXHIBITION = 'ALLSTAR'
 PRESEASON = 1
+COUNTS = {'rebounds': 'rebounds', 'assists': 'assists', 'three_pointers': 'threePointFieldGoalsMade'}
 MONTHS = [(-1, month) for month in (9, 10, 11, 12)] + [(0, month) for month in (1, 2, 3, 4, 5, 6, 7)]
 
 
@@ -42,6 +43,16 @@ def _read_periods(side: dict[str, Any], prefix: str) -> dict[str, float]:
     periods = {f'{prefix}_score_{name}': scores.get(number, np.nan) for number, name in enumerate(QUARTERS, start=1)}
     periods[f'{prefix}_score_{OVERTIME}'] = sum(points for period, points in scores.items() if period > len(QUARTERS))
     return periods
+
+
+def _read_counts(side: dict[str, Any], prefix: str) -> dict[str, float]:
+    """Return the rebounds, assists and three-pointers of a side, missing where ESPN does not report them."""
+    reported = {stat.get('name'): stat.get('displayValue') for stat in side.get('statistics') or []}
+    counts = {}
+    for statistic, name in COUNTS.items():
+        count = pd.to_numeric(reported.get(name), errors='coerce')
+        counts[f'{prefix}_{statistic}'] = counts[f'{prefix}_{statistic}_game'] = float(count)
+    return counts
 
 
 def _read_seasons(content: bytes) -> list[int]:
@@ -74,6 +85,7 @@ def _read_games(content: bytes, year: int) -> pd.DataFrame:
                 'home_points': int(home.get('score', -1)) if played else -1,
                 'away_points': int(away.get('score', -1)) if played else -1,
                 **(_read_periods(home, 'home') | _read_periods(away, 'away') if played else {}),
+                **(_read_counts(home, 'home') | _read_counts(away, 'away') if played else {}),
             },
         )
     frame = pd.DataFrame(records)

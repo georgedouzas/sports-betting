@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from itertools import groupby
+from itertools import groupby, product
 from operator import itemgetter
 from pathlib import Path
 from types import NoneType
@@ -616,20 +616,36 @@ class DataLoader:
         O.index = X.index
         return X, O, lines
 
-    def _read_ended_periods(self: Self, stats: pd.DataFrame, index: pd.MultiIndex) -> pd.DataFrame:
-        """Return the score of each period that ends in play, read from the in-play row at its end."""
-        scores = {}
+    @staticmethod
+    def _list_statistics(markets: list[str]) -> list[str]:
+        """Return the statistics the markets settle on, each once, in the order of the markets."""
+        return list(dict.fromkeys(parse_market(market).statistic for market in markets))
+
+    @classmethod
+    def _pair_sides(cls: type[Self], markets: list[str]) -> list[tuple[str, str]]:
+        """Return each statistic the markets settle on paired with each side, `home` then `away`."""
+        return list(product(cls._list_statistics(markets), ('home', 'away')))
+
+    def _read_ended_periods(
+        self: Self,
+        stats: pd.DataFrame,
+        index: pd.MultiIndex,
+        statistics: list[str],
+    ) -> pd.DataFrame:
+        """Return the count of each statistic in each period that ends in play, read from the in-play row at its end."""
+        counts = {}
         for period, end in PERIOD_ENDS.get(self.sport_ or '', {}).items():
             mask = (stats['event_status'] == 'inplay') & (stats['event_time'] == end)
             ended = stats.loc[mask].set_index(self._list_identity_cols()).reindex(index)
-            for side in ('home', 'away'):
-                scores[f'{side}_score_{period}'] = ended[f'{side}_score']
-        return pd.DataFrame(scores, index=index)
+            for statistic, side in product(statistics, ('home', 'away')):
+                if f'{side}_{statistic}' in ended.columns:
+                    counts[f'{side}_{statistic}_{period}'] = ended[f'{side}_{statistic}']
+        return pd.DataFrame(counts, index=index)
 
     def _settle_markets(self: Self, stats: pd.DataFrame, lines: pd.DataFrame, markets: list[str]) -> pd.DataFrame:
-        """Settle the markets of the model from the scores at the target moment and the latest lines."""
+        """Settle the markets of the model from the counts at the target moment and the latest lines."""
         if self.target_event_status_ == 'postplay':
-            scores = stats[[col for col in stats.columns if col.startswith(('home_score_', 'away_score_'))]]
+            counts = stats
         else:
             refused = [market for market in markets if parse_market(market).period not in IN_PLAY_PERIODS]
             if refused:
@@ -638,16 +654,16 @@ class DataLoader:
                     f'the markets of {list(IN_PLAY_PERIODS)} can be taken in play, on the running score.'
                 )
                 raise ValueError(msg)
-            running = stats.reindex(columns=['home_score', 'away_score'])
-            scores = pd.DataFrame(
+            running = stats.reindex(columns=[f'{side}_{statistic}' for statistic, side in self._pair_sides(markets)])
+            counts = pd.DataFrame(
                 {
-                    f'{side}_score_{period}': running[f'{side}_score']
-                    for side in ('home', 'away')
+                    f'{side}_{statistic}_{period}': running[f'{side}_{statistic}']
+                    for statistic, side in self._pair_sides(markets)
                     for period in IN_PLAY_PERIODS
                 },
                 index=stats.index,
             )
-        return settle_markets(scores, lines.reindex(stats.index), markets)
+        return settle_markets(counts, lines.reindex(stats.index), markets)
 
     def _build_targets(self: Self, stats: pd.DataFrame, index: pd.MultiIndex, lines: pd.DataFrame) -> pd.DataFrame:
         """Build the targets at the target moment, aligned to `index`.
@@ -664,7 +680,7 @@ class DataLoader:
             raise ValueError(msg)
         targets = moment[copied]
         if settled and self.target_event_status_ == 'postplay':
-            ended = self._read_ended_periods(stats, index)
+            ended = self._read_ended_periods(stats, index, self._list_statistics(settled))
             moment = moment.join(ended[[col for col in ended.columns if col not in moment.columns]])
         if settled:
             targets = targets.join(self._settle_markets(moment, lines, settled))

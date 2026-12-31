@@ -3,7 +3,8 @@
 # Author: Georgios Douzas <gdouzas@icloud.com>
 # License: MIT
 
-from typing import NamedTuple
+import re
+from typing import NamedTuple, Self
 
 import numpy as np
 import pandas as pd
@@ -28,38 +29,98 @@ PERIOD_PARTS: dict[str, list[tuple[str, ...]]] = {
     'regulation': [HALVES, QUARTERS, THIRDS],
 }
 VOID = 0.5
+SCORE = 'score'
+STATISTIC_PATTERN = re.compile(r'[a-z][a-z0-9]*(_[a-z0-9]+)*')
 
 
 class Market(NamedTuple):
-    """The kind, the side and the period of a market."""
+    """The kind, the side, the period and the statistic of a market.
+
+    Attributes:
+        kind:
+            The kind, `moneyline`, `total` or `spread`.
+        side:
+            The side of the kind, such as `home` or `over`.
+        period:
+            The period the market settles on, such as `regulation` or `first_half`.
+        statistic:
+            The count the market settles on, such as `corners`. The default `score` is the score.
+
+    Examples:
+        >>> from sportsbet.core import Market
+        >>> market = Market('total', 'over', 'regulation', 'corners')
+        >>> market.name, market.line
+        ('corners_total_over_regulation', 'corners_total_line_regulation')
+    """
 
     kind: str
     side: str
     period: str
+    statistic: str = SCORE
+
+    @property
+    def _prefix(self: Self) -> str:
+        """Return the words a name puts in front of the kind, none for the score."""
+        return '' if self.statistic == SCORE else f'{self.statistic}_'
+
+    @property
+    def name(self: Self) -> str:
+        """The market's name, `{kind}_{side}_{period}` with its statistic in front unless it is the score."""
+        return f'{self._prefix}{self.kind}_{self.side}_{self.period}'
+
+    @property
+    def line(self: Self) -> str | None:
+        """The column of the market's line, or `None` for a moneyline, which has none."""
+        if self.kind not in LINE_KINDS:
+            return None
+        return f'{self._prefix}{self.kind}_line_{self.period}'
+
+
+def _check_statistic(statistic: str, name: str) -> None:
+    """Check a statistic is snake case and not the score written out, raising `ValueError` naming the market."""
+    if statistic == SCORE:
+        unprefixed = name.removeprefix(f'{SCORE}_')
+        msg = f'Market `{name}` names the statistic `{SCORE}`, which takes no prefix. Name it `{unprefixed}`.'
+        raise ValueError(msg)
+    if not STATISTIC_PATTERN.fullmatch(statistic):
+        msg = (
+            f'Market `{name}` has the statistic `{statistic}`, which is not snake case, lowercase letters and digits '
+            'joined by single underscores.'
+        )
+        raise ValueError(msg)
 
 
 def parse_market(name: str) -> Market:
-    """Read the kind, the side and the period of a market name.
+    """Read the kind, the side, the period and the statistic of a market name.
+
+    The name is read from the right: the period, the side and the kind, and the words left in front are the statistic.
+    A name without them is a market on the score.
 
     Args:
-        name: A market name, `{kind}_{side}_{period}`, e.g. `moneyline_home_regulation`.
+        name: A market name, `{kind}_{side}_{period}` or `{statistic}_{kind}_{side}_{period}`, e.g.
+            `moneyline_home_regulation` or `corners_total_over_regulation`.
 
     Returns:
-        The kind, the side and the period of the market.
+        The kind, the side, the period and the statistic of the market.
 
     Raises:
-        ValueError: If the name is not three tokens, or a token is outside the vocabulary.
+        ValueError: If the name is too short, a token is outside the vocabulary, or the statistic is `score` or not
+            snake case.
 
     Examples:
         >>> from sportsbet.core import parse_market
         >>> parse_market('total_over_first_half')
-        Market(kind='total', side='over', period='first_half')
+        Market(kind='total', side='over', period='first_half', statistic='score')
+        >>> parse_market('corners_spread_home_regulation').statistic
+        'corners'
     """
-    tokens = name.split('_', len(Market._fields) - 1)
-    if len(tokens) != len(Market._fields):
+    tokens = name.split('_')
+    period_size = 2 if '_'.join(tokens[-2:]) in MARKET_PERIODS else 1
+    period, rest = '_'.join(tokens[-period_size:]), tokens[:-period_size]
+    if len(rest) < len(Market._fields) - 2:
         msg = f'Market `{name}` is not named `{{kind}}_{{side}}_{{period}}`.'
         raise ValueError(msg)
-    kind, side, period = tokens
+    *words, kind, side = rest
     if kind not in MARKET_KINDS:
         msg = f'Market `{name}` has the kind `{kind}`, which is not one of {list(MARKET_KINDS)}.'
         raise ValueError(msg)
@@ -70,7 +131,11 @@ def parse_market(name: str) -> Market:
     if period not in MARKET_PERIODS:
         msg = f'Market `{name}` has the period `{period}`, which is not one of {list(MARKET_PERIODS)}.'
         raise ValueError(msg)
-    return Market(kind, side, period)
+    if not words:
+        return Market(kind, side, period)
+    statistic = '_'.join(words)
+    _check_statistic(statistic, name)
+    return Market(kind, side, period, statistic)
 
 
 def is_market(name: str) -> bool:
@@ -95,7 +160,9 @@ def is_market(name: str) -> bool:
 
 
 def is_line(name: str) -> bool:
-    """Return whether a column holds the line of a line market, `total_line_<period>` or `spread_line_<period>`.
+    """Return whether a column holds the line of a line market, such as `total_line_<period>`.
+
+    The line of a market on a statistic carries the market's prefix, such as `corners_total_line_<period>`.
 
     Args:
         name: A column name.
@@ -105,11 +172,15 @@ def is_line(name: str) -> bool:
 
     Examples:
         >>> from sportsbet.core import is_line
-        >>> is_line('total_line_regulation'), is_line('total_over_regulation')
-        (True, False)
+        >>> is_line('total_line_regulation'), is_line('corners_spread_line_regulation'), is_line('total_over_game')
+        (True, True, False)
     """
-    kind, _, period = name.partition('_line_')
-    return kind in LINE_KINDS and period in MARKET_PERIODS
+    head, separator, period = name.rpartition('_line_')
+    kind = head.rpartition('_')[2]
+    if not separator or kind not in LINE_KINDS:
+        return False
+    market = f'{head}_{MARKET_KINDS[kind][0]}_{period}'
+    return is_market(market) and parse_market(market).line == name
 
 
 Scores = tuple[pd.Series, pd.Series]
@@ -122,28 +193,29 @@ def _add_scores(parts: list[Scores]) -> Scores:
     return home, away
 
 
-def _derive_game_scores(scores: pd.DataFrame) -> Scores | None:
-    """Return the scores of the regulation time plus the overtime, which counts as zero where it is missing."""
-    regulation = _read_period_scores(scores, 'regulation')
-    overtime = _read_period_scores(scores, OVERTIME)
+def _derive_game_scores(scores: pd.DataFrame, statistic: str) -> Scores | None:
+    """Return the counts of the regulation time plus the overtime, which counts as zero where it is missing."""
+    regulation = _read_period_scores(scores, 'regulation', statistic)
+    overtime = _read_period_scores(scores, OVERTIME, statistic)
     if regulation is None or overtime is None:
         return regulation
     return regulation[0] + overtime[0].fillna(0), regulation[1] + overtime[1].fillna(0)
 
 
-def _read_period_scores(scores: pd.DataFrame, period: str) -> Scores | None:
-    """Return the home and away scores of a period, read or derived from its parts, or `None` if neither is possible."""
-    home, away = f'home_score_{period}', f'away_score_{period}'
+def _read_period_scores(scores: pd.DataFrame, period: str, statistic: str) -> Scores | None:
+    """Return the home and away counts of a statistic in a period, read or derived from its parts, or `None`."""
+    home, away = f'home_{statistic}_{period}', f'away_{statistic}_{period}'
     if home in scores.columns and away in scores.columns:
         return scores[home].astype(float), scores[away].astype(float)
     if period == 'game':
-        return _derive_game_scores(scores)
-    if period == HALVES[1] and {'home_score_regulation', f'home_score_{HALVES[0]}'} <= set(scores.columns):
-        regulation, first = _read_period_scores(scores, 'regulation'), _read_period_scores(scores, HALVES[0])
+        return _derive_game_scores(scores, statistic)
+    if period == HALVES[1] and {f'home_{statistic}_regulation', f'home_{statistic}_{HALVES[0]}'} <= set(scores.columns):
+        regulation = _read_period_scores(scores, 'regulation', statistic)
+        first = _read_period_scores(scores, HALVES[0], statistic)
         if regulation is not None and first is not None:
             return regulation[0] - first[0], regulation[1] - first[1]
     for parts in PERIOD_PARTS.get(period, []):
-        read = [_read_period_scores(scores, part) for part in parts]
+        read = [_read_period_scores(scores, part, statistic) for part in parts]
         if all(part is not None for part in read):
             return _add_scores([part for part in read if part is not None])
     return None
@@ -172,11 +244,15 @@ def _settle_line(home: pd.Series, away: pd.Series, line: pd.Series, market: Mark
 
 
 def settle_markets(scores: pd.DataFrame, lines: pd.DataFrame | None, markets: list[str]) -> pd.DataFrame:
-    """Settle markets from the period scores of each match and the line its odds quote.
+    """Settle markets from the period counts of each match and the line its odds quote.
+
+    A market settles on the counts of its statistic, the score unless its name says otherwise.
 
     Args:
-        scores: The scores of each match, `home_score_<period>` and `away_score_<period>`.
-        lines: The line of each match, `total_line_<period>` and `spread_line_<period>`, aligned with `scores`.
+        scores: The counts of each match, `home_<statistic>_<period>` and `away_<statistic>_<period>`, such as
+            `home_score_regulation` or `home_corners_regulation`.
+        lines: The line of each match, in the column each market names as its line, such as `total_line_<period>` or
+            `corners_total_line_<period>`, aligned with `scores`.
         markets: The market names to settle.
 
     Returns:
@@ -184,7 +260,8 @@ def settle_markets(scores: pd.DataFrame, lines: pd.DataFrame | None, markets: li
         won. A match without a score or a line is missing.
 
     Raises:
-        ValueError: If a market is not named by the grammar, or its period can be neither read nor derived.
+        ValueError: If a market is not named by the grammar, or its statistic's counts in its period can be neither read
+            nor derived.
 
     Examples:
         >>> import pandas as pd
@@ -199,9 +276,12 @@ def settle_markets(scores: pd.DataFrame, lines: pd.DataFrame | None, markets: li
     settled = {}
     for name in markets:
         market = parse_market(name)
-        period_scores = _read_period_scores(scores, market.period)
+        period_scores = _read_period_scores(scores, market.period, market.statistic)
         if period_scores is None:
-            msg = f'Market `{name}` settles on the period `{market.period}`, which the scores neither carry nor derive.'
+            msg = (
+                f'Market `{name}` settles on the statistic `{market.statistic}` in the period `{market.period}`, '
+                'which the counts neither carry nor derive.'
+            )
             raise ValueError(msg)
         home, away = period_scores
         if market.kind == 'moneyline':
@@ -209,7 +289,7 @@ def settle_markets(scores: pd.DataFrame, lines: pd.DataFrame | None, markets: li
             won = {'home': difference > 0, 'away': difference < 0, 'draw': difference == 0}[market.side]
             settled[name] = np.where(np.isnan(difference), np.nan, won.astype(float))
             continue
-        line_col = f'{market.kind}_line_{market.period}'
+        line_col = market.line
         if lines is None or line_col not in lines.columns:
             settled[name] = np.full(len(scores), np.nan)
             continue
@@ -257,27 +337,27 @@ def compute_unit_returns(values: ArrayLike, odds: ArrayLike) -> NDArray[np.float
 
 
 def group_markets(markets: list[str]) -> list[list[str]]:
-    """Group the markets that share a kind and a period, since exactly one side of a moneyline group wins.
+    """Group the markets that share a statistic, a kind and a period, since exactly one side of a moneyline group wins.
 
     Args:
         markets: Market names. A name outside the grammar is left out.
 
     Returns:
-        The groups, each in the order `home`, `draw`, `away`, `over`, `under`. A market alone in its kind and period
-        forms no group.
+        The groups, each in the order `home`, `draw`, `away`, `over`, `under`. A market alone in its statistic, kind and
+        period forms no group.
 
     Examples:
         >>> from sportsbet.core import group_markets
         >>> group_markets(['total_under_game', 'total_over_game', 'moneyline_home_game'])
         [['total_over_game', 'total_under_game']]
     """
-    groups: dict[tuple[str, str], list[Market]] = {}
+    groups: dict[tuple[str, str, str], list[Market]] = {}
     for name in markets:
         if is_market(name):
             market = parse_market(name)
-            groups.setdefault((market.kind, market.period), []).append(market)
+            groups.setdefault((market.statistic, market.kind, market.period), []).append(market)
     return [
-        ['_'.join(market) for market in sorted(group, key=lambda market: MARKET_SIDES.index(market.side))]
+        [market.name for market in sorted(group, key=lambda market: MARKET_SIDES.index(market.side))]
         for group in groups.values()
         if len(group) > 1
     ]

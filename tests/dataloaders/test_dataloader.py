@@ -33,6 +33,15 @@ HALF_TIME = pd.Timedelta('45min')
 KICK_OFF = pd.Timedelta('0min')
 FORM = 1.5
 MONEYLINE = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
+CORNERS_TOTAL = ['corners_total_over_regulation', 'corners_total_under_regulation']
+MATCH = {
+    'date': '2024-08-10 14:00',
+    'league': 'England',
+    'division': 1,
+    'year': 2025,
+    'home_team': 'Arsenal',
+    'away_team': 'Chelsea',
+}
 
 
 class _AmericanOddsSource(SampleSoccerOddsSource):
@@ -102,6 +111,24 @@ def _stats():
             },
         ]
     return pd.DataFrame(rows)
+
+
+def _corners_snapshots(line):
+    """The statistics of a match with 3 to 1 corners at half time and 6 to 5 at full time, and its corners odds."""
+    stats = pd.DataFrame(
+        [
+            {**MATCH, 'event_status': 'preplay', 'event_time': KICK_OFF, 'home_league_points_avg': 1.0},
+            {**MATCH, 'event_status': 'inplay', 'event_time': HALF_TIME, 'home_score': 0, 'away_score': 0}
+            | {'home_corners': 3, 'away_corners': 1},
+            {**MATCH, 'event_status': 'postplay', 'event_time': KICK_OFF, 'home_score': 1, 'away_score': 0}
+            | {'home_corners': 6, 'away_corners': 5, 'home_corners_regulation': 6, 'away_corners_regulation': 5},
+        ],
+    )
+    prices = dict.fromkeys(CORNERS_TOTAL, 1.9) | {'corners_total_line_regulation': line}
+    odds = pd.DataFrame(
+        [{**MATCH, 'event_status': 'preplay', 'event_time': KICK_OFF, 'provider': 'market_average', **prices}],
+    )
+    return stats, odds
 
 
 def _odds(moments):
@@ -510,6 +537,27 @@ def test_extract_train_data_settles_first_half_from_half_time_row(monkeypatch):
         0.0,
         1.0,
     ]
+
+
+def test_extract_train_data_settles_corners_total_post_play():
+    """Test a corners total at a post-play target settles on the regulation corners."""
+    dataloader = build_snapshots_dataloader(*_corners_snapshots(line=9.5), odds_type='market_average')
+    _, Y, _ = dataloader.extract_train_data()
+    assert Y.iloc[0].tolist() == [1.0, 0.0]
+    assert list(Y.columns) == [f'{market}__postplay__0min' for market in CORNERS_TOTAL]
+
+
+def test_extract_train_data_settles_corners_total_in_play():
+    """Test a corners total at an in-play target settles on the running corners at that moment."""
+    dataloader = build_snapshots_dataloader(
+        *_corners_snapshots(line=4.5),
+        odds_type='market_average',
+        target_event_status='inplay',
+        target_event_time=HALF_TIME,
+    )
+    _, Y, _ = dataloader.extract_train_data()
+    assert Y.iloc[0].tolist() == [0.0, 1.0]
+    assert list(Y.columns) == [f'{market}__inplay__45min' for market in CORNERS_TOTAL]
 
 
 def test_extract_train_data_refuses_quarter_market_in_play(long_snapshots):

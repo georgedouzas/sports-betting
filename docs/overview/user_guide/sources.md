@@ -248,7 +248,11 @@ out of the odds and you have a sport with no draw, and the bettor works out the 
 The odds columns follow the market vocabulary of the [dataloader](dataloader.md#markets), and their prices are decimal.
 A feed that quotes American or fractional prices sets `odds_format = 'american'` or `'fractional'` on its class, and the
 dataloader converts them. A line market, a total or a spread, carries its line in a column of its own, such as
-`total_line_regulation`, with the spread line given from the home side.
+`total_line_regulation`, with the spread line given from the home side. A market on a count other than the score puts
+the count in front, `corners_total_over_regulation` with its line in `corners_total_line_regulation`. The statistics
+source then carries the count the way it carries the score: the running `home_corners` and `away_corners` on its in-play
+and post-play rows, and `home_corners_regulation` and `away_corners_regulation` for the period. Name a count the way the
+[bundled sources](dataloader.md#markets-on-other-counts) do where one fits.
 
 Follow four rules.
 

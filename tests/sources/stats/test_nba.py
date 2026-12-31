@@ -17,6 +17,8 @@ AWAY_POINTS = 96
 FORM_POINTS = 120
 OVERTIME_POINTS = 18
 LATEST_POINTS = 110
+COUNTS = ['rebounds', 'assists', 'three_pointers']
+ESPN_COUNTS = {'rebounds': 'rebounds', 'assists': 'assists', 'three_pointers': 'threePointFieldGoalsMade'}
 
 
 def _event(date, home, away, home_points, away_points, *, played, season_type=2, competition='STD'):
@@ -36,6 +38,18 @@ def _event(date, home, away, home_points, away_points, *, played, season_type=2,
             },
         ],
     }
+
+
+def _read_counts(nba, serve, statistics):
+    """Return the count columns of the post-play row of a game whose sides report the given team statistics."""
+    game = _event('2025-10-21T23:30Z', 'Boston Celtics', 'New York Knicks', 120, 96, played=True)
+    for side, counts in zip(game['competitions'][0]['competitors'], statistics, strict=True):
+        reported = [{'name': ESPN_COUNTS[name], 'displayValue': str(count)} for name, count in counts.items()]
+        side['statistics'] = [*reported, {'name': 'fieldGoalPct', 'displayValue': '48.1'}]
+    snapshots = _read(nba, serve, json.dumps({'events': [game]}).encode())
+    postplay = snapshots[snapshots['event_status'] == 'postplay']
+    cols = [f'{side}_{name}{period}' for name in COUNTS for side in ('home', 'away') for period in ('', '_game')]
+    return postplay.reindex(columns=cols).iloc[0]
 
 
 SEASONS = json.dumps(
@@ -250,6 +264,24 @@ def test_get_data_sums_overtimes(nba, serve):
     assert postplay[periods].iloc[0].tolist() == [25, 34, 14]
     quarters = [f'home_score_{quarter}' for quarter in QUARTERS]
     assert (postplay[quarters].sum(axis=1) + postplay['home_score_overtime'] == postplay['home_score']).all()
+
+
+def test_get_data_played_game_carries_team_counts(nba, serve):
+    """Test a played game carries each team's rebounds, assists and three-pointers, running and for the game."""
+    home = {'rebounds': 45, 'assists': 27, 'three_pointers': 14}
+    away = {'rebounds': 38, 'assists': 21, 'three_pointers': 9}
+    expected = {
+        f'{side}_{name}{period}': float(counts[name])
+        for name in COUNTS
+        for side, counts in (('home', home), ('away', away))
+        for period in ('', '_game')
+    }
+    assert _read_counts(nba, serve, (home, away)).to_dict() == expected
+
+
+def test_get_data_game_without_team_statistics_misses_counts(nba, serve):
+    """Test a played game without team statistics has its counts missing."""
+    assert _read_counts(nba, serve, ({}, {})).isna().all()
 
 
 def test_get_data_form_excludes_own_game(nba, serve):

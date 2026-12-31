@@ -62,10 +62,10 @@ def _build_snapshots(games: pd.DataFrame) -> pd.DataFrame:
         event_status='postplay',
         event_time=0,
     )
-    for col in PERIOD_SCORES:
-        if col in games.columns:
-            postplay[col] = games.loc[played, col]
+    results = [col for col in games.columns if col not in {*IDENTITY_COLS, *sided, 'home_points', 'away_points'}]
+    postplay[results] = games.loc[played, results]
+    counts = [col for col in results if col not in PERIOD_SCORES]
 
     snapshots = pd.concat([preplay, postplay], ignore_index=True)
-    order = ['event_status', 'event_time', *IDENTITY_COLS, 'home_score', 'away_score', *PERIOD_SCORES, *sided]
+    order = ['event_status', 'event_time', *IDENTITY_COLS, 'home_score', 'away_score', *PERIOD_SCORES, *counts, *sided]
     return snapshots.reindex(columns=[col for col in order if col in snapshots.columns])
