@@ -108,7 +108,7 @@ def serve(monkeypatch: pytest.MonkeyPatch) -> Serve:
     """Answer the downloads of a source's module from recorded bytes, chosen by URL, so nothing reaches the network."""
 
     def install(module: str, answer: Callable[[str], bytes]) -> None:
-        monkeypatch.setattr(f'{module}.download', lambda urls: [answer(url) for url in urls])
+        monkeypatch.setattr(f'{module}.download', lambda urls, **_options: [answer(url) for url in urls])
 
     return install
 

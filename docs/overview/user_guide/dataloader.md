@@ -205,6 +205,10 @@ Your key joins a request at the moment the request is made, so it stays on your 
 Two limits are worth knowing. The vendor's history begins in June 2020, and historical prices are a paid tier. The
 dataloader offers the seasons both sources publish, so an `OddsApiOddsSource` selection stays within what it can price.
 
+[`OddsRelayOddsSource`][sportsbet.sources.OddsRelayOddsSource] buys the closing prices of soccer matches from
+[OddsRelay](https://oddsrelay.io) with your key, with the lay prices of the exchanges as providers of their own. It
+prices no in-play moment. See [its section](sources.md#oddsrelayoddssource) for the dates it holds.
+
 ### When two sources name a club differently
 
 This is easy to get wrong, and the mistake is silent, so read it carefully.

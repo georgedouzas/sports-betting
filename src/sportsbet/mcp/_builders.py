@@ -30,15 +30,16 @@ from ..sources import (
     FootballDataStatsSource,
     NBAStatsSource,
     OddsApiOddsSource,
+    OddsRelayOddsSource,
 )
 
 STATS_SOURCES: dict[str, type[BaseStatsSource]] = {
     source.name: source for source in (FootballDataStatsSource, EuroLeagueStatsSource, NBAStatsSource)
 }
 ODDS_SOURCES: dict[str, type[BaseOddsSource]] = {
-    source.name: source for source in (FootballDataOddsSource, OddsApiOddsSource)
+    source.name: source for source in (FootballDataOddsSource, OddsApiOddsSource, OddsRelayOddsSource)
 }
-KEYED_SOURCES = {OddsApiOddsSource.name}
+KEYED_SOURCES = {OddsApiOddsSource.name, OddsRelayOddsSource.name}
 DEFAULT_KEY_ENV = 'ODDS_API_KEY'
 
 
@@ -61,6 +62,7 @@ def _build_odds_source(
     key_env: str,
     markets: list[str] | None,
     regions: list[str] | None,
+    bookmakers: list[str] | None,
 ) -> BaseOddsSource:
     """Return the odds source a name asks for, reading a key from the environment when it needs one."""
     if odds not in ODDS_SOURCES:
@@ -75,7 +77,13 @@ def _build_odds_source(
     if not os.environ.get(key_env):
         msg = f'`{odds}` needs a key. Set `{key_env}`, or name another variable with `odds_key_env`.'
         raise BuildError(msg)
-    return OddsApiOddsSource(key_env=key_env, markets=markets or None, regions=regions or None)
+    if odds == OddsApiOddsSource.name:
+        return OddsApiOddsSource(key_env=key_env, markets=markets or None, regions=regions or None)
+    if regions and len(regions) > 1:
+        msg = f'`{odds}` prices one region at a time. Name one in `odds_regions`. Got {regions} instead.'
+        raise BuildError(msg)
+    settings = {'region': regions[0]} if regions else {}
+    return OddsRelayOddsSource(key_env=key_env, markets=markets or None, bookmakers=bookmakers or None, **settings)
 
 
 def build_dataloader(
@@ -93,6 +101,7 @@ def build_dataloader(
     target_event_time: str | None = None,
     input_event_status: str | None = None,
     input_event_time: str | None = None,
+    odds_bookmakers: list[str] | None = None,
 ) -> DataLoader:
     """Build a dataloader from the names of its sources and the seasons to select.
 
@@ -112,7 +121,7 @@ def build_dataloader(
         odds_markets:
             The markets the odds source should price, or `None` for its own default.
         odds_regions:
-            The regions the odds source should price, or `None` for its own default.
+            The regions the odds source should price, or `None` for its own default. `odds_relay` prices one.
         aliases:
             The teams the sources spell differently, each as `odds name=stats name`.
         odds_type:
@@ -125,6 +134,8 @@ def build_dataloader(
             The latest snapshot kept as a feature, or `None` to keep every one before the target.
         input_event_time:
             The moment of the input horizon, as `45min`, or `None`.
+        odds_bookmakers:
+            The bookmakers `odds_relay` should price, or `None` for its own default. The other sources ignore them.
 
     Returns:
         dataloader:
@@ -153,7 +164,7 @@ def build_dataloader(
     return DataLoader(
         param_grid=selected or None,
         stats=STATS_SOURCES[stats](),
-        odds=_build_odds_source(odds, odds_key_env, odds_markets, odds_regions) if odds else None,
+        odds=(_build_odds_source(odds, odds_key_env, odds_markets, odds_regions, odds_bookmakers) if odds else None),
         aliases=_parse_aliases(aliases),
         odds_type=odds_type,
         target_event_status=target_event_status,

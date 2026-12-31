@@ -38,7 +38,8 @@ is a metered key, so the thing worth telling an agent is which sources are free 
 
 * The statistics feeds, football-data, the EuroLeague and the NBA, are free.
 * The odds are free only from football-data. `odds_api` buys prices per request, so what an NBA or in play selection
-  costs is between whoever holds the key and the vendor.
+  costs is between whoever holds the key and the vendor. `odds_relay` buys soccer odds the same way, one request for
+  each day of matches.
 
 An agent that knows this asks before pointing a paid key at a large selection, rather than after.
 

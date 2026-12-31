@@ -1,0 +1,159 @@
+{
+  "meta": {
+    "feed_type": "raw",
+    "region": "uk",
+    "odds_format": "decimal",
+    "processed_at": "2026-10-11T20:16:33Z",
+    "count": 186
+  },
+  "data": [
+    {
+      "id": "or_evt_40d41fae5a5b",
+      "sport_key": "soccer_serie_a",
+      "sport_title": "Serie A",
+      "commence_time": "2026-10-12T16:30:00Z",
+      "home_team": "Atalanta BC",
+      "away_team": "Venezia",
+      "bookmakers": [
+        {
+          "key": "betfred",
+          "title": "Betfred",
+          "last_update": "2026-10-11T20:11:01Z",
+          "markets": [
+            {
+              "key": "h2h",
+              "last_update": "2026-10-11T19:42:43Z",
+              "outcomes": [
+                {
+                  "name": "Atalanta",
+                  "price": 1.53
+                },
+                {
+                  "name": "Draw",
+                  "price": 4.5
+                },
+                {
+                  "name": "Venezia",
+                  "price": 5.5
+                }
+              ]
+            },
+            {
+              "key": "btts",
+              "last_update": "2026-10-11T20:02:38Z",
+              "outcomes": [
+                {
+                  "name": "No",
+                  "price": 2.25
+                },
+                {
+                  "name": "Yes",
+                  "price": 1.57
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "unibet",
+          "title": "Unibet",
+          "last_update": "2026-10-11T20:08:24Z",
+          "markets": [
+            {
+              "key": "h2h",
+              "last_update": "2026-10-11T20:08:24Z",
+              "outcomes": [
+                {
+                  "name": "Atalanta",
+                  "price": 1.54
+                },
+                {
+                  "name": "Draw",
+                  "price": 4.35
+                },
+                {
+                  "name": "Venezia",
+                  "price": 5.5
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "or_evt_0e62db90f72c",
+      "sport_key": "soccer_serie_a",
+      "sport_title": "Serie A",
+      "commence_time": "2026-10-12T18:45:00Z",
+      "home_team": "Torino FC",
+      "away_team": "Udinese Calcio",
+      "bookmakers": [
+        {
+          "key": "betfred",
+          "title": "Betfred",
+          "last_update": "2026-10-11T19:17:45Z",
+          "markets": [
+            {
+              "key": "h2h",
+              "last_update": "2026-10-11T19:17:45Z",
+              "outcomes": [
+                {
+                  "name": "Draw",
+                  "price": 3.3
+                },
+                {
+                  "name": "Torino",
+                  "price": 2.38
+                },
+                {
+                  "name": "Udinese",
+                  "price": 3.0
+                }
+              ]
+            },
+            {
+              "key": "btts",
+              "last_update": "2026-10-11T19:17:45Z",
+              "outcomes": [
+                {
+                  "name": "No",
+                  "price": 1.91
+                },
+                {
+                  "name": "Yes",
+                  "price": 1.8
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "unibet",
+          "title": "Unibet",
+          "last_update": "2026-10-11T20:08:24Z",
+          "markets": [
+            {
+              "key": "h2h",
+              "last_update": "2026-10-11T20:08:24Z",
+              "outcomes": [
+                {
+                  "name": "Draw",
+                  "price": 3.2
+                },
+                {
+                  "name": "Torino",
+                  "price": 2.38
+                },
+                {
+                  "name": "Udinese",
+                  "price": 3.1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
