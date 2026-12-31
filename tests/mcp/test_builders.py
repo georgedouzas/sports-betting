@@ -56,6 +56,20 @@ def test_build_dataloader_keyed_odds_reads_settings(monkeypatch: pytest.MonkeyPa
     assert (odds.key_env, odds.markets, odds.regions) == ('SECRET_ODDS', ['h2h'], ['us'])
 
 
+@pytest.mark.parametrize(
+    ('settings', 'unused'),
+    [
+        ({'odds_markets': ['h2h']}, '`odds_markets`'),
+        ({'odds_regions': ['uk']}, '`odds_regions`'),
+        ({'odds_markets': ['h2h'], 'odds_regions': ['uk']}, '`odds_markets` or `odds_regions`'),
+    ],
+)
+def test_build_dataloader_settings_for_free_odds_raise_build_error(settings, unused):
+    """Raise a build error for markets or regions given to a source that takes none."""
+    with pytest.raises(BuildError, match=f'`football_data` takes no {unused}'):
+        build_dataloader(stats='football_data', odds='football_data', **settings)
+
+
 def test_build_dataloader_aliases_pair_names():
     """Pair each odds name with the statistics name it stands for."""
     dataloader = build_dataloader(stats='football_data', odds='football_data', aliases=['Man Utd=Manchester United'])
