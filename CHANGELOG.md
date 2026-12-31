@@ -6,13 +6,25 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 <!-- insertion marker -->
+## [0.20.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.20.0) - 2026-12-31
+
+<small>[Compare with 0.19.0](https://github.com/georgedouzas/sports-betting/compare/0.19.0...0.20.0)</small>
+
+### Features
+
+- settle markets on any statistic a match counts ([9739bf6](https://github.com/georgedouzas/sports-betting/commit/9739bf66cdf8f97a3c00049f4b12141e01fbe2f0) by georgedouzas).
+
 ## [0.19.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.19.0) - 2026-12-30
 
 <small>[Compare with 0.18.0](https://github.com/georgedouzas/sports-betting/compare/0.18.0...0.19.0)</small>
 
 ### Features
 
-- send headers and pace requests in download ([e35017b](https://github.com/georgedouzas/sports-betting/commit/e35017bf17de2fef813b79ecdc2e095939b62952) by georgedouzas).
+- send headers and pace requests in download ([ad9d20c](https://github.com/georgedouzas/sports-betting/commit/ad9d20ccf6d268f1ef9767aae8fb09e4aedd9464) by georgedouzas).
+
+### Chore
+
+- Release 0.19.0 ([c7aba45](https://github.com/georgedouzas/sports-betting/commit/c7aba4597c1649cd989c61f6b9e4eb8e719f70ad) by georgedouzas).
 
 ## [0.18.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.18.0) - 2026-12-29
 
