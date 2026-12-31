@@ -98,6 +98,13 @@ def test_build_dataloader_odds_relay_several_regions_raise_build_error(monkeypat
         )
 
 
+def test_build_dataloader_bookmakers_for_other_source_raise_build_error(monkeypatch: pytest.MonkeyPatch):
+    """Raise a build error for bookmakers given to a source that takes none."""
+    monkeypatch.setenv('ODDS_API_KEY', 'key')
+    with pytest.raises(BuildError, match='`odds_api` takes no bookmakers'):
+        build_dataloader(stats='football_data', odds='odds_api', odds_bookmakers=['unibet'])
+
+
 def test_build_dataloader_aliases_pair_names():
     """Pair each odds name with the statistics name it stands for."""
     dataloader = build_dataloader(stats='football_data', odds='football_data', aliases=['Man Utd=Manchester United'])
