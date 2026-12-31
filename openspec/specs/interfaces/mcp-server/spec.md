@@ -234,8 +234,9 @@ of each source. The non-empty lists SHALL form the `param_grid`, and the times S
 
 ### Requirement: Build errors
 `build_dataloader` SHALL raise `BuildError`, a subclass of `ValueError`, when `stats` or `odds` names no known source,
-when `odds='odds_api'` and the environment variable named by `odds_key_env` is empty, or when an `aliases` entry is not
-two non-empty names joined by `=`.
+when `odds='odds_api'` and the environment variable named by `odds_key_env` is empty, when `odds_markets` or
+`odds_regions` is given and `odds` is `football_data`, or when an `aliases` entry is not two non-empty names joined by
+`=`.
 
 #### Scenario: An unknown statistics source
 - **WHEN** the user calls `build_dataloader(stats='unknown')`
@@ -245,6 +246,10 @@ two non-empty names joined by `=`.
 - **GIVEN** the variable `ODDS_API_KEY` is unset
 - **WHEN** the user calls `build_dataloader(stats='football_data', odds='odds_api')`
 - **THEN** a `BuildError` is raised whose message names `ODDS_API_KEY`
+
+#### Scenario: Settings for a source that takes none
+- **WHEN** the user calls `build_dataloader(stats='football_data', odds='football_data', odds_markets=['h2h'])`
+- **THEN** a `BuildError` is raised whose message names `football_data` and `odds_markets`
 
 ### Requirement: Build a bettor from text
 `sportsbet.mcp.build_bettor(model)` SHALL return a bettor from a Python expression, evaluated with every scikit-learn estimator,
