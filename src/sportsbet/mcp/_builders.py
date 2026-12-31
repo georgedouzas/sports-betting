@@ -67,6 +67,10 @@ def _build_odds_source(
         msg = f'`{odds}` is not an odds source. Available: {", ".join(sorted(ODDS_SOURCES))}.'
         raise BuildError(msg)
     if odds not in KEYED_SOURCES:
+        unused = [f'`{name}`' for name, value in (('odds_markets', markets), ('odds_regions', regions)) if value]
+        if unused:
+            msg = f'`{odds}` takes no {" or ".join(unused)}. Leave them out, or name a source that prices them.'
+            raise BuildError(msg)
         return ODDS_SOURCES[odds]()
     if not os.environ.get(key_env):
         msg = f'`{odds}` needs a key. Set `{key_env}`, or name another variable with `odds_key_env`.'
