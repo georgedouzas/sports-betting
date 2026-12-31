@@ -452,6 +452,14 @@ LINES = ['total_line_regulation', 'spread_line_regulation']
 LINE_MARKETS = {'total_line_regulation': TOTAL_MARKETS, 'spread_line_regulation': SPREAD_MARKETS}
 SCORES = ['home_score', 'away_score']
 PERIOD_SCORES = ['home_score_regulation', 'away_score_regulation']
+COUNTS = {
+    'corners': 'corners',
+    'shots': 'shots',
+    'shots_on_target': 'shots_on_target',
+    'fouls': 'fouls_committed',
+    'yellow_cards': 'yellow_cards',
+    'red_cards': 'red_cards',
+}
 PROVIDERS = ['market_average', 'market_maximum']
 HALF_TIME_COLS = {
     'target__home_team__half_time_goals': 'home_half_goals',
@@ -652,6 +660,23 @@ def _extract_features(data: pd.DataFrame) -> pd.DataFrame:
     return _rename_modelling_columns(data)
 
 
+def _read_counts(modelling: pd.DataFrame, played: pd.Series) -> pd.DataFrame:
+    """Return the counts of the played matches, running and regulation, of each statistic the feed records."""
+    counts = {}
+    for statistic, feed in COUNTS.items():
+        sides = {side: f'{side}_{feed}' for side in ('home', 'away')}
+        if not set(sides.values()) <= set(modelling.columns):
+            continue
+        feed_counts = modelling.loc[played, list(sides.values())]
+        recorded = {side: feed_counts[col].where(feed_counts[col].ge(0)) for side, col in sides.items()}
+        if all(count.isna().all() for count in recorded.values()):
+            continue
+        for side, count in recorded.items():
+            counts[f'{side}_{statistic}'] = count
+            counts[f'{side}_{statistic}_regulation'] = count
+    return pd.DataFrame(counts, index=modelling.index[played])
+
+
 def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Explode a wide modelling frame into long `stats` and `odds`, each row with its form."""
     modelling = modelling.reset_index() if modelling.index.name == 'date' else modelling.copy()
@@ -686,10 +711,19 @@ def _build_snapshots(modelling: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
         event_status='postplay',
         event_time=0,
     )
-    stats_frames.append(postplay)
+    counts = _read_counts(modelling, full_mask)
+    stats_frames.append(postplay.join(counts))
 
     stats = pd.concat(stats_frames, ignore_index=True)
-    stats_order = ['event_status', 'event_time', *IDENTITY_COLS, *SCORES, *PERIOD_SCORES, *feature_cols]
+    stats_order = [
+        'event_status',
+        'event_time',
+        *IDENTITY_COLS,
+        *SCORES,
+        *PERIOD_SCORES,
+        *counts.columns,
+        *feature_cols,
+    ]
     stats = stats.reindex(columns=[col for col in stats_order if col in stats.columns])
 
     odds_frames = []

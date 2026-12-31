@@ -286,7 +286,9 @@ kinds of column, all using a double underscore (`__`) delimiter, with event time
 
 ## Markets
 
-A market is named `{kind}_{side}_{period}`, the way bookmakers and bettors speak of it. The odds are decimal.
+A market is named `{kind}_{side}_{period}`, the way bookmakers and bettors speak of it. The odds are decimal. A market
+on a count other than the score puts the count in front, `{statistic}_{kind}_{side}_{period}`, as in
+`corners_total_over_regulation`.
 
 | Kind | Sides | What wins |
 | --- | --- | --- |
@@ -311,6 +313,27 @@ or 0.75 and 0.25 a half won or half lost bet. The dataloader settles each market
 `market_average__total_line_regulation__preplay__0min`. A target the statistics carry under the market's own name, such as
 `btts_yes`, is copied rather than settled. In play, only `regulation` and `game` markets are settled, from the running
 score, and a market of another period is refused.
+
+### Markets on other counts
+
+A market settles on the score unless its name puts another count in front. Any snake-case name is a statistic, so a
+source of your own can count what its sport counts, and `parse_market` reads the kind, the side and the period from the
+right, so `shots_on_target_total_over_regulation` has the statistic `shots_on_target`. The score never takes a prefix:
+`score_total_over_regulation` is refused, since it is `total_over_regulation`. The line carries the market's prefix, as
+in `corners_total_line_regulation`, and the dataloader settles the market on `home_{statistic}_{period}` and
+`away_{statistic}_{period}`, the way it settles the score. A corners total is a total of corners, and a corners spread a
+corners handicap, with every rule of the score: halves derived from quarters, pushes and quarter lines. Corners and goals
+form separate groups, so a margin is removed within each.
+
+The bundled statistics sources carry these counts on their post-play rows.
+
+| Source | Statistics | Period |
+| --- | --- | --- |
+| `FootballDataStatsSource` | `corners`, `shots`, `shots_on_target`, `fouls`, `yellow_cards`, `red_cards`, in the seasons whose feed records them | `regulation` |
+| `NBAStatsSource` | `rebounds`, `assists`, `three_pointers` | `game` |
+
+No bundled odds source prices these markets. An odds source of your own that does, such as one for a feed of corners or
+cards lines, names them by this grammar, and the dataloader settles them with no other setting.
 
 ## Training data
 

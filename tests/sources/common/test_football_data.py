@@ -33,6 +33,10 @@ GOALS_SEASON = {'league': 'Spain', 'division': 1, 'year': 2025}
 EXPECTED_SNAPSHOTS = 12
 LATEST_GOALS = 2.0
 ADJUSTED_GOALS = 3.84
+COUNTS = ['corners', 'shots', 'shots_on_target', 'fouls', 'yellow_cards', 'red_cards']
+CHELSEA_COUNTS = {'corners': (3, 8), 'shots': (9, 14), 'shots_on_target': (4, 7), 'yellow_cards': (2, 1)} | {
+    'red_cards': (1, 0),
+}
 
 
 MODULE = 'sportsbet.sources._common._football_data'
@@ -51,6 +55,15 @@ def _read(source, serve, feed=FEED):
     """Return the data of the test season, its file answered with the given feed."""
     serve(MODULE, lambda url: feed.encode(ENCODING))
     return source.get_data(items=[Item(url=INDEX[0][3], params=SEASON)])
+
+
+def _list_count_cols(snapshots):
+    """Return the count columns the snapshots carry, running and regulation."""
+    return [
+        col
+        for col in snapshots.columns
+        if col.removeprefix('home_').removeprefix('away_').removesuffix('_regulation') in COUNTS
+    ]
 
 
 def _answer_feed(url):
@@ -128,6 +141,27 @@ def test_get_data_postplay_carries_whole_match_and_regulation(sources, serve):
     scores = [col for col in postplay.columns if 'score' in col and not col.endswith('avg')]
     assert scores == ['home_score', 'away_score', 'home_score_regulation', 'away_score_regulation']
     assert postplay.loc['Chelsea', scores].tolist() == [1, 3, 1, 3]
+
+
+def test_get_data_postplay_carries_counts_feed_records(sources, serve):
+    """Test the post-play row carries each count the feed records, running and regulation, and no other."""
+    stats, _ = sources
+    snapshots = _read(stats, serve)
+    postplay = snapshots[snapshots['event_status'] == 'postplay'].set_index('home_team')
+    expected = {
+        f'{side}_{statistic}{period}': count
+        for statistic, counts in CHELSEA_COUNTS.items()
+        for side, count in zip(('home', 'away'), counts, strict=True)
+        for period in ('', '_regulation')
+    }
+    assert postplay.loc['Chelsea', _list_count_cols(snapshots)].to_dict() == expected
+    assert snapshots.loc[snapshots['event_status'] != 'postplay', _list_count_cols(snapshots)].isna().all().all()
+
+
+def test_get_data_season_without_counts_carries_none(sources, serve):
+    """Test a season whose feed records the goals alone carries no count column."""
+    stats, _ = sources
+    assert _list_count_cols(_read(stats, serve, GOALS_FEED)) == []
 
 
 def test_get_data_stats_carry_no_outcome_columns(sources, serve):

@@ -86,7 +86,9 @@ snapshots
 # -------------------------
 #
 # The markets are its columns, named `{kind}_{side}_{period}` in decimal prices. A line market carries its line in a
-# column of its own, such as `total_line_regulation`. The bookmaker is its `provider` column, so nothing has to be
+# column of its own, such as `total_line_regulation`. A market on another count puts it in front, such as
+# `corners_total_over_regulation`, and settles on `home_corners_regulation` and `away_corners_regulation` from the
+# statistics. The bookmaker is its `provider` column, so nothing has to be
 # registered anywhere. Drop `moneyline_draw_regulation` and you have a sport with no draw. The bettor works out the
 # two-way market on its own. A feed in American or fractional prices sets `odds_format` and is converted on extraction.
 
