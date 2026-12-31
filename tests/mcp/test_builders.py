@@ -6,7 +6,7 @@ import pytest
 from sportsbet.core import BuildError
 from sportsbet.evaluation import KellyStaking, OddsComparisonBettor
 from sportsbet.mcp import build_bettor, build_dataloader
-from sportsbet.sources import FootballDataOddsSource, NBAStatsSource, OddsApiOddsSource
+from sportsbet.sources import FootballDataOddsSource, NBAStatsSource, OddsApiOddsSource, OddsRelayOddsSource
 
 
 def test_build_dataloader_sources_by_name():
@@ -68,6 +68,34 @@ def test_build_dataloader_settings_for_free_odds_raise_build_error(settings, unu
     """Raise a build error for markets or regions given to a source that takes none."""
     with pytest.raises(BuildError, match=f'`football_data` takes no {unused}'):
         build_dataloader(stats='football_data', odds='football_data', **settings)
+
+
+def test_build_dataloader_odds_relay_reads_settings(monkeypatch: pytest.MonkeyPatch):
+    """Pass the markets, the bookmakers and the one region to the OddsRelay source."""
+    monkeypatch.setenv('SECRET_ODDS', 'key')
+    dataloader = build_dataloader(
+        stats='football_data',
+        odds='odds_relay',
+        odds_key_env='SECRET_ODDS',
+        odds_markets=['h2h'],
+        odds_regions=['us'],
+        odds_bookmakers=['betmgm_us'],
+    )
+    odds = dataloader.odds
+    assert isinstance(odds, OddsRelayOddsSource)
+    assert (odds.key_env, odds.markets, odds.bookmakers, odds.region) == ('SECRET_ODDS', ['h2h'], ['betmgm_us'], 'us')
+
+
+def test_build_dataloader_odds_relay_several_regions_raise_build_error(monkeypatch: pytest.MonkeyPatch):
+    """Raise a build error for a second region, which the OddsRelay source does not price."""
+    monkeypatch.setenv('SECRET_ODDS', 'key')
+    with pytest.raises(BuildError, match='prices one region at a time'):
+        build_dataloader(
+            stats='football_data',
+            odds='odds_relay',
+            odds_key_env='SECRET_ODDS',
+            odds_regions=['uk', 'us'],
+        )
 
 
 def test_build_dataloader_aliases_pair_names():

@@ -52,7 +52,7 @@ print(sorted({item.params['year'] for item in NBAStatsSource().get_items(param_g
 
 ## Odds sources
 
-An odds source provides the betting odds. Two ship with the library.
+An odds source provides the betting odds. Three ship with the library.
 
 ### FootballDataOddsSource
 
@@ -94,6 +94,40 @@ print([item.params for item in odds.get_items(param_grid=grid)])
 ```
 
 `key_env` names the environment variable, so the key stays out of your code.
+
+### OddsRelayOddsSource
+
+Soccer odds of bookmakers and betting exchanges from [OddsRelay](https://oddsrelay.io) with your key. A trial key works
+for 14 days, and after it the source needs a paid plan. It prices the match result and the total of 2.5 goals, for the
+leagues `get_all_params()` lists.
+
+A played match is priced at the close, the last price before its kick-off, and a match still to come at its current
+price. Both are `preplay` at 0. An in-play moment has no price. The archive starts on 17 October 2026 for the United
+Kingdom and Ireland, and on 16 November 2026 for the other regions. The closing prices of the exchanges, back and lay,
+start on 2 November 2026. The closing prices of a day are published the night after it. A match outside those dates has
+no odds, so the dataloader leaves it out.
+
+```python exec="1" source="block" result="text"
+import pandas as pd
+from sportsbet.sources import OddsRelayOddsSource
+
+odds = OddsRelayOddsSource(key_env='ODDSRELAY_KEY', markets=['h2h'], bookmakers=['bet365', 'smarkets'])
+print((odds.name, odds.sport))
+kickoffs = [pd.Timestamp('2026-12-26 12:30', tz='UTC'), pd.Timestamp('2026-12-26 15:00', tz='UTC')]
+grid = {'league': ['England'], 'division': [1], 'year': [2027], 'date': kickoffs, 'event_status': ['preplay'],
+        'event_time': [0]}
+print([item.url for item in odds.get_items(param_grid=grid)])
+```
+
+An exchange quotes two prices, one to back a side and one to lay it. Each is a provider of its own, `betfair_exchange`
+and `betfair_exchange_lay`, and the same for `smarkets` and `matchbook`. Name one of them as the `odds_type` of a
+dataloader to bet at it. The exchanges are priced in the United Kingdom and Ireland alone. Another region takes its code
+as `region` and the bookmakers to price as `bookmakers`.
+
+The matches of one day share a request, and the source sends one request at a time, so a season takes a few minutes. The
+vendor may name one club two ways in a season, so the source gives each club the name football-data.co.uk uses. It asks
+for a league by name, and leagues of other countries share some of those names, so its own snapshots may hold their
+matches too. The dataloader leaves them out when it pairs the odds with the statistics.
 
 ## Sample sources for offline use
 

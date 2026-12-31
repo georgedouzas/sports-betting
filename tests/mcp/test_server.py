@@ -16,7 +16,7 @@ from mcp.client.stdio import stdio_client
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import backtest
 from sportsbet.mcp import server
-from sportsbet.sources import OddsApiOddsSource, SampleSoccerStatsSource
+from sportsbet.sources import OddsApiOddsSource, OddsRelayOddsSource, SampleSoccerStatsSource
 
 SELECTION = {'stats': 'football_data', 'odds': 'football_data', 'leagues': ['England']}
 TOOLS = [
@@ -43,7 +43,9 @@ READS = {'extract_fixtures_data', 'backtest', 'fit', 'bet'}
 
 UNREACHABLE = {'self', 'param_grid', 'key', 'classifier', 'X', 'Y', 'O', 'bettor'}
 
-ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'regions')}
+ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'bookmakers', 'regions')} | {
+    'region': 'odds_regions',
+}
 
 
 def _tools():
@@ -224,6 +226,7 @@ def test_backtest_staking_strategy_reaches_model(offline_dataloader, tmp_path):
     [
         ('extract_train_data', DataLoader.__init__, {}, set()),
         ('extract_train_data', OddsApiOddsSource.__init__, ODDS_RENAMED, set()),
+        ('extract_train_data', OddsRelayOddsSource.__init__, ODDS_RENAMED, set()),
         ('extract_exploration_data', DataLoader.__init__, {}, {'odds_type'}),
         ('backtest', backtest, {}, set()),
     ],
@@ -238,7 +241,7 @@ def test_server_tools_reach_api_parameters(tool, api, renamed, skipped):
 def test_extract_train_data_configures_sources():
     """Test a data source is chosen and configured from a tool, as it is from Python."""
     properties = _tools()['extract_train_data']
-    assert {'stats', 'odds', 'odds_key_env', 'odds_markets', 'odds_regions', 'aliases'} <= properties
+    assert {'stats', 'odds', 'odds_key_env', 'odds_markets', 'odds_regions', 'odds_bookmakers', 'aliases'} <= properties
     assert 'odds_moments' not in properties
 
 
