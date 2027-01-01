@@ -125,9 +125,10 @@ dataloader to bet at it. The exchanges are priced in the United Kingdom and Irel
 as `region` and the bookmakers to price as `bookmakers`.
 
 The matches of one day share a request, and the source sends one request at a time, so a season takes a few minutes. The
-vendor may name one club two ways in a season, so the source gives each club the name football-data.co.uk uses. It asks
-for a league by name, and leagues of other countries share some of those names, so its own snapshots may hold their
-matches too. The dataloader leaves them out when it pairs the odds with the statistics.
+vendor may name one club two ways in a season, and the dataloader pairs both spellings with the statistics, as
+[the dataloader guide](dataloader.md#when-two-sources-name-a-club-differently) explains. The source asks for a league by
+name, and leagues of other countries share some of those names, so its own snapshots may hold their matches too. The
+dataloader leaves them out when it pairs the odds with the statistics.
 
 ## Sample sources for offline use
 
