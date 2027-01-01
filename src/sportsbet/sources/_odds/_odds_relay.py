@@ -17,7 +17,6 @@ from ...core import GRID_KEYS, GROUPS_COLS
 from .._base import BaseOddsSource
 from .._fetcher import Item, download
 from .._resolver import _measure_names_similarity, _normalize_team_name
-from ._odds_relay_teams import TEAMS_MAPPING
 
 URL = 'https://api.oddsrelay.io/v2'
 CLOSING_URL = f'{URL}/historical/closing'
@@ -96,7 +95,6 @@ CLOSING_SPORTS_MAPPING = {
     ],
     ('Greece', 1): ['soccer_super_league', 'soccer_greece_super_league', 'soccer_super_league_1'],
 }
-TEAMS = {_normalize_team_name(name): team for team, names in TEAMS_MAPPING.items() for name in names}
 MARKETS = ['h2h', 'over_under']
 LAY_SUFFIX = '_lay'
 TOTAL_LINE = 2.5
@@ -122,14 +120,9 @@ def _get_now() -> pd.Timestamp:
     return pd.Timestamp.now(tz='UTC')
 
 
-def _map_team(name: str) -> str:
-    """Return the name football-data.co.uk gives a club, or the name itself when it is not mapped."""
-    return TEAMS.get(_normalize_team_name(name), name)
-
-
 def _score_name(name: str, team: str) -> float:
     """Return how alike a name and a team are, the same name scoring above one that only contains it."""
-    one, other = _normalize_team_name(_map_team(name)), _normalize_team_name(team)
+    one, other = _normalize_team_name(name), _normalize_team_name(team)
     return _measure_names_similarity(one, other) + (one == other)
 
 
@@ -171,7 +164,7 @@ def _derive_prices(market: dict, home_team: str, away_team: str) -> dict[str, fl
 
 def _build_event_records(event: dict, season: dict[str, Any]) -> Iterator[dict]:
     """Yield one row per provider of a match, an exchange's lay prices as a provider of their own."""
-    home_team, away_team = _map_team(event['home_team']), _map_team(event['away_team'])
+    home_team, away_team = event['home_team'], event['away_team']
     providers: dict[str, dict[str, float]] = {}
     for bookmaker in event['bookmakers']:
         for market in bookmaker['markets']:
@@ -201,7 +194,7 @@ class OddsRelayOddsSource(BaseOddsSource):
     moment has no item. The total is priced at 2.5 goals.
 
     An exchange has two providers, its name for the back prices and its name with `_lay` for the lay prices, such as
-    `betfair_exchange` and `betfair_exchange_lay`. The clubs are named as football-data.co.uk names them.
+    `betfair_exchange` and `betfair_exchange_lay`.
 
     Read more in the [user guide][user-guide].
 
