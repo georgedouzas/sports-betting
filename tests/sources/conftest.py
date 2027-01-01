@@ -1,7 +1,6 @@
 """Fixtures of the source tests."""
 
 import threading
-import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -12,12 +11,11 @@ import pytest
 
 @dataclass
 class LocalServer:
-    """A local server's address, and the path, the headers and the arrival of each request it received."""
+    """A local server's address, and the path and the headers of each request it received."""
 
     url: str
     requests: list[str] = field(default_factory=list)
     headers: list[dict[str, str]] = field(default_factory=list)
-    arrivals: list[float] = field(default_factory=list)
 
 
 def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) -> Iterator[LocalServer]:
@@ -29,7 +27,6 @@ def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) 
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            local.arrivals.append(time.monotonic())
             local.headers.append(dict(self.headers.items()))
             local.requests.append(self.path)
             status = statuses[min(len(local.requests), len(statuses)) - 1]
@@ -114,3 +111,16 @@ def serve(monkeypatch: pytest.MonkeyPatch) -> Serve:
         monkeypatch.setattr(f'{module}.download', lambda urls: [answer(url) for url in urls])
 
     return install
+
+
+@pytest.fixture
+def paced(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Give the pacing a clock frozen at zero, and record the start it gives each request instead of waiting for it."""
+    starts: list[float] = []
+
+    async def record(seconds: float) -> None:
+        starts.append(seconds)
+
+    monkeypatch.setattr('sportsbet.sources._fetcher._read_clock', lambda: 0.0)
+    monkeypatch.setattr('sportsbet.sources._fetcher._wait_turn', record)
+    return starts
