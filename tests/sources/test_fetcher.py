@@ -3,6 +3,7 @@
 import time
 import traceback
 from http import HTTPStatus
+from itertools import pairwise
 
 import aiohttp
 import pytest
@@ -16,7 +17,6 @@ RETRY_AFTER = 3
 KEY_HEADER = {'X-Api-Key': KEY}
 BEARER_HEADER = {'Authorization': f'Bearer {KEY}'}
 INTERVAL = 0.2
-CLOCK_TOLERANCE = 0.01
 FILE_INTERVAL = 60
 FILE_READ_SECONDS = 1
 
@@ -26,9 +26,11 @@ def _read_received(server, names):
     return [{name: headers.get(name) for name in names} for headers in server.headers]
 
 
-def _measure_gaps(server):
-    """Return the seconds between the arrival of each request the server received and the one before it."""
-    return [later - earlier for earlier, later in zip(server.arrivals, server.arrivals[1:], strict=False)]
+def _check_spaced(starts, count):
+    """Check the requests were given one start each, every start at least the interval after the one before it."""
+    ordered = sorted(starts)
+    assert len(ordered) == count
+    assert all(later >= earlier + INTERVAL for earlier, later in pairwise(ordered))
 
 
 def _format_error(error):
@@ -132,20 +134,20 @@ def test_download_header_key_kept_out_of_lasting_failure(unavailable_server, wai
     assert KEY not in _format_error(caught.value)
 
 
-def test_download_request_interval_spaces_requests(content_server):
+def test_download_request_interval_spaces_requests(content_server, paced):
     """Test each request starts at least the interval after the one before it."""
     urls = [f'{content_server.url}/{name}' for name in ('a', 'b', 'c')]
     assert download(urls, request_interval=INTERVAL) == [b'season'] * len(urls)
     assert len(content_server.requests) == len(urls)
-    assert all(gap >= INTERVAL - CLOCK_TOLERANCE for gap in _measure_gaps(content_server))
+    _check_spaced(paced, len(urls))
 
 
-def test_download_request_interval_holds_retries(flaky_server, waits):
+def test_download_request_interval_holds_retries(flaky_server, waits, paced):
     """Test a retry waits for its own turn, so the retried and the other requests keep the interval."""
     urls = [f'{flaky_server.url}/a', f'{flaky_server.url}/b']
     assert download(urls, request_interval=INTERVAL) == [b'season', b'season']
     assert len(flaky_server.requests) == len(urls) + 1
-    assert all(gap >= INTERVAL - CLOCK_TOLERANCE for gap in _measure_gaps(flaky_server))
+    _check_spaced(paced, len(urls) + 1)
     assert waits == [1]
 
 

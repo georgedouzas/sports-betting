@@ -28,6 +28,16 @@ async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+def _read_clock() -> float:
+    """Return the time of the running event loop, which the pacing schedules the requests on."""
+    return asyncio.get_running_loop().time()
+
+
+async def _wait_turn(seconds: float) -> None:
+    """Wait the given seconds for the turn of a request."""
+    await asyncio.sleep(seconds)
+
+
 def _hide_query(error: aiohttp.ClientResponseError, url: str) -> aiohttp.ClientResponseError:
     """Return the error of a response, naming its URL without the query, so a credential in it never shows."""
     shown = URL(urlunparse(urlparse(url)._replace(query='')))
@@ -86,7 +96,7 @@ async def _download_remote_contents(
     """Return the text of several URLs read over the network, sending the headers and keeping the interval.
 
     Each request, a retry included, takes the next turn under a lock, the interval after the turn before it, and waits
-    for it on the event loop rather than through `_sleep`.
+    for it through `_wait_turn` rather than through `_sleep`.
     """
     connections_limit = 20
     lock = asyncio.Lock()
@@ -101,10 +111,10 @@ async def _download_remote_contents(
             nonlocal next_start
             if request_interval is not None:
                 async with lock:
-                    now = asyncio.get_running_loop().time()
+                    now = _read_clock()
                     start = max(now, next_start)
                     next_start = start + request_interval
-                await asyncio.sleep(start - now)
+                await _wait_turn(start - now)
             async with client.get(url) as response:
                 return await response.text(encoding=ENCODING)
 
