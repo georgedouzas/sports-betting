@@ -3,6 +3,7 @@
 from ._base import BaseOddsSource, BaseSource, BaseStatsSource
 from ._fetcher import Item, download
 from ._odds._football_data import FootballDataOddsSource
+from ._odds._football_odds_api import FootballOddsApiOddsSource
 from ._odds._odds_api import OddsApiOddsSource
 from ._odds._odds_relay import OddsRelayOddsSource
 from ._odds._sample import SampleSoccerOddsSource
@@ -19,6 +20,7 @@ __all__: list[str] = [
     'EuroLeagueStatsSource',
     'FootballDataOddsSource',
     'FootballDataStatsSource',
+    'FootballOddsApiOddsSource',
     'Item',
     'NBAStatsSource',
     'OddsApiOddsSource',

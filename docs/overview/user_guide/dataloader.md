@@ -209,6 +209,11 @@ dataloader offers the seasons both sources publish, so an `OddsApiOddsSource` se
 [OddsRelay](https://oddsrelay.io) with your key, with the lay prices of the exchanges as providers of their own. It
 prices no in-play moment. See [its section](sources.md#oddsrelayoddssource) for the dates it holds.
 
+[`FootballOddsApiOddsSource`][sportsbet.sources.FootballOddsApiOddsSource] reads the pre-match odds of
+[FootballOddsAPI](https://footballoddsapi.com), for soccer only, with the totals and the Asian handicap of each
+bookmaker. Its history starts in August 2026, and its free `demo` key has the upcoming matches. The
+[sources guide](sources.md#footballoddsapioddssource) says what a season costs in requests.
+
 ### When two sources name a club differently
 
 This is easy to get wrong, and the mistake is silent, so read it carefully.

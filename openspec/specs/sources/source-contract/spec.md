@@ -303,14 +303,16 @@ class. Its `name` SHALL be `<Vendor>` in snake case. The old names MUST NOT rema
 
 - **WHEN** a user imports the sources of `sportsbet.sources`
 - **THEN** they are `SampleSoccerStatsSource`, `SampleSoccerOddsSource`, `FootballDataStatsSource`,
-  `FootballDataOddsSource`, `NBAStatsSource`, `EuroLeagueStatsSource`, `OddsApiOddsSource` and `OddsRelayOddsSource`
+  `FootballDataOddsSource`, `NBAStatsSource`, `EuroLeagueStatsSource`, `OddsApiOddsSource`, `OddsRelayOddsSource`
+  and `FootballOddsApiOddsSource`
 - **AND** `FootballDataStats` and `OddsApi` are not importable from it
 
 #### Scenario: The name is the vendor part
 
 - **WHEN** a user reads `name` of `SampleSoccerStatsSource`, `FootballDataOddsSource`, `NBAStatsSource`,
-  `EuroLeagueStatsSource`, `OddsApiOddsSource` and `OddsRelayOddsSource`
-- **THEN** they are `sample_soccer`, `football_data`, `nba`, `euro_league`, `odds_api` and `odds_relay`
+  `EuroLeagueStatsSource`, `OddsApiOddsSource`, `OddsRelayOddsSource` and `FootballOddsApiOddsSource`
+- **THEN** they are `sample_soccer`, `football_data`, `nba`, `euro_league`, `odds_api`, `odds_relay` and
+  `football_odds_api`
 
 ### Requirement: Snapshot types are validated
 
@@ -335,7 +337,7 @@ A `date` without a time zone, an `event_time` that is not whole minutes, or a mi
 An odds source SHALL declare the class attribute `default_odds_type`, the provider a dataloader uses when no
 `odds_type` is given. It has no default value. Defining a concrete odds source class without it MUST raise
 `TypeError` naming the class. `FootballDataOddsSource` and `SampleSoccerOddsSource` SHALL declare `market_average`,
-and `OddsApiOddsSource` SHALL declare `pinnacle`.
+`OddsApiOddsSource` SHALL declare `pinnacle`, and `FootballOddsApiOddsSource` SHALL declare `betby`.
 
 #### Scenario: A shipped odds source declares its default
 
