@@ -83,6 +83,18 @@ def test_server_client_receives_reason_of_failure():
     ]
 
 
+@pytest.mark.parametrize(
+    ('argument', 'value'),
+    [('odds_markets', ['h2h']), ('odds_regions', ['us'])],
+)
+def test_server_client_receives_reason_for_rejected_odds_setting(argument, value):
+    """Test a client is told when a tool is given a setting the chosen odds source does not take."""
+    expected = f'Error executing tool available_params: `football_data` does not take `{argument}`.'
+    with pytest.raises(Exception, match=expected) as raised:
+        _call('available_params', stats='football_data', odds='football_data', **{argument: value})
+    assert expected in str(raised.value)
+
+
 def test_server_unknown_model_named_in_error(offline_dataloader, tmp_path):
     """Test a model that does not exist fails with a message naming it and showing how to write one."""
     saved = str(tmp_path / 'dataloader.pkl')

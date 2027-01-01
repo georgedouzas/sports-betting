@@ -56,6 +56,34 @@ def test_build_dataloader_keyed_odds_reads_settings(monkeypatch: pytest.MonkeyPa
     assert (odds.key_env, odds.markets, odds.regions) == ('SECRET_ODDS', ['h2h'], ['us'])
 
 
+@pytest.mark.parametrize(
+    ('argument', 'value'),
+    [('odds_markets', ['h2h']), ('odds_regions', ['us'])],
+)
+def test_build_dataloader_football_data_rejects_odds_settings(argument: str, value: list[str]):
+    """Raise a build error naming the source and the argument when a source takes neither setting."""
+    with pytest.raises(BuildError, match=rf'`football_data` does not take `{argument}`'):
+        build_dataloader(stats='football_data', odds='football_data', **{argument: value})
+
+
+def test_build_dataloader_football_data_rejects_both_odds_settings():
+    """Raise a build error naming both arguments when a source takes neither setting."""
+    with pytest.raises(BuildError, match=r'`football_data` does not take `odds_markets` or `odds_regions`'):
+        build_dataloader(stats='football_data', odds='football_data', odds_markets=['h2h'], odds_regions=['us'])
+
+
+def test_build_dataloader_football_data_allows_empty_odds_settings():
+    """Treat empty markets and regions as not given."""
+    dataloader = build_dataloader(stats='football_data', odds='football_data', odds_markets=[], odds_regions=[])
+    assert isinstance(dataloader.odds, FootballDataOddsSource)
+
+
+def test_build_dataloader_no_odds_allows_odds_settings():
+    """Leave the settings alone when no odds source is selected."""
+    dataloader = build_dataloader(stats='football_data', odds_markets=['h2h'], odds_regions=['us'])
+    assert dataloader.odds is None
+
+
 def test_build_dataloader_aliases_pair_names():
     """Pair each odds name with the statistics name it stands for."""
     dataloader = build_dataloader(stats='football_data', odds='football_data', aliases=['Man Utd=Manchester United'])
