@@ -92,16 +92,26 @@ def test_resolve_odds_carries_stats_spelling(stats, odds):
     _check_resolved_to_stats(stats, odds)
 
 
-def test_resolve_odds_drops_unpairable_club(stats, odds):
-    """Test resolving the odds drops a club the pairing cannot place rather than attaching a wrong one."""
-    unpairable = odds.assign(home_team=odds['home_team'].replace('Manchester United', 'Utd of Manchester'))
-    _check_resolved_to_stats(stats, unpairable, kept=unpairable['home_team'] != 'Utd of Manchester')
+def test_resolve_odds_drops_unpairable_club():
+    """Test resolving the odds drops a club neither its spelling nor two of its fixtures place."""
+    stats, odds = _build_one_match_stats_odds([('Man United', 'Arsenal')], [('Utd of Manchester', 'Arsenal')])
+    _check_resolved_to_stats(stats, odds, kept=pd.Series([False]))
 
 
-def test_resolve_odds_bridges_unpairable_club_with_alias(stats, odds):
+def test_resolve_odds_bridges_unpairable_club_with_alias():
     """Test resolving the odds bridges a club the pairing cannot place with an alias the user gives."""
-    unpairable = odds.assign(home_team=odds['home_team'].replace('Manchester United', 'Utd of Manchester'))
-    _check_resolved_to_stats(stats, unpairable, {'Utd of Manchester': 'Man United'})
+    stats, odds = _build_one_match_stats_odds([('Man United', 'Arsenal')], [('Utd of Manchester', 'Arsenal')])
+    _check_resolved_to_stats(stats, odds, {'Utd of Manchester': 'Man United'})
+
+
+def test_resolve_odds_pairs_unplaced_club_through_two_fixtures():
+    """Test a club whose only spelling the pairing cannot place pairs when two of its fixtures meet it alone."""
+    stats, odds = _build_one_match_stats_odds(
+        [('Paris SG', 'Lyon'), ('Marseille', 'Paris SG')],
+        [('Paris Saint-Germain', 'Lyon'), ('Marseille', 'Paris Saint-Germain')],
+    )
+    _check_resolved_to_stats(stats, odds)
+    assert resolve_odds(stats, odds)['home_team'].tolist() == ['Paris SG', 'Marseille']
 
 
 def test_resolve_odds_keeps_each_meeting_of_a_pairing_on_its_own_date():
@@ -123,3 +133,22 @@ def test_resolve_odds_pairs_the_clippers_with_no_alias_from_the_user():
     stats = pd.DataFrame([{'date': date, **identity, 'home_team': 'LA Clippers', 'away_team': 'Los Angeles Lakers'}])
     odds = stats.assign(home_team='Los Angeles Clippers', provider='acme', moneyline_home_game=1.9)
     _check_resolved_to_stats(stats, odds)
+
+
+def test_resolve_odds_pairs_second_spelling_through_fixtures():
+    """Test a club spelled two ways in a season pairs both spellings through the fixtures of the statistics."""
+    stats, odds = _build_one_match_stats_odds(
+        [('QPR', 'Watford'), ('Watford', 'QPR')],
+        [('Queens Park Rangers', 'Watford'), ('Watford', 'QPR')],
+    )
+    _check_resolved_to_stats(stats, odds)
+    assert resolve_odds(stats, odds)['home_team'].tolist() == ['QPR', 'Watford']
+
+
+def test_resolve_odds_spelling_meeting_two_clubs_unpaired():
+    """Test a left-over spelling whose fixtures meet two placed clubs pairs with neither."""
+    stats, odds = _build_one_match_stats_odds(
+        [('Dundee', 'Celtic'), ('Dundee United', 'Celtic'), ('Dundee', 'Hearts'), ('Dundee United', 'Hearts')],
+        [('Dundee Ftbl', 'Celtic'), ('Dundee Ftbl', 'Celtic'), ('Dundee', 'Hearts'), ('Dundee United', 'Hearts')],
+    )
+    _check_resolved_to_stats(stats, odds, kept=pd.Series([False, False, True, True]))

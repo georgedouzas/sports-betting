@@ -225,6 +225,12 @@ Clubs are abbreviated by shortening their words, so the dataloader compares name
 `Wolves` matches `Wolverhampton Wanderers`. `Everton` stays apart from `Liverpool`. The dataloader pairs a name when it
 is clearly the best on the roster and clearly better than the next best. It leaves anything ambiguous out.
 
+A name that the spelling cannot place can still be paired through its fixtures. `Paris Saint-Germain` does not look
+like `Paris SG`, but when two of its matches meet the same opponents on the same days as the matches of `Paris SG` in
+the statistics, and of no other club, the two are paired. A vendor that spells one club two ways in a season, `QPR` in
+one match and `Queens Park Rangers` in the next, is paired the same way, and once one spelling is paired a single
+fixture is enough for the other. A name whose fixtures fit two clubs stays unpaired.
+
 The dataloader drops a name it cannot place. A small alias fixes this. When you know the club a leftover name means, you
 pass it, and the match keeps its odds. Each alias maps the odds source's name to the statistics source's name.
 

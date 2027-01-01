@@ -11,6 +11,9 @@ import pandas as pd
 
 from ..core import ALIASES, GROUPS_COLS, MATCH_COLS, TEAMS_COLS
 
+KICKOFF_TOLERANCE = pd.Timedelta('36h')
+MIN_FIXTURES = 2
+
 
 def _normalize_team_name(name: str) -> str:
     """Return a team name in lower case, without accents, punctuation or noise words."""
@@ -95,6 +98,64 @@ def _normalize_identity(data: pd.DataFrame, mapping: dict | None = None) -> pd.D
     return identity
 
 
+def _convert_kickoff(dates: pd.Series) -> pd.Series:
+    """Return the kick-offs as UTC instants of one resolution, so the two sources can be joined on them."""
+    return pd.to_datetime(dates, utc=True).astype('datetime64[ns, UTC]')
+
+
+def _build_fixtures(data: pd.DataFrame, given: dict[str, str] | None = None) -> pd.DataFrame:
+    """Return the teams of each match normalized, through the aliases when given, with the kick-off."""
+    fixtures = pd.DataFrame({col: data[col].map(_normalize_team_name) for col in TEAMS_COLS})
+    if given:
+        fixtures = fixtures.replace(given)
+    return fixtures.assign(kickoff=_convert_kickoff(data['date']).to_numpy())
+
+
+def _find_fixture_clubs(
+    name: str,
+    odds_fixtures: pd.DataFrame,
+    stats_fixtures: pd.DataFrame,
+    paired: dict[str, str],
+) -> list[str]:
+    """Return the statistics clubs each fixture of an odds name with a paired opponent meets, once per fixture."""
+    clubs: list[str] = []
+    for side, other in (TEAMS_COLS, TEAMS_COLS[::-1]):
+        rows = odds_fixtures[(odds_fixtures[side] == name) & odds_fixtures[other].isin(paired)]
+        for opponent, kickoff in zip(rows[other], rows['kickoff'], strict=True):
+            near = (stats_fixtures['kickoff'] - kickoff).abs() <= KICKOFF_TOLERANCE
+            clubs.extend(set(stats_fixtures.loc[near & (stats_fixtures[other] == paired[opponent]), side]))
+    return clubs
+
+
+def _pair_spelling(
+    leftover: set[str],
+    odds_fixtures: pd.DataFrame,
+    stats_fixtures: pd.DataFrame,
+    paired: dict[str, str],
+) -> tuple[str, str] | None:
+    """Return a left-over odds name and the one club its fixtures meet, a club nobody placed taking two of them."""
+    placed = set(paired.values())
+    for name in sorted(leftover):
+        clubs = _find_fixture_clubs(name, odds_fixtures, stats_fixtures, paired)
+        if len(set(clubs)) != 1:
+            continue
+        club = clubs[0]
+        if club in placed or len(clubs) >= MIN_FIXTURES:
+            return name, club
+    return None
+
+
+def _pair_spellings(paired: dict[str, str], odds_fixtures: pd.DataFrame, stats_fixtures: pd.DataFrame) -> dict:
+    """Return the pairing with the left-over odds names paired through their fixtures, until none pairs."""
+    paired = dict(paired)
+    leftover = {name for col in TEAMS_COLS for name in odds_fixtures[col]} - set(paired)
+    while spelling := _pair_spelling(leftover, odds_fixtures, stats_fixtures, paired):
+        name, club = spelling
+        paired[name] = club
+        leftover.discard(name)
+    return paired
+
+
 def _map_odds_names(stats: pd.DataFrame, odds: pd.DataFrame, aliases: dict[str, str]) -> dict:
     """Return, per league and season, the odds names mapped to the statistics names."""
     given = {_normalize_team_name(name): _normalize_team_name(alias) for name, alias in aliases.items()}
@@ -106,13 +167,9 @@ def _map_odds_names(stats: pd.DataFrame, odds: pd.DataFrame, aliases: dict[str, 
         stats_names = set(_build_roster(stats_group))
         odds_names = {given.get(name, name) for name in _build_roster(odds_group)}
         paired, _, _ = _pair_rosters(stats_names, odds_names)
+        paired = _pair_spellings(paired, _build_fixtures(odds_group, given), _build_fixtures(stats_group))
         mapping[key] = {**given, **paired}
     return mapping
-
-
-def _convert_kickoff(dates: pd.Series) -> pd.Series:
-    """Return the kick-offs as UTC instants of one resolution, so the two sources can be joined on them."""
-    return pd.to_datetime(dates, utc=True).astype('datetime64[ns, UTC]')
 
 
 def resolve_odds(
@@ -181,14 +238,13 @@ def resolve_odds(
         kickoff=_convert_kickoff(odds['date']),
         order_=range(len(odds)),
     )
-    kickoff_tolerance = pd.Timedelta('36h')
     resolved = pd.merge_asof(
         resolved[resolved['kickoff'].notna()].sort_values('kickoff'),
         canonical.sort_values('kickoff'),
         on='kickoff',
         by=MATCH_COLS,
         direction='nearest',
-        tolerance=kickoff_tolerance,
+        tolerance=KICKOFF_TOLERANCE,
     )
 
     found = resolved['date_'].notna()
