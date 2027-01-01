@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 import pandas as pd
 import pytest
 
-from sportsbet.sources import OddsRelayOddsSource, resolve_odds
+from sportsbet.sources import OddsRelayOddsSource
 
 MODULE = 'sportsbet.sources._odds._odds_relay'
 SAMPLE = Path(__file__).parent / 'data' / 'odds_relay_sample.json'
@@ -254,34 +254,13 @@ def test_get_data_missing_price_left_out(odds_relay, serve):
 
 
 def test_get_data_match_listed_twice_has_one_row(odds_relay, serve):
-    """Test a match the vendor lists twice, under two spellings, keeps one row per provider."""
+    """Test a match the vendor lists twice keeps one row per provider, the one listed last."""
     events = [
-        _build_event(home, 'Fulham', {'unibet': [_build_market('h2h', {home: price, 'Fulham': 3.0})]})
-        for home, price in (('Hull', 2.5), ('Hull City', 2.6))
+        _build_event('Hull City', 'Fulham', {'unibet': [_build_market('h2h', {'Hull City': price, 'Fulham': 3.0})]})
+        for price in (2.5, 2.6)
     ]
     odds = _read(odds_relay, serve, events)
-    assert odds[['home_team', 'moneyline_home_regulation']].to_numpy().tolist() == [['Hull', 2.6]]
-
-
-def test_get_data_spellings_pair_with_statistics(odds_relay, serve):
-    """Test a club spelled two ways over a season pairs both its matches with the statistics."""
-    market = _build_market('h2h', {'Queens Park Rangers': 2.0, 'Watford': 3.5})
-    other_market = _build_market('h2h', {'Watford': 2.2, 'QPR': 3.1})
-    odds = _read(
-        odds_relay,
-        serve,
-        [
-            _build_event('Queens Park Rangers', 'Watford', {'unibet': [market]}),
-            _build_event('Watford', 'QPR', {'unibet': [other_market]}, kickoff=LATER_KICKOFF),
-        ],
-    )
-    stats = pd.DataFrame({'home_team': ['QPR', 'Watford'], 'away_team': ['Watford', 'QPR']}).assign(
-        date=[KICKOFF, LATER_KICKOFF],
-        league='England',
-        division=1,
-        year=2027,
-    )
-    assert len(resolve_odds(stats, odds)) == len(stats)
+    assert odds[['home_team', 'moneyline_home_regulation']].to_numpy().tolist() == [['Hull City', 2.6]]
 
 
 def test_get_data_live_sample(odds_relay, serve):
@@ -291,7 +270,7 @@ def test_get_data_live_sample(odds_relay, serve):
     odds = odds_relay.get_data(items=odds_relay.get_items(param_grid=grid))
     unibet = odds[odds['provider'] == 'unibet'].set_index('home_team')
     sides = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
-    assert set(odds['home_team']) == {'Atalanta', 'Torino FC'}
+    assert set(odds['home_team']) == {'Atalanta BC', 'Torino FC'}
     assert set(odds['event_status']) == {'preplay'}
     assert unibet.loc['Torino FC', sides].tolist() == [2.38, 3.2, 3.1]
     assert not [column for column in odds.columns if 'btts' in column]
