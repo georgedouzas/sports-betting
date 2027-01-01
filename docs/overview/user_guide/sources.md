@@ -130,6 +130,43 @@ vendor may name one club two ways in a season, and the dataloader pairs both spe
 name, and leagues of other countries share some of those names, so its own snapshots may hold their matches too. The
 dataloader leaves them out when it pairs the odds with the statistics.
 
+### FootballOddsApiOddsSource
+
+Pre-match soccer odds from [FootballOddsAPI](https://footballoddsapi.com) with your key: 1X2, Asian handicap and total
+goals. It prices the leagues of football-data.co.uk, except the third and the fourth Scottish division, and names them
+the same way, so you can pair it with `FootballDataStatsSource`.
+
+```python exec="1" source="block" result="text"
+import os
+
+from sportsbet.sources import FootballOddsApiOddsSource
+
+os.environ['FOOTBALL_ODDS_API_KEY'] = 'demo'    # a free key anyone can use
+odds = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', providers=['bet365', 'kambi'], request_interval=7.2)
+print((odds.name, odds.sport, odds.default_odds_type))
+print([item.params for item in odds.get_items(param_grid={'league': ['England'], 'division': [1]})])
+```
+
+Each bookmaker is a provider of its own. `providers` names them by the ids of the vendor's
+[`/feeds`](https://footballoddsapi.com/docs#feeds). When you leave it out, the source prices `betby` alone, which has
+every market since the history starts. A total and a spread are quoted at their main line, the one whose two prices are
+closest.
+
+A played match has its closing odds, and an upcoming one its latest. `opening=True` reads the first odds of each match
+instead. The closing and the opening odds are two sources, because the prices of every provider become features, and a
+model that bets at the opening odds must not see the closing ones.
+
+The history starts in August 2026, and later at some bookmakers. `/feeds` gives the first month of each one as
+`history_from`. At some bookmakers the handicaps or the totals start later than 1X2. The dataloader trains on the matches
+with a line for every market the odds price, so leave such a market out with `markets`: `providers=['bet365']` with
+`markets=['1x2']` prices every match since August. The vendor lists the current season of a league, so save the data of a
+season before the next one starts.
+
+One match at one bookmaker is one request. A season of 380 matches at one bookmaker takes about 40 seconds with the
+default `request_interval` of 0.1 seconds, which keeps the vendor's limit of 10 requests a second. It also allows 5,000
+requests an hour. The `demo` key allows 500 an hour, so it needs `request_interval=7.2`. It has the upcoming matches and
+those played in the last days, with odds that are 15 minutes late, so a full season is not something to try on it.
+
 ## Sample sources for offline use
 
 [`SampleSoccerStatsSource`][sportsbet.sources.SampleSoccerStatsSource] and [`SampleSoccerOddsSource`][sportsbet.sources.SampleSoccerOddsSource]
