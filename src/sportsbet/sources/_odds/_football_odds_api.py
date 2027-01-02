@@ -56,7 +56,6 @@ LEAGUES_MAPPING = {
     289802520942: ('USA', 1),
 }
 CALENDAR_YEAR_LEAGUES = frozenset({'Argentina', 'Brazil', 'China', 'Finland', 'Ireland', 'Norway', 'Sweden', 'USA'})
-SEASON_START_MONTH = 7
 BOOKMAKERS = ['betby']
 MARKETS = ['1x2', 'ah', 'ou']
 MONEYLINE_MARKETS = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
@@ -75,10 +74,9 @@ def _read_kickoff(match: dict) -> pd.Timestamp:
     return pd.Timestamp(match['kickoff'], unit='ms', tz=UTC)
 
 
-def _derive_year(league: str, kickoff: pd.Timestamp) -> int:
-    """Return the year the season of a kick-off ends in."""
-    ends_next_year = league not in CALENDAR_YEAR_LEAGUES and kickoff.month >= SEASON_START_MONTH
-    return kickoff.year + 1 if ends_next_year else kickoff.year
+def _derive_year(league: str, match: dict) -> int:
+    """Return the year the season of a match ends in, from the year the vendor says it starts in."""
+    return match['season'] if league in CALENDAR_YEAR_LEAGUES else match['season'] + 1
 
 
 def _select_snapshot(snapshots: list[dict], opening: bool, upcoming: bool) -> dict:
@@ -194,7 +192,7 @@ class FootballOddsApiOddsSource(BaseOddsSource):
         return [
             (match, provider)
             for match in matches
-            if _derive_year(item.params['league'], _read_kickoff(match)) == item.params['year']
+            if _derive_year(item.params['league'], match) == item.params['year']
             and (oldest is None or _read_kickoff(match) >= oldest)
             for provider in bookmakers
             if provider in match['feeds']
@@ -218,7 +216,7 @@ class FootballOddsApiOddsSource(BaseOddsSource):
         }
         items: list[Item] = []
         for (url, (league, division)), answer in zip(leagues.items(), self._download(list(leagues)), strict=True):
-            years = sorted({_derive_year(league, _read_kickoff(match)) for match in answer['fixtures']})
+            years = sorted({_derive_year(league, match) for match in answer['fixtures']})
             items.extend(Item(url=url, params={'league': league, 'division': division, 'year': year}) for year in years)
         return items
 
