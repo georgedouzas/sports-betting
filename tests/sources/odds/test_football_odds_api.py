@@ -225,7 +225,7 @@ def test_get_data_demo_key_skips_older_matches(football_odds_api, serve, monkeyp
 
 
 def test_get_data_sends_key_in_header_and_paces_requests(football_odds_api, monkeypatch):
-    """Test the key goes in a header, never in an item, and the interval is the one the source is given."""
+    """Test the key goes in a header, never in an item, the interval is the given one, and an hourly reset is waited."""
     sent = []
 
     def record(urls, **options):
@@ -238,5 +238,7 @@ def test_get_data_sends_key_in_header_and_paces_requests(football_odds_api, monk
     paced = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', request_interval=7.2)
     paced.get_items(param_grid={'league': ['England']})
     headers = {'X-Api-Key': 'secret-key'}
-    assert sent == [{'headers': headers, 'request_interval': interval} for interval in (0.1, 0.1, 0.1, 7.2)]
+    options = {'headers': headers, 'max_retry_after': 3600}
+    expected = [{**options, 'request_interval': interval} for interval in (0.1, 0.1, 0.1, 7.2)]
+    assert sent == expected
     assert not any('secret-key' in item.url for item in items)

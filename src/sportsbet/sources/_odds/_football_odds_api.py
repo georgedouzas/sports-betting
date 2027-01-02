@@ -62,6 +62,7 @@ MONEYLINE_MARKETS = ['moneyline_home_regulation', 'moneyline_draw_regulation', '
 LINE_MARKETS = {'ah': ('spread', ('home', 'away')), 'ou': ('total', ('over', 'under'))}
 DEMO_KEY = 'demo'
 DEMO_HISTORY = pd.Timedelta(days=6)
+HOURLY_RESET = 3600
 
 
 def _get_now() -> pd.Timestamp:
@@ -182,7 +183,7 @@ class FootballOddsApiOddsSource(BaseOddsSource):
     def _download(self: Self, urls: list[str]) -> list[Any]:
         """Return the answers of several requests, sent with the key read from the environment."""
         headers = {'X-Api-Key': os.environ[self.key_env]}
-        contents = download(urls, headers=headers, request_interval=self.request_interval)
+        contents = download(urls, headers=headers, request_interval=self.request_interval, max_retry_after=HOURLY_RESET)
         return [json.loads(content) for content in contents]
 
     def _list_priced_matches(self: Self, item: Item, matches: list[dict]) -> list[tuple[dict, str]]:

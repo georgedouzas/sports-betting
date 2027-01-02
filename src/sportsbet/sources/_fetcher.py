@@ -20,7 +20,7 @@ ENCODING = 'ISO-8859-1'
 FILE_SCHEME = 'file://'
 RETRIED_STATUSES = frozenset({429, 502, 503, 504})
 RETRY_WAITS = (1, 2, 4)
-MAX_RETRY_AFTER = 60
+MAX_RETRY_AFTER = 60.0
 MAX_CONNECTIONS = 20
 
 
@@ -54,7 +54,14 @@ def _hide_query(error: aiohttp.ClientResponseError, url: str) -> aiohttp.ClientR
 def _retry_wait(error: aiohttp.ClientResponseError, wait: float) -> float:
     """Return the seconds to wait before asking again, the server's `Retry-After` if it names one."""
     named = error.headers.get('Retry-After', '') if error.headers is not None else ''
-    return min(int(named), MAX_RETRY_AFTER) if named.isdigit() else wait
+    return int(named) if named.isdigit() else wait
+
+
+def _refuse_long_wait(error: aiohttp.ClientResponseError, url: str, seconds: float) -> aiohttp.ClientResponseError:
+    """Return the error of a response whose server asks for a longer wait than allowed, naming the wait."""
+    hidden = _hide_query(error, url)
+    message = f'{error.message}, and the server asks to wait {seconds:g} seconds, more than `max_retry_after` allows'
+    return aiohttp.ClientResponseError(hidden.request_info, (), status=error.status, message=message)
 
 
 def _check_request_interval(request_interval: float | None) -> None:
@@ -68,11 +75,16 @@ def _check_request_interval(request_interval: float | None) -> None:
     raise ValueError(msg)
 
 
-async def _download_remote_content(read_once: Callable[[str], Awaitable[str]], url: str) -> str:
+async def _download_remote_content(
+    read_once: Callable[[str], Awaitable[str]],
+    url: str,
+    max_retry_after: float,
+) -> str:
     """Return the text of a URL, asking again after a failure that passes.
 
     A failure that passes is a status of `RETRIED_STATUSES`, a dropped connection, a body cut short or a timeout. Any
-    other error status raises at once, naming the URL without its query.
+    other error status raises at once, naming the URL without its query, and so does a server's wait beyond
+    `max_retry_after`.
     """
     for wait in RETRY_WAITS:
         try:
@@ -80,7 +92,10 @@ async def _download_remote_content(read_once: Callable[[str], Awaitable[str]], u
         except aiohttp.ClientResponseError as error:
             if error.status not in RETRIED_STATUSES:
                 raise _hide_query(error, url) from None
-            await _sleep(_retry_wait(error, wait))
+            seconds = _retry_wait(error, wait)
+            if seconds > max_retry_after:
+                raise _refuse_long_wait(error, url, seconds) from None
+            await _sleep(seconds)
         except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, TimeoutError):
             await _sleep(wait)
     try:
@@ -102,6 +117,7 @@ async def _download_remote_contents(
     headers: Mapping[str, str] | None,
     request_interval: float | None,
     max_connections: int,
+    max_retry_after: float,
 ) -> list[str]:
     """Return the text of several URLs read over the network, sending the headers and keeping the interval.
 
@@ -127,7 +143,7 @@ async def _download_remote_contents(
             async with client.get(url) as response:
                 return await response.text(encoding=ENCODING)
 
-        return await asyncio.gather(*[_download_remote_content(read_once, url) for url in urls])
+        return await asyncio.gather(*[_download_remote_content(read_once, url, max_retry_after) for url in urls])
 
 
 def _download_local_content(url: str) -> bytes:
@@ -141,15 +157,16 @@ def download(
     headers: Mapping[str, str] | None = None,
     request_interval: float | None = None,
     max_connections: int = MAX_CONNECTIONS,
+    max_retry_after: float = MAX_RETRY_AFTER,
 ) -> list[bytes]:
     r"""Download the content behind each URL, in the order given.
 
     A `file://` URL is read from disk and the rest over the network, at most `max_connections` at once, and spaced by
     `request_interval` when it is given. A URL given twice is downloaded once. A request that fails in a way that
     passes, a status of 429, 502, 503 or 504, a dropped connection, a body cut short or a timeout, is sent again up to
-    three times, after 1, 2 and 4 seconds or the seconds the server's `Retry-After` names, at most 60. Any other error
-    status raises at once, naming the URL without its query string, so a credential in the query never shows. No header
-    given appears in an error either.
+    three times, after 1, 2 and 4 seconds or the seconds the server's `Retry-After` names. A wait beyond
+    `max_retry_after` and any other error status raise at once, naming the URL without its query string, so a credential
+    in the query never shows. No header given appears in an error either.
 
     Args:
         urls:
@@ -168,14 +185,18 @@ def download(
             The most connections open at once over the network, such as `8` for a vendor that caps the requests it
             serves side by side.
 
+        max_retry_after:
+            The most seconds to wait for a server's `Retry-After`, such as `3600` for a vendor whose limit resets on the
+            hour. A server that asks for longer raises at once.
+
     Returns:
         contents:
             The bytes behind each URL, in the order of `urls`.
 
     Raises:
         ValueError: If `request_interval` is not a positive number, or `max_connections` not a positive whole number.
-        aiohttp.ClientResponseError: If a server answers with an error status that is not retried, or that outlasts
-            the retries.
+        aiohttp.ClientResponseError: If a server answers with an error status that is not retried, that outlasts the
+            retries, or that asks for a longer wait than `max_retry_after`.
 
     Examples:
         >>> import tempfile
@@ -190,7 +211,8 @@ def download(
     _check_max_connections(max_connections)
     unique = list(dict.fromkeys(urls))
     remote = [url for url in unique if not url.startswith(FILE_SCHEME)]
-    texts = asyncio.run(_download_remote_contents(remote, headers, request_interval, max_connections)) if remote else []
+    options = (headers, request_interval, max_connections, max_retry_after)
+    texts = asyncio.run(_download_remote_contents(remote, *options)) if remote else []
     downloaded = dict(zip(remote, texts, strict=True))
     contents = {
         url: _download_local_content(url) if url.startswith(FILE_SCHEME) else downloaded[url].encode(ENCODING)
