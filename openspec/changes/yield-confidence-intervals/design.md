@@ -30,6 +30,10 @@ Bets on one day share a kick-off slot, often a team, and in the staked yield the
 that dependence, and it is the unit the bankroll already walks. With one betting day the resamples all equal the
 observed day, so the interval collapses to the yield, which is the honest answer.
 
+A test date without a bet is drawn like any other, so the number of bets varies between resamples as it would between
+seasons. A resample that draws only such dates stakes nothing. Its yield is undefined rather than zero, so it is left
+out, since counting it as zero would pull a bound of a split with few betting days towards zero.
+
 ### The staked yield keeps the stakes the bankroll placed
 
 The staked yield of a resample is its summed profit over its summed stakes, with each bet's stake as the bankroll sized

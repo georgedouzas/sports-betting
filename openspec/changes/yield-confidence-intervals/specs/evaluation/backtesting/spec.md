@@ -30,13 +30,18 @@ bound` after `Yield percentage`. With `n_resamples=0` none of them SHALL appear.
 ### Requirement: Bootstrap over betting days
 Each resample SHALL draw the split's test dates with replacement, as many as there are, and take every bet of each
 drawn date. It SHALL compute both yields as "Backtest metrics" and "Staked metrics" do, with the stakes the bankroll
-placed. The bounds SHALL be the resampled yields' quantiles at half of one minus `confidence_level` and at one minus
-that, rounded to one decimal.
+placed. A resample that stakes nothing has no yield and SHALL be left out. The bounds SHALL be the resampled yields'
+quantiles at half of one minus `confidence_level` and at one minus that, rounded to one decimal, and zero where no
+resample stakes anything.
 
 #### Scenario: A split with one betting day
 - **GIVEN** a test split whose bets all fall on one date
 - **WHEN** the backtest resamples it
 - **THEN** both bounds of each yield equal that yield
+
+#### Scenario: A split without value bets
+- **WHEN** the backtest resamples a split with no value bets
+- **THEN** both bounds of each yield are `0.0`
 
 ### Requirement: Reproducible resampling
 The same `random_state` SHALL give the same bounds on the same data, whatever `n_jobs` is. Each split SHALL draw from
