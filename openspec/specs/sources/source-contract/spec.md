@@ -174,8 +174,8 @@ MAY hold more that the source needs to tell its items apart. A caller selects th
 ### Requirement: Downloading
 
 `download(urls)` SHALL return the bytes behind each URL in the order given. A `file://` URL MUST be read from disk.
-Every other URL MUST be read over HTTP, concurrently with at most 20 connections, decoded and re-encoded as
-ISO-8859-1. A URL given more than once MUST be read once and answered at each place.
+Every other URL MUST be read over HTTP, concurrently with at most `max_connections` connections, decoded and re-encoded
+as ISO-8859-1. A URL given more than once MUST be read once and answered at each place.
 
 #### Scenario: Order kept
 
@@ -352,8 +352,9 @@ An odds source SHALL declare the class attribute `default_odds_type`, the provid
 ### Requirement: Transient failures are retried
 
 `download` SHALL send a request again when it fails with status 429, 502, 503 or 504, a dropped connection, a body
-cut short or a timeout, up to 3 more times, waiting 1, 2 and 4 seconds, or the seconds a `Retry-After` header names, at
-most 60. Any other error status SHALL raise at once. A request a server answered successfully SHALL NOT be sent again.
+cut short or a timeout, up to 3 more times, waiting 1, 2 and 4 seconds, or the seconds a `Retry-After` header names.
+A `Retry-After` beyond `max_retry_after`, default 60, and any other error status SHALL raise at once. A request a
+server answered successfully SHALL NOT be sent again.
 
 #### Scenario: A gateway time-out passes
 
@@ -391,6 +392,18 @@ most 60. Any other error status SHALL raise at once. A request a server answered
 - **WHEN** a caller downloads the URL with `headers={'X-Api-Key': 'secret'}`
 - **THEN** `download` raises `aiohttp.ClientPayloadError` after four requests
 - **AND** `secret` appears nowhere in the formatted traceback
+
+#### Scenario: A long wait the caller allows is kept
+
+- **GIVEN** a server that answers a URL with status 429 and `Retry-After: 120` once, and then with its content
+- **WHEN** a caller downloads the URL with `max_retry_after=3600`
+- **THEN** `download` waits 120 seconds before it asks again and returns the content
+
+#### Scenario: A wait beyond the allowed raises
+
+- **GIVEN** a server that answers a URL with status 429 and `Retry-After: 120`
+- **WHEN** a caller downloads the URL
+- **THEN** `download` raises `aiohttp.ClientResponseError` with status 429 after one request, naming the 120 seconds
 
 ### Requirement: Request headers
 
@@ -471,3 +484,19 @@ SHALL name the statistic in snake case, by the names the bundled sources use whe
 - **WHEN** a soccer source reads a match with 6 home and 5 away corners
 - **THEN** its post-play row has `home_corners` 6, `away_corners` 5, `home_corners_regulation` 6 and
   `away_corners_regulation` 5
+
+### Requirement: Connection limit
+
+`download` SHALL take `max_connections`, the most connections one call opens at once over the network, default 20. A
+`max_connections` that is not a positive whole number SHALL raise `ValueError` naming it before any request is sent.
+
+#### Scenario: One connection at a time
+
+- **GIVEN** a server that records how many requests it serves at once
+- **WHEN** a caller downloads three of its URLs with `max_connections=1`
+- **THEN** the server served one request at a time
+
+#### Scenario: A limit that is not positive is refused
+
+- **WHEN** a caller downloads a URL with `max_connections=0`
+- **THEN** `download` raises `ValueError` naming `max_connections`, and the server received no request

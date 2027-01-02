@@ -21,8 +21,8 @@ arguments as attributes of the same names. `bookmakers` defaults to `['betby']`,
 ### Requirement: Key in a header
 
 Every request SHALL carry the header `X-Api-Key` with the value of the environment variable named by `key_env`, read at
-the moment of the request, and SHALL start at least `request_interval` seconds after the one before it. No item MUST
-carry the key. A missing variable MUST raise `KeyError` naming it.
+the moment of the request, and SHALL start at least `request_interval` seconds after the one before it. A `Retry-After`
+of up to an hour SHALL be waited. No item MUST carry the key. A missing variable MUST raise `KeyError` naming it.
 
 #### Scenario: Key never stored
 
@@ -34,19 +34,24 @@ carry the key. A missing variable MUST raise `KeyError` naming it.
 
 The source SHALL map the vendor leagues to the leagues of the football-data statistics, and ask `/fixtures` for the
 leagues the grid names only. It SHALL give one item per league and season with a listed match, whose `params` carry
-`league`, `division` and `year`. The year MUST be the one the season ends in, so a match from July on belongs to the
-next year, except in Argentina, Brazil, China, Finland, Ireland, Norway, Sweden and USA, whose seasons are calendar
-years.
+`league`, `division` and `year`. The year MUST be the one the season ends in: the vendor's `season` of the match plus
+one, or `season` itself in Argentina, Brazil, China, Finland, Ireland, Norway, Sweden and USA, whose seasons are
+calendar years.
 
 #### Scenario: Two seasons listed
 
-- **WHEN** the vendor lists England division 1 matches in August 2026, May 2027 and August 2027
+- **WHEN** the vendor lists England division 1 matches of the seasons 2026 and 2027
 - **THEN** the items are of the years 2027 and 2028
 
 #### Scenario: Calendar year season
 
-- **WHEN** the vendor lists Sweden division 1 matches in August and November 2026
+- **WHEN** the vendor lists Sweden division 1 matches of the season 2026
 - **THEN** the one item is of the year 2026
+
+#### Scenario: A match after the summer
+
+- **WHEN** the vendor lists an England division 1 match in July 2027 under the season 2026
+- **THEN** its item is of the year 2027
 
 ### Requirement: Priced matches
 
