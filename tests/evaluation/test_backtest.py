@@ -51,6 +51,10 @@ ALPHA = 0.03
 
 BETTING_DAYS = [44, 40]
 
+MONEYLINE_MARKETS = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
+YIELDS = ['Yield percentage per bet', 'Yield percentage']
+BOUNDS = [f'{name} {side} bound' for name in YIELDS for side in ('lower', 'upper')]
+
 
 class _OneUnit(BaseStaking):
     """Stake one unit on every value bet."""
@@ -343,3 +347,114 @@ def test_backtest_push_returns_stake():
     assert (results['Number of bets'] > 0).all()
     assert (results['Yield percentage per bet'] == 0).all()
     assert (results['Final cash'] == bettor.init_cash).all()
+
+
+@pytest.mark.parametrize(
+    ('params', 'error', 'name'),
+    [
+        ({'n_resamples': -1}, ValueError, 'n_resamples'),
+        ({'n_resamples': 10.0}, TypeError, 'n_resamples'),
+        ({'n_resamples': 100, 'confidence_level': 1.0}, ValueError, 'confidence_level'),
+        ({'n_resamples': 100, 'confidence_level': 0.0}, ValueError, 'confidence_level'),
+        ({'confidence_level': '0.95'}, TypeError, 'confidence_level'),
+        ({'random_state': 'seed'}, ValueError, 'seed'),
+    ],
+)
+def test_backtest_invalid_resampling_params_raise_error(params, error, name):
+    """Raise an error naming the resampling parameter that is out of its range or type."""
+    with pytest.raises(error, match=name):
+        backtest(TestBettor(), X_train, Y_train, O_train, cv=TimeSeriesSplit(2), n_jobs=1, **params)
+
+
+def test_backtest_default_has_no_bounds():
+    """Leave the columns and the global random state as they are when nothing is resampled."""
+    _, before, *_ = np.random.get_state()
+    results = backtest(TestBettor(), X_train, Y_train, O_train, cv=TimeSeriesSplit(2), n_jobs=1)
+    _, after, *_ = np.random.get_state()
+    assert not [column for column in results.columns if column.endswith('bound')]
+    assert (before == after).all()
+
+
+def test_backtest_resampling_adds_bounds_after_yields():
+    """Place each pair of bounds after its yield and leave every other column unchanged."""
+    bettor = OddsComparisonBettor(alpha=ALPHA)
+    plain = backtest(bettor, X_ENGLAND, Y_ENGLAND, O_ENGLAND, cv=TimeSeriesSplit(2), n_jobs=1)
+    results = backtest(
+        bettor,
+        X_ENGLAND,
+        Y_ENGLAND,
+        O_ENGLAND,
+        cv=TimeSeriesSplit(2),
+        n_jobs=1,
+        n_resamples=1000,
+        random_state=0,
+    )
+    for name in YIELDS:
+        position = results.columns.get_loc(name)
+        assert list(results.columns[position + 1 : position + 3]) == [f'{name} lower bound', f'{name} upper bound']
+        assert (results[f'{name} lower bound'] < results[name]).all()
+        assert (results[f'{name} upper bound'] > results[name]).all()
+    pd.testing.assert_frame_equal(results.drop(columns=BOUNDS), plain)
+
+
+def test_backtest_resampling_keeps_bets_of_day_together():
+    """Draw whole days, so a day of wins and a day of losses give the yields two days can give."""
+    X, Y, O = _make_one_value_bet_data([1, 2, 3, 4, 5, 6, 6, 7, 7], [False] * 5 + [True, True, False, False])
+    X.index += pd.to_timedelta([0, 0, 0, 0, 0, 0, 3, 0, 3], unit='h')
+    bettor = TestBettor(
+        betting_markets=MONEYLINE_MARKETS,
+        init_cash=1000.0,
+        stake=ProportionalStaking(fraction=0.25),
+    )
+    params = {'cv': TimeSeriesSplit(2, test_size=4), 'n_jobs': 1, 'n_resamples': 1000, 'random_state': 0}
+    wide = backtest(bettor, X, Y, O, **params).iloc[-1]
+    narrow = backtest(bettor, X, Y, O, confidence_level=0.4, **params).iloc[-1]
+    assert wide[BOUNDS].tolist() == [-100.0, 500.0, -100.0, 500.0]
+    assert narrow[YIELDS].tolist() == [200.0, 33.3]
+    assert narrow[BOUNDS].tolist() == [200.0, 200.0, 33.3, 33.3]
+
+
+@pytest.mark.parametrize('days', [[1, 2, 3, 4, 5, 5, 5], [1, 2, 3, 4, 5, 6, 7]])
+def test_backtest_resampling_one_betting_day_bounds_equal_yield(days):
+    """Close the bounds on the yield where a split bets on one date, whether or not it holds dates without a bet."""
+    X, Y, O = _make_one_value_bet_data(days, [False, False, False, False, True, False, False])
+    O[X.index.day.isin([6, 7])] = 2.0
+    bettor = TestBettor(betting_markets=MONEYLINE_MARKETS)
+    cv = TimeSeriesSplit(2, test_size=3)
+    results = backtest(bettor, X, Y, O, cv=cv, n_jobs=1, n_resamples=200, random_state=0).iloc[-1]
+    for name in YIELDS:
+        assert results[name] > 0
+        assert results[f'{name} lower bound'] == results[f'{name} upper bound'] == results[name]
+
+
+def test_backtest_resampling_nothing_staked_zero_bounds():
+    """Report zero bounds for a split without value bets."""
+    X, Y, O = _make_one_value_bet_data([1, 2, 3, 4, 5, 6, 7, 8], [False] * 8)
+    O[:] = 2.0
+    bettor = TestBettor(betting_markets=MONEYLINE_MARKETS)
+    results = backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2), n_jobs=1, n_resamples=200, random_state=0)
+    assert (results[BOUNDS] == 0.0).all().all()
+
+
+def test_backtest_resampling_same_seed_any_n_jobs():
+    """Give the same bounds for the same seed whatever the number of workers, and others for another seed."""
+    bettor = OddsComparisonBettor(alpha=ALPHA)
+    data = (bettor, X_ENGLAND, Y_ENGLAND, O_ENGLAND)
+    serial, parallel, other = (
+        backtest(*data, cv=TimeSeriesSplit(2), n_jobs=n_jobs, n_resamples=200, random_state=seed)
+        for n_jobs, seed in ((1, 0), (2, 0), (1, 1))
+    )
+    pd.testing.assert_frame_equal(serial, parallel)
+    assert not serial[BOUNDS].equals(other[BOUNDS])
+
+
+def test_backtest_resampling_splits_draw_their_own_days():
+    """Resample two splits that hold the same bets with a seed each, so their bounds differ."""
+    wins = [True, False, False, True, False, False, False, True, False, False]
+    X, Y, O = _make_one_value_bet_data(list(range(1, 31)), wins * 3)
+    bettor = TestBettor(betting_markets=MONEYLINE_MARKETS)
+    cv = TimeSeriesSplit(2, test_size=10)
+    results = backtest(bettor, X, Y, O, cv=cv, n_jobs=1, n_resamples=25, random_state=0)
+    first, second = results['Yield percentage per bet']
+    assert first == second
+    assert len(results[BOUNDS].drop_duplicates()) == cv.get_n_splits()
