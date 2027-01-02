@@ -145,6 +145,16 @@ def test_resolve_odds_pairs_second_spelling_through_fixtures():
     assert resolve_odds(stats, odds)['home_team'].tolist() == ['QPR', 'Watford']
 
 
+def test_resolve_odds_match_listed_under_two_spellings_has_one_row():
+    """Test a match the odds list twice keeps the prices listed nearest to its kick-off, once per provider."""
+    stats, odds = _build_two_matches_stats_odds(['2025-10-16 19:00', '2025-10-16 19:01'])
+    odds.loc[1, 'home_team'] = 'Olympiacos BC'
+    resolved = resolve_odds(stats, odds)
+    assert resolved['moneyline_home_game'].tolist() == [2]
+    both_providers = resolve_odds(stats, odds.assign(provider=['acme', 'zenith']))
+    assert both_providers['moneyline_home_game'].tolist() == [2, 3]
+
+
 def test_resolve_odds_spelling_meeting_two_clubs_unpaired():
     """Test a left-over spelling whose fixtures meet two placed clubs pairs with neither."""
     stats, odds = _build_one_match_stats_odds(
