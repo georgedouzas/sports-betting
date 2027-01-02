@@ -2,38 +2,50 @@
 
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
 
 
 @dataclass
 class LocalServer:
-    """A local server's address, and the path and the headers of each request it received."""
+    """A local server's address, the path and the headers of each request it received, and the most it served at once."""
 
     url: str
     requests: list[str] = field(default_factory=list)
     headers: list[dict[str, str]] = field(default_factory=list)
+    serving: int = 0
+    peak: int = 0
 
 
 def _serve_statuses(
     statuses: list[int],
     headers: dict[str, str] | None = None,
     truncated: int = 0,
+    hold: float = 0,
 ) -> Iterator[LocalServer]:
     """Serve requests with the given statuses in turn, the last one repeated, and yield the server.
 
-    A success answers the body `season`, announced longer than it is for the first `truncated` requests.
+    A success answers the body `season`, announced longer than it is for the first `truncated` requests. With `hold`,
+    the server answers requests side by side, each after holding it that many seconds.
     """
     local = LocalServer(url='')
+    lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            local.headers.append(dict(self.headers.items()))
-            local.requests.append(self.path)
+            with lock:
+                local.headers.append(dict(self.headers.items()))
+                local.requests.append(self.path)
+                local.serving += 1
+                local.peak = max(local.peak, local.serving)
+            time.sleep(hold)
+            with lock:
+                local.serving -= 1
             status = statuses[min(len(local.requests), len(statuses)) - 1]
             body = b'season' if status == HTTPStatus.OK else b''
             self.send_response(status)
@@ -48,7 +60,7 @@ def _serve_statuses(
             """Keep the test output quiet."""
             return
 
-    server = HTTPServer(('127.0.0.1', 0), Handler)
+    server = (ThreadingHTTPServer if hold else HTTPServer)(('127.0.0.1', 0), Handler)
     local.url = f'http://127.0.0.1:{server.server_port}'
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -104,6 +116,12 @@ def truncating_server() -> Iterator[LocalServer]:
 def cutting_server() -> Iterator[LocalServer]:
     """A local server that announces a longer body than it sends to everything."""
     yield from _serve_statuses([HTTPStatus.OK], truncated=sys.maxsize)
+
+
+@pytest.fixture
+def busy_server() -> Iterator[LocalServer]:
+    """A local server that answers requests side by side, each after a tenth of a second, and counts them at once."""
+    yield from _serve_statuses([HTTPStatus.OK], hold=0.1)
 
 
 @pytest.fixture
