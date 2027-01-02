@@ -5,4 +5,4 @@
 
 ## 2. Gate
 
-- [ ] 2.1 Run formatting, checks, the docs build and the tests on 3.12, 3.13 and 3.14.
+- [x] 2.1 Run formatting, checks, the docs build and the tests on 3.12, 3.13 and 3.14.
