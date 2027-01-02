@@ -57,12 +57,11 @@ LEAGUES_MAPPING = {
 }
 CALENDAR_YEAR_LEAGUES = frozenset({'Argentina', 'Brazil', 'China', 'Finland', 'Ireland', 'Norway', 'Sweden', 'USA'})
 SEASON_START_MONTH = 7
-PROVIDERS = ['betby']
+BOOKMAKERS = ['betby']
 MARKETS = ['1x2', 'ah', 'ou']
 MONEYLINE_MARKETS = ['moneyline_home_regulation', 'moneyline_draw_regulation', 'moneyline_away_regulation']
 LINE_MARKETS = {'ah': ('spread', ('home', 'away')), 'ou': ('total', ('over', 'under'))}
 DEMO_KEY = 'demo'
-# The demo key has the matches of the last 7 days. A day less keeps one from expiring while the requests are paced.
 DEMO_HISTORY = pd.Timedelta(days=6)
 
 
@@ -82,17 +81,13 @@ def _derive_year(league: str, kickoff: pd.Timestamp) -> int:
     return kickoff.year + 1 if ends_next_year else kickoff.year
 
 
-def _select_odds(snapshots: list[dict], opening: bool, upcoming: bool) -> Any:  # noqa: ANN401  # a list or a dictionary
-    """Return the opening or the latest odds of a market, `None` without any.
-
-    The odds of a snapshot are `None` while the market was closed. A played match keeps the last odds before that, and
-    an upcoming one has none to bet at until the market opens again.
-    """
+def _select_snapshot(snapshots: list[dict], opening: bool, upcoming: bool) -> dict:
+    """Return the snapshot a market is priced at, the first or last open one, or the latest of an upcoming match."""
     if upcoming and not opening:
-        return snapshots[-1]['odds'] if snapshots else None
-    priced = [snapshot['odds'] for snapshot in snapshots if snapshot['odds'] is not None]
+        return snapshots[-1] if snapshots else {}
+    priced = [snapshot for snapshot in snapshots if snapshot['odds'] is not None]
     if not priced:
-        return None
+        return {}
     return priced[0] if opening else priced[-1]
 
 
@@ -108,11 +103,11 @@ def _find_main_line(prices: list[float | None], others: list[float | None]) -> i
 
 def _derive_outcomes(history: dict[str, list[dict]], opening: bool, upcoming: bool) -> dict[str, float]:
     """Return the prices and the main lines of a match, named the way the market model names them."""
-    moneyline = _select_odds(history.get('1x2', []), opening, upcoming) or []
+    moneyline = _select_snapshot(history.get('1x2', []), opening, upcoming).get('odds') or []
     outcomes = {name: price for name, price in zip(MONEYLINE_MARKETS, moneyline, strict=False) if price is not None}
     for market, (kind, (side, other)) in LINE_MARKETS.items():
-        odds = _select_odds(history.get(market, []), opening, upcoming)
-        position = _find_main_line(odds[side], odds[other]) if odds is not None else None
+        odds = _select_snapshot(history.get(market, []), opening, upcoming).get('odds') or {}
+        position = _find_main_line(odds[side], odds[other]) if odds else None
         if position is None:
             continue
         outcomes[f'{kind}_{side}_regulation'] = odds[side][position]
@@ -139,7 +134,7 @@ class FootballOddsApiOddsSource(BaseOddsSource):
             The name of the environment variable holding your API key. The key `demo` is free and has the upcoming
             matches and those of the last days.
 
-        providers:
+        bookmakers:
             The bookmakers to price, named by the vendor's feed ids, e.g. `['bet365', 'kambi']`. The default `None`
             uses `['betby']`, which has every market since the history starts.
 
@@ -157,7 +152,7 @@ class FootballOddsApiOddsSource(BaseOddsSource):
 
     Examples:
         >>> from sportsbet.sources import FootballOddsApiOddsSource
-        >>> source = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', providers=['bet365', 'kambi'])
+        >>> source = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', bookmakers=['bet365', 'kambi'])
         >>> source.name, source.sport
         ('football_odds_api', 'soccer')
         >>> # A dataloader bets at the odds of this provider when it is given no odds type.
@@ -175,13 +170,13 @@ class FootballOddsApiOddsSource(BaseOddsSource):
     def __init__(
         self: Self,
         key_env: str,
-        providers: list[str] | None = None,
+        bookmakers: list[str] | None = None,
         markets: list[str] | None = None,
         opening: bool = False,
         request_interval: float = 0.1,
     ) -> None:
         self.key_env = key_env
-        self.providers = providers
+        self.bookmakers = bookmakers
         self.markets = markets
         self.opening = opening
         self.request_interval = request_interval
@@ -193,15 +188,15 @@ class FootballOddsApiOddsSource(BaseOddsSource):
         return [json.loads(content) for content in contents]
 
     def _list_priced_matches(self: Self, item: Item, matches: list[dict]) -> list[tuple[dict, str]]:
-        """Return the matches of an item's season, each with every provider that has its odds and the key may read."""
-        providers = self.providers if self.providers is not None else PROVIDERS
+        """Return the matches of a season the key reads, a day short of a week for `demo`, and their bookmakers."""
+        bookmakers = self.bookmakers if self.bookmakers is not None else BOOKMAKERS
         oldest = _get_now() - DEMO_HISTORY if os.environ[self.key_env] == DEMO_KEY else None
         return [
             (match, provider)
             for match in matches
             if _derive_year(item.params['league'], _read_kickoff(match)) == item.params['year']
             and (oldest is None or _read_kickoff(match) >= oldest)
-            for provider in providers
+            for provider in bookmakers
             if provider in match['feeds']
         ]
 
@@ -209,10 +204,12 @@ class FootballOddsApiOddsSource(BaseOddsSource):
         """Get one item per season the vendor lists matches of, asking only for the leagues the grid names.
 
         Args:
-            param_grid: The leagues and the divisions to ask for, all of them by default.
+            param_grid:
+                The leagues and the divisions to ask for, all of them by default.
 
         Returns:
-            items: The items, a season of a league each.
+            items:
+                The items, a season of a league each.
         """
         leagues = {
             FIXTURES_URL.format(league_id=league_id): (league, division)
@@ -231,10 +228,12 @@ class FootballOddsApiOddsSource(BaseOddsSource):
         The key is read from the environment and sent in a header, and never shows in an error.
 
         Args:
-            items: Some of the items the source holds.
+            items:
+                Some of the items the source holds.
 
         Returns:
-            snapshots: The long snapshots of the items.
+            snapshots:
+                The long snapshots of the items.
         """
         answers = self._download([item.url for item in items])
         priced = [

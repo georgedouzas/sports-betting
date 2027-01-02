@@ -17,7 +17,7 @@ def odds_api(monkeypatch: pytest.MonkeyPatch) -> OddsApiOddsSource:
 def football_odds_api(monkeypatch: pytest.MonkeyPatch) -> FootballOddsApiOddsSource:
     """An odds source of two bookmakers whose key is read from the environment, never fetched."""
     monkeypatch.setenv('FOOTBALL_ODDS_API_KEY', 'secret-key')
-    return FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', providers=['bet365', 'kambi'])
+    return FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', bookmakers=['bet365', 'kambi'])
 
 
 @pytest.fixture

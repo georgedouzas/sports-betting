@@ -16,7 +16,12 @@ from mcp.client.stdio import stdio_client
 from sportsbet.dataloaders import DataLoader
 from sportsbet.evaluation import backtest
 from sportsbet.mcp import server
-from sportsbet.sources import OddsApiOddsSource, OddsRelayOddsSource, SampleSoccerStatsSource
+from sportsbet.sources import (
+    FootballOddsApiOddsSource,
+    OddsApiOddsSource,
+    OddsRelayOddsSource,
+    SampleSoccerStatsSource,
+)
 
 SELECTION = {'stats': 'football_data', 'odds': 'football_data', 'leagues': ['England']}
 TOOLS = [
@@ -43,7 +48,8 @@ READS = {'extract_fixtures_data', 'backtest', 'fit', 'bet'}
 
 UNREACHABLE = {'self', 'param_grid', 'key', 'classifier', 'X', 'Y', 'O', 'bettor'}
 
-ODDS_RENAMED = {name: f'odds_{name}' for name in ('key_env', 'markets', 'bookmakers', 'regions')} | {
+ODDS_SETTINGS = ('key_env', 'markets', 'bookmakers', 'regions', 'opening', 'request_interval')
+ODDS_RENAMED = {name: f'odds_{name}' for name in ODDS_SETTINGS} | {
     'region': 'odds_regions',
 }
 
@@ -227,6 +233,7 @@ def test_backtest_staking_strategy_reaches_model(offline_dataloader, tmp_path):
         ('extract_train_data', DataLoader.__init__, {}, set()),
         ('extract_train_data', OddsApiOddsSource.__init__, ODDS_RENAMED, set()),
         ('extract_train_data', OddsRelayOddsSource.__init__, ODDS_RENAMED, set()),
+        ('extract_train_data', FootballOddsApiOddsSource.__init__, ODDS_RENAMED, set()),
         ('extract_exploration_data', DataLoader.__init__, {}, {'odds_type'}),
         ('backtest', backtest, {}, set()),
     ],

@@ -137,17 +137,15 @@ goals. It prices the leagues of football-data.co.uk, except the third and the fo
 the same way, so you can pair it with `FootballDataStatsSource`.
 
 ```python exec="1" source="block" result="text"
-import os
-
 from sportsbet.sources import FootballOddsApiOddsSource
 
-os.environ['FOOTBALL_ODDS_API_KEY'] = 'demo'    # a free key anyone can use
-odds = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', providers=['bet365', 'kambi'], request_interval=7.2)
+odds = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', bookmakers=['bet365', 'kambi'], request_interval=7.2)
 print((odds.name, odds.sport, odds.default_odds_type))
-print([item.params for item in odds.get_items(param_grid={'league': ['England'], 'division': [1]})])
+print((odds.bookmakers, odds.opening, odds.request_interval))
 ```
 
-Each bookmaker is a provider of its own. `providers` names them by the ids of the vendor's
+The key `demo` is free and anyone can use it: set `FOOTBALL_ODDS_API_KEY=demo` to try the source. Each bookmaker is a
+provider of its own. `bookmakers` names them by the ids of the vendor's
 [`/feeds`](https://footballoddsapi.com/docs#feeds). When you leave it out, the source prices `betby` alone, which has
 every market since the history starts. A total and a spread are quoted at their main line, the one whose two prices are
 closest.
