@@ -162,6 +162,14 @@ def _derive_prices(market: dict, home_team: str, away_team: str) -> dict[str, fl
     return prices
 
 
+def _select_league_events(events: list[dict], item: Item) -> list[dict]:
+    """Return the events of the item's league, since closing prices come for every league whose name starts like it."""
+    if not item.url.startswith(CLOSING_URL):
+        return events
+    sports = CLOSING_SPORTS_MAPPING[item.params['league'], item.params['division']]
+    return [event for event in events if event['sport_key'] in sports]
+
+
 def _build_event_records(event: dict, season: dict[str, Any]) -> Iterator[dict]:
     """Yield one row per provider of a match, an exchange's lay prices as a provider of their own."""
     home_team, away_team = event['home_team'], event['away_team']
@@ -386,7 +394,7 @@ class OddsRelayOddsSource(BaseOddsSource):
         """
         records: dict[tuple, dict] = {}
         for item in items:
-            for event in self._download_events(item.url):
+            for event in _select_league_events(self._download_events(item.url), item):
                 for record in _build_event_records(event, item.params):
                     match = (item.url, record['home_team'], record['away_team'], record['provider'])
                     records[match] = record
