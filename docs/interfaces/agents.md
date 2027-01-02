@@ -40,6 +40,9 @@ is a metered key, so the thing worth telling an agent is which sources are free 
 * The odds are free only from football-data. `odds_api` buys prices per request, so what an NBA or in play selection
   costs is between whoever holds the key and the vendor. `odds_relay` buys soccer odds the same way, one request for
   each day of matches.
+* `football_odds_api` sells soccer odds by plan, one request for each match at each bookmaker. Its `demo` key is free
+  and covers the last days and the upcoming matches, at 500 requests an hour, so pass `odds_request_interval=7.2` with
+  it.
 
 An agent that knows this asks before pointing a paid key at a large selection, rather than after.
 

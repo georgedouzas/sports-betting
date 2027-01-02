@@ -160,7 +160,7 @@ def test_get_data_upcoming_match_with_closed_markets(football_odds_api, serve):
 def test_get_data_opening_odds(football_odds_api, serve, status):
     """Test the opening source reads the first odds of a match, played or upcoming."""
     _serve_vendor(serve, {PREMIER_LEAGUE: [_match(1, '2026-12-27 15:00', status)]}, SUSPENDED_HISTORY)
-    opening = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', providers=['bet365'], opening=True)
+    opening = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', bookmakers=['bet365'], opening=True)
     data = opening.get_data(items=opening.get_items(param_grid={'league': ['England']}))
     assert data['provider'].tolist() == ['bet365']
     assert _get_prices(data.iloc[0]) == OPENING_PRICES
@@ -181,7 +181,7 @@ def test_get_data_partly_priced_match(football_odds_api, serve):
 def test_get_data_named_markets_only(football_odds_api, serve):
     """Test a source given its markets prices those alone."""
     _serve_vendor(serve, {PREMIER_LEAGUE: [_match(1, '2026-12-27 15:00')]})
-    source = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', providers=['bet365'], markets=['1x2'])
+    source = FootballOddsApiOddsSource(key_env='FOOTBALL_ODDS_API_KEY', bookmakers=['bet365'], markets=['1x2'])
     data = source.get_data(items=source.get_items(param_grid={'league': ['England']}))
     assert data.filter(regex='_regulation$').columns.tolist() == [
         'moneyline_home_regulation',
@@ -191,7 +191,7 @@ def test_get_data_named_markets_only(football_odds_api, serve):
 
 
 def test_get_data_requests_priced_matches_of_season(football_odds_api, serve):
-    """Test only the matches of the item's season are requested, at the providers that have their odds."""
+    """Test only the matches of the item's season are requested, at the bookmakers that have their odds."""
     matches = [
         _match(1, '2026-08-21 19:00', feeds=['kambi', 'betsson']),
         _match(2, '2027-05-30 15:00', 'prematch', feeds=[]),
