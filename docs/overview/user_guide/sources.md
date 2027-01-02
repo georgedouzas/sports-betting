@@ -164,6 +164,8 @@ One match at one bookmaker is one request. A season of 380 matches at one bookma
 default `request_interval` of 0.1 seconds, which keeps the vendor's limit of 10 requests a second. It also allows 5,000
 requests an hour. The `demo` key allows 500 an hour, so it needs `request_interval=7.2`. It has the upcoming matches and
 those played in the last days, with odds that are 15 minutes late, so a full season is not something to try on it.
+A key over its hourly limit is told to wait until the limit resets, and the source waits, up to an hour, rather than
+fail.
 
 ## Sample sources for offline use
 
@@ -219,7 +221,10 @@ dataloader picks the items of the seasons you select and gets their data. A sour
 A vendor that takes its key in a header gets it through `headers`, such as `download(urls, headers={'X-Api-Key':
 key})`, and no header shows in an error either. A vendor that limits how often it is asked gets `request_interval`,
 the fewest seconds between the start of two requests, retries included. A source allowed 20 requests a minute passes
-`request_interval=3`, and reads its items one every 3 seconds.
+`request_interval=3`, and reads its items one every 3 seconds. A vendor that caps the requests it serves at once gets
+`max_connections`, 20 by default. A request the vendor refuses for a while is asked again after the wait its
+`Retry-After` names, up to `max_retry_after` seconds, 60 by default. A longer wait raises at once, so a source whose
+vendor resets its limit on the hour passes `max_retry_after=3600`.
 
 ```python exec="1" source="block" result="text"
 from sportsbet.sources import Item

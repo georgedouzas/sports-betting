@@ -93,6 +93,22 @@ def test_download_retry_after_kept(throttling_server, waits):
     assert waits == [RETRY_AFTER]
 
 
+def test_download_long_retry_after_kept_when_allowed(resetting_server, waits):
+    """Test a wait longer than a minute is kept when the caller allows it, rather than asking again too soon."""
+    assert download([f'{resetting_server.url}/odds'], max_retry_after=3600) == [b'season']
+    assert waits == [120]
+
+
+def test_download_retry_after_beyond_allowed_raises(resetting_server, waits):
+    """Test a wait longer than the caller allows raises at once, naming the wait, rather than failing after retries."""
+    with pytest.raises(aiohttp.ClientResponseError, match='120 seconds') as caught:
+        download([f'{resetting_server.url}/odds?apiKey={KEY}'], headers=KEY_HEADER)
+    assert caught.value.status == HTTPStatus.TOO_MANY_REQUESTS
+    assert len(resetting_server.requests) == 1
+    assert waits == []
+    assert KEY not in _format_error(caught.value)
+
+
 def test_download_key_kept_out_of_error(refusing_server):
     """Test a refused request names the URL without its query, so a key in the query never shows, even in a trace."""
     url = f'{refusing_server.url}/odds'

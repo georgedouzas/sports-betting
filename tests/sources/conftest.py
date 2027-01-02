@@ -13,7 +13,7 @@ import pytest
 
 @dataclass
 class LocalServer:
-    """A local server's address, the path and the headers of each request it received, and the most it served at once."""
+    """A local server's address, the path and headers of each request it received, and the most it served at once."""
 
     url: str
     requests: list[str] = field(default_factory=list)
@@ -104,6 +104,12 @@ def unavailable_server() -> Iterator[LocalServer]:
 def throttling_server() -> Iterator[LocalServer]:
     """A local server that answers 429 with a wait of 3 seconds once, and then the content."""
     yield from _serve_statuses([HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.OK], headers={'Retry-After': '3'})
+
+
+@pytest.fixture
+def resetting_server() -> Iterator[LocalServer]:
+    """A local server that answers 429 with a wait of two minutes once, as a later reset does, then the content."""
+    yield from _serve_statuses([HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.OK], headers={'Retry-After': '120'})
 
 
 @pytest.fixture
