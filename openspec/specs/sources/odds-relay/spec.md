@@ -82,7 +82,8 @@ another minute, MUST raise `ValueError` naming the moment.
 `get_data` SHALL return one row per match and provider at `preplay` 0, with `date` as the kick-off in UTC. `h2h` SHALL
 become the `moneyline` of `regulation` and `over_under` its `total` at 2.5 goals. The lay prices of an exchange SHALL be
 rows of the provider `<exchange>_lay`. An outcome SHALL take the side of the team its name is closest to, and a market
-whose names fit neither team MUST be left out. A match listed twice SHALL keep one row per provider.
+whose names fit neither team MUST be left out. A match listed twice under the same names SHALL keep one row per
+provider.
 
 #### Scenario: Back and lay prices apart
 
@@ -93,16 +94,6 @@ whose names fit neither team MUST be left out. A match listed twice SHALL keep o
 
 - **WHEN** a bookmaker prices `Man Utd`, `Draw` and `Man City` for Manchester City against Manchester United
 - **THEN** the price of `Man City` is `moneyline_home_regulation`
-
-### Requirement: Club names
-
-The source SHALL name each club it knows as football-data.co.uk names it, whichever spelling the vendor gives, so the
-matches of a club spelled two ways in a season pair with the statistics.
-
-#### Scenario: A club spelled two ways
-
-- **WHEN** the vendor names a club `Hull` in one match and `Hull City` in another
-- **THEN** both matches name it `Hull`
 
 ### Requirement: Seasons of the archive
 
