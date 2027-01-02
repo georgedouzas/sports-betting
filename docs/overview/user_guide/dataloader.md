@@ -238,7 +238,8 @@ A name that the spelling cannot place can still be paired through its fixtures. 
 like `Paris SG`, but when two of its matches meet the same opponents on the same days as the matches of `Paris SG` in
 the statistics, and of no other club, the two are paired. A vendor that spells one club two ways in a season, `QPR` in
 one match and `Queens Park Rangers` in the next, is paired the same way, and once one spelling is paired a single
-fixture is enough for the other. A name whose fixtures fit two clubs stays unpaired.
+fixture is enough for the other. A name whose fixtures fit two clubs stays unpaired. When the vendor lists one match
+twice, under two spellings, the dataloader keeps the prices listed nearest to the kick-off.
 
 The dataloader drops a name it cannot place. A small alias fixes this. When you know the club a leftover name means, you
 pass it, and the match keeps its odds. Each alias maps the odds source's name to the statistics source's name.

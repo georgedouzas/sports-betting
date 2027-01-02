@@ -253,6 +253,16 @@ def test_get_data_missing_price_left_out(odds_relay, serve):
     assert 'moneyline_draw_regulation' not in odds.columns
 
 
+def test_get_data_other_competitions_left_out(odds_relay, serve):
+    """Test a competition whose name only starts like the league's is left out of its closing prices."""
+    markets = {'unibet': [_build_market('h2h', {'Hull City': 2.5, 'Draw': 3.2, 'Fulham': 2.9})]}
+    events = [
+        {**_build_event('Hull City', 'Fulham', markets), 'sport_key': sport}
+        for sport in ('soccer_premier_league_2_division_2', 'soccer_premier_league_women', 'soccer_premier_league_cup')
+    ]
+    assert _read(odds_relay, serve, events).empty
+
+
 def test_get_data_match_listed_twice_has_one_row(odds_relay, serve):
     """Test a match the vendor lists twice keeps one row per provider, the one listed last."""
     events = [

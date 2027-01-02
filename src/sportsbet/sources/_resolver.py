@@ -248,7 +248,14 @@ def resolve_odds(
     )
 
     found = resolved['date_'].notna()
-    resolved = resolved[found.to_numpy()].sort_values('order_').reset_index(drop=True)
+    resolved = (
+        resolved[found.to_numpy()]
+        .assign(gap_=lambda rows: (rows['kickoff'] - _convert_kickoff(rows['date_'])).abs())
+        .sort_values(['gap_', 'order_'], ascending=[True, False])
+        .drop_duplicates([*MATCH_COLS, 'date_', 'provider', 'event_status', 'event_time'])
+        .sort_values('order_')
+        .reset_index(drop=True)
+    )
     resolved['date'] = resolved.pop('date_')
     resolved['home_team'] = resolved.pop('home_team_')
     resolved['away_team'] = resolved.pop('away_team_')
