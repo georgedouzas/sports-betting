@@ -137,12 +137,33 @@ def _extract_fixtures_data(dataloader: str) -> dict[str, Any]:
     return {'X': _to_records(X), 'O': _to_records(O)}
 
 
-def _backtest(dataloader: str, model: str, cv: int, n_jobs: int, verbose: int) -> list[dict[str, Any]]:
+def _backtest(
+    dataloader: str,
+    model: str,
+    cv: int,
+    n_jobs: int,
+    verbose: int,
+    n_resamples: int,
+    confidence_level: float,
+    random_state: int | None,
+) -> list[dict[str, Any]]:
     """Return the backtesting results of a model on the saved training data."""
     extraction = _load_extraction(dataloader)
     X, Y, O = extraction['X'], extraction['Y'], extraction['O']
     bettor = build_bettor(model)
-    return _to_records(run_backtest(bettor, X, Y, O, cv=TimeSeriesSplit(cv), n_jobs=n_jobs, verbose=verbose))
+    results = run_backtest(
+        bettor,
+        X,
+        Y,
+        O,
+        cv=TimeSeriesSplit(cv),
+        n_jobs=n_jobs,
+        verbose=verbose,
+        n_resamples=n_resamples,
+        confidence_level=confidence_level,
+        random_state=random_state,
+    )
+    return _to_records(results)
 
 
 def _fit(dataloader: str, model: str, output: str) -> dict[str, Any]:
@@ -344,13 +365,26 @@ async def backtest(
     cv: int = 3,
     n_jobs: int = -1,
     verbose: int = 0,
+    n_resamples: int = 0,
+    confidence_level: float = 0.95,
+    random_state: int | None = None,
 ) -> list[dict[str, Any]]:
     """Return the backtesting results of a betting model on a saved dataloader.
 
     The model is a scikit-learn estimator written as a Python expression, as in `OddsComparisonBettor(alpha=0.05)`, or
     one built in a file, named by where it lives, as in `models.py:BETTOR`.
     """
-    result: list[dict[str, Any]] = await _offload(_backtest, dataloader, model, cv, n_jobs, verbose)
+    result: list[dict[str, Any]] = await _offload(
+        _backtest,
+        dataloader,
+        model,
+        cv,
+        n_jobs,
+        verbose,
+        n_resamples,
+        confidence_level,
+        random_state,
+    )
     return result
 
 

@@ -227,6 +227,19 @@ def test_backtest_staking_strategy_reaches_model(offline_dataloader, tmp_path):
     assert {'Total staked', 'Yield percentage', 'Max drawdown percentage', 'Sharpe ratio'} <= set(results[0])
 
 
+def test_backtest_resampling_returns_bounds(offline_dataloader, tmp_path):
+    """Return the bounds of the yields the Python API reports, at the confidence level given."""
+    saved = str(tmp_path / 'dataloader.pkl')
+    _call('extract_train_data', **SELECTION, odds_type='market_average', output=saved)
+    call = {'dataloader': saved, 'model': 'OddsComparisonBettor()', 'cv': 2, 'n_resamples': 200, 'random_state': 0}
+    wide = _call('backtest', **call)
+    narrow = _call('backtest', **call, confidence_level=0.5)
+    assert wide == _call('backtest', **call)
+    lower, upper = 'Yield percentage lower bound', 'Yield percentage upper bound'
+    for wide_record, narrow_record in zip(wide, narrow, strict=True):
+        assert wide_record[lower] < narrow_record[lower] < narrow_record[upper] < wide_record[upper]
+
+
 @pytest.mark.parametrize(
     ('tool', 'api', 'renamed', 'skipped'),
     [

@@ -252,12 +252,16 @@ from sportsbet.evaluation import backtest
 backtesting_results = backtest(bettor, X_train, Y_train, O_train)
 ```
 
-It takes three further parameters.
+It takes six further parameters.
 
 * `cv`: a [scikit-learn] [TimeSeriesSplit] giving the successive train and test splits. `None`, the default, uses a
   default `TimeSeriesSplit`.
 * `n_jobs`: the number of CPU cores for the parallel runs. `-1`, the default, uses all of them.
 * `verbose`: the verbosity level.
+* `n_resamples`: the number of bootstrap resamples behind the confidence intervals of the yields. `0`, the default,
+  reports no interval.
+* `confidence_level`: the confidence level of the intervals, strictly between 0 and 1. Defaults to `0.95`.
+* `random_state`: the seed of the resampling. The same seed gives the same intervals whatever `n_jobs` is.
 
 ```python exec="1" source="block" result="text" session="bettor"
 from sklearn.model_selection import TimeSeriesSplit
@@ -297,6 +301,26 @@ assert backtesting_results.columns.tolist() == [
     'Yield percentage per bet (moneyline_away_regulation)'
 ]
 ```
+
+### Confidence intervals
+
+A yield of 4% on 150 bets is well inside what luck produces. With `n_resamples` above zero, `Yield percentage per bet`
+and `Yield percentage` are each followed by the lower and the upper bound of a confidence interval.
+
+```python exec="1" source="block" result="text" session="bettor"
+results = backtest(
+    bettor, X_train, Y_train, O_train, cv=TimeSeriesSplit(2), n_jobs=1, n_resamples=1000, random_state=0
+)
+bounds = ['Yield percentage lower bound', 'Yield percentage upper bound']
+print(results[['Number of bets', 'Yield percentage', *bounds]].reset_index(drop=True).to_string())
+```
+
+Each resample draws the betting days of a split with replacement, as many as the split has, and takes every bet of each
+day it draws, so the bets of one day stay together. `Yield percentage` keeps the stakes the bankroll placed. The bounds
+are the percentiles of the yields of the resamples. A resample that draws no bet has no yield, so it is left out.
+
+The interval covers the uncertainty of the outcomes of the bets. It does not cover the choice of the model, so the best
+of many models you tried can show an interval above zero by luck, and it says nothing about how the splits differ.
 
 ## Scoring
 

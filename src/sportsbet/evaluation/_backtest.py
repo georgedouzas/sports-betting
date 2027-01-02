@@ -7,9 +7,10 @@
 import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
+from numpy.typing import NDArray
 from pandera.pandas import Check, Column, DataFrameSchema, Index, MultiIndex
 from sklearn.model_selection import TimeSeriesSplit
-from sklearn.utils import check_consistent_length
+from sklearn.utils import check_consistent_length, check_random_state, check_scalar
 
 from ..core import Indices
 from ._bettor import BaseBettor
@@ -18,13 +19,19 @@ from ._utils import _check_is_dataframe, _check_time_series_cv, _compute_sharpe_
 COUNT_COLUMN = Column(int, Check.ge(0), coerce=True)
 NUMBER_COLUMN = Column(float, coerce=True)
 NON_NEGATIVE_NUMBER_COLUMN = Column(float, Check.ge(0.0), coerce=True)
+BOUND_COLUMN = Column(float, coerce=True, required=False)
+MAX_SEED = np.iinfo(np.int32).max
 BACKTEST_RESULTS_SCHEMA = DataFrameSchema(
     {
         'Number of betting days': COUNT_COLUMN,
         'Number of bets': COUNT_COLUMN,
         'Yield percentage per bet': NUMBER_COLUMN,
+        'Yield percentage per bet lower bound': BOUND_COLUMN,
+        'Yield percentage per bet upper bound': BOUND_COLUMN,
         'Total staked': NON_NEGATIVE_NUMBER_COLUMN,
         'Yield percentage': NUMBER_COLUMN,
+        'Yield percentage lower bound': BOUND_COLUMN,
+        'Yield percentage upper bound': BOUND_COLUMN,
         'ROI percentage': Column(float, Check.ge(-100.0), coerce=True),
         'Final cash': NON_NEGATIVE_NUMBER_COLUMN,
         'Max drawdown percentage': Column(float, Check.in_range(0.0, 100.0), coerce=True),
@@ -41,6 +48,28 @@ BACKTEST_RESULTS_SCHEMA = DataFrameSchema(
 )
 
 
+def _compute_yield_bounds(
+    name: str,
+    profits: NDArray[np.float64],
+    stakes: NDArray[np.float64],
+    dates: pd.DatetimeIndex,
+    n_resamples: int,
+    confidence_level: float,
+    seed: int,
+) -> dict[str, float]:
+    """Return the bounds of a yield over the resamples of the dates that stake anything, or zeros where none does."""
+    if n_resamples == 0:
+        return {}
+    daily = pd.DataFrame({'profits': profits, 'stakes': stakes}).groupby(dates.normalize()).sum().to_numpy()
+    draws = np.random.default_rng(seed).integers(len(daily), size=(n_resamples, len(daily)))
+    resamples = daily[draws].sum(axis=1)
+    resamples = resamples[resamples[:, 1] > 0]
+    yields = 100 * resamples[:, 0] / resamples[:, 1] if resamples.size > 0 else np.zeros(1)
+    tail = (1 - confidence_level) / 2
+    lower, upper = np.quantile(yields, [tail, 1 - tail])
+    return {f'{name} lower bound': round(lower, 1), f'{name} upper bound': round(upper, 1)}
+
+
 def _backtest_split(
     train_ind: Indices,
     test_ind: Indices,
@@ -48,6 +77,9 @@ def _backtest_split(
     X: pd.DataFrame,
     Y: pd.DataFrame,
     O: pd.DataFrame,
+    n_resamples: int,
+    confidence_level: float,
+    seed: int,
 ) -> dict:
     """Fit the bettor on the training split, bet on the test split, and return the metrics of its bankroll."""
     bettor.fit(X.iloc[train_ind], Y.iloc[train_ind], O.iloc[train_ind])
@@ -61,6 +93,13 @@ def _backtest_split(
     final_cash = float(cash.iloc[-1]) if cash.size > 0 else bettor.init_cash_
     peaks = np.maximum.accumulate(np.concatenate([[bettor.init_cash_], cash.to_numpy()]))
     drawdowns = 100 * (peaks[1:] - cash.to_numpy()) / peaks[1:]
+    unit_bounds, staked_bounds = (
+        _compute_yield_bounds(name, gains, amounts, X_test.index, n_resamples, confidence_level, seed)
+        for name, gains, amounts in (
+            ('Yield percentage per bet', returns.sum(axis=1), placed.sum(axis=1).astype(float)),
+            ('Yield percentage', profits, stakes.sum(axis=1)),
+        )
+    )
     results = {
         'Training start': X.index[train_ind[0]].date(),
         'Training end': X.index[train_ind[-1]].date(),
@@ -69,8 +108,10 @@ def _backtest_split(
         'Number of betting days': X.index[test_ind].normalize().unique().size,
         'Number of bets': placed.sum(),
         'Yield percentage per bet': round(100 * betting_returns.mean() if betting_returns.size > 0 else 0, 1),
+        **unit_bounds,
         'Total staked': total_staked,
         'Yield percentage': round(100 * profits.sum() / total_staked if total_staked > 0 else 0.0, 1),
+        **staked_bounds,
         'ROI percentage': round(100 * (final_cash - bettor.init_cash_) / bettor.init_cash_, 1),
         'Final cash': final_cash,
         'Max drawdown percentage': round(float(drawdowns.max()) if drawdowns.size > 0 else 0.0, 1),
@@ -103,6 +144,9 @@ def backtest(
     cv: TimeSeriesSplit | None = None,
     n_jobs: int = -1,
     verbose: int = 0,
+    n_resamples: int = 0,
+    confidence_level: float = 0.95,
+    random_state: int | np.random.RandomState | None = None,
 ) -> pd.DataFrame:
     """Backtest the bettor.
 
@@ -138,20 +182,36 @@ def backtest(
         verbose:
             The verbosity level.
 
+        n_resamples:
+            The number of bootstrap resamples behind the confidence intervals of
+            the two yields. Each resample draws the betting days of a split with
+            replacement. The default value of `0` reports no interval.
+
+        confidence_level:
+            The confidence level of the intervals, strictly between 0 and 1.
+
+        random_state:
+            The seed or the random state that draws one seed per split for its
+            resamples. The same seed gives the same intervals whatever `n_jobs` is.
+
     Returns:
         results:
             The backtesting results, one row per split. The unit columns, `Number of bets` and
             `Yield percentage per bet`, measure the model alone. The staked columns, from `Total staked` to
             `Sharpe ratio`, measure it with its staking strategy, which sizes each day's bets from the cash at the
-            start of that day.
+            start of that day. With `n_resamples` above zero, `Yield percentage per bet` and `Yield percentage` are
+            each followed by the lower and the upper bound of their confidence interval.
 
     Raises:
         TypeError:
             If `X`, `Y` or `O` are not pandas dataframes, `X` has no date index, or
-            `cv` is not a `TimeSeriesSplit` cross-validator object.
+            `cv` is not a `TimeSeriesSplit` cross-validator object, or `n_resamples` or
+            `confidence_level` is not a number of the right type.
 
         ValueError:
-            If the bettor's staking strategy returns stakes that break the staking contract.
+            If the bettor's staking strategy returns stakes that break the staking contract,
+            `n_resamples` is negative, `confidence_level` is not strictly between 0 and 1,
+            or `random_state` cannot seed a random state.
 
     Examples:
         >>> from sklearn.model_selection import TimeSeriesSplit
@@ -171,6 +231,9 @@ def backtest(
         ['Training start', 'Training end', 'Testing start', 'Testing end']
         >>> 'Yield percentage per bet' in results.columns
         True
+        >>> results = backtest(bettor, X, Y, O, cv=TimeSeriesSplit(2), n_resamples=1000, random_state=0)
+        >>> (results['Yield percentage lower bound'] <= results['Yield percentage upper bound']).all()
+        np.True_
     """
     check_consistent_length(X, Y, O)
     _check_is_dataframe(X, 'X', date_index=True)
@@ -183,9 +246,22 @@ def backtest(
     if cv is None:
         cv = TimeSeriesSplit()
     _check_time_series_cv(cv)
+    check_scalar(n_resamples, 'n_resamples', int, min_val=0)
+    check_scalar(
+        confidence_level,
+        'confidence_level',
+        (float, int),
+        min_val=0.0,
+        max_val=1.0,
+        include_boundaries='neither',
+    )
+    generator = check_random_state(random_state)
+    n_splits = cv.get_n_splits()
+    seeds = generator.randint(MAX_SEED, size=n_splits) if n_resamples > 0 else np.zeros(n_splits, dtype=int)
 
     results = Parallel(n_jobs=n_jobs, verbose=verbose)(
-        delayed(_backtest_split)(train_ind, test_ind, bettor, X, Y, O) for train_ind, test_ind in cv.split(X)
+        delayed(_backtest_split)(train_ind, test_ind, bettor, X, Y, O, n_resamples, confidence_level, seed)
+        for (train_ind, test_ind), seed in zip(cv.split(X), seeds, strict=True)
     )
     results = pd.DataFrame(results).set_index(['Training start', 'Training end', 'Testing start', 'Testing end'])
 
