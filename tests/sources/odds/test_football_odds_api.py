@@ -54,10 +54,11 @@ LATEST_PRICES = {
 }
 
 
-def _match(fixture_id, kickoff, status='finished', feeds=('bet365', 'kambi')):
-    """Build a match the way the vendor lists one."""
+def _match(fixture_id, kickoff, status='finished', feeds=('bet365', 'kambi'), season=2026):
+    """Build a match the way the vendor lists one, with the year its season starts in."""
     return {
         'fixture_id': fixture_id,
+        'season': season,
         'kickoff': int(pd.Timestamp(kickoff, tz='UTC').timestamp() * 1000),
         'status': status,
         'home': f'Home {fixture_id}',
@@ -101,7 +102,7 @@ def test_football_odds_api_odds_source_identity():
 def test_get_items_one_per_season(football_odds_api, serve):
     """Test a league has one item per season its matches belong to, named by the year the season ends in."""
     matches = [_match(1, '2026-08-21 19:00'), _match(2, '2027-05-30 15:00', 'prematch')]
-    next_season = [_match(3, '2027-08-20 19:00', 'prematch')]
+    next_season = [_match(3, '2027-08-20 19:00', 'prematch', season=2027)]
     _serve_vendor(serve, {PREMIER_LEAGUE: [*matches, *next_season]})
     items = football_odds_api.get_items(param_grid={'league': ['England'], 'division': [1]})
     assert [item.params for item in items] == [
@@ -115,6 +116,13 @@ def test_get_items_calendar_year_season(football_odds_api, serve):
     _serve_vendor(serve, {ALLSVENSKAN: [_match(1, '2026-08-21 19:00'), _match(2, '2026-11-08 14:00')]})
     items = football_odds_api.get_items(param_grid={'league': ['Sweden']})
     assert [item.params for item in items] == [{'league': 'Sweden', 'division': 1, 'year': 2026}]
+
+
+def test_get_items_season_from_vendor(football_odds_api, serve):
+    """Test a match is placed in the season the vendor lists it under, even when it is played after the summer."""
+    _serve_vendor(serve, {PREMIER_LEAGUE: [_match(1, '2027-07-02 19:00', season=2026)]})
+    items = football_odds_api.get_items(param_grid={'league': ['England']})
+    assert [item.params for item in items] == [{'league': 'England', 'division': 1, 'year': 2027}]
 
 
 def test_get_items_requests_named_leagues_only(football_odds_api, serve):
@@ -195,7 +203,7 @@ def test_get_data_requests_priced_matches_of_season(football_odds_api, serve):
     matches = [
         _match(1, '2026-08-21 19:00', feeds=['kambi', 'betsson']),
         _match(2, '2027-05-30 15:00', 'prematch', feeds=[]),
-        _match(3, '2027-08-20 19:00', 'prematch'),
+        _match(3, '2027-08-20 19:00', 'prematch', season=2027),
     ]
     requested = _serve_vendor(serve, {PREMIER_LEAGUE: matches})
     football_odds_api.get_data(items=football_odds_api.get_items(param_grid={'league': ['England'], 'year': [2027]}))
