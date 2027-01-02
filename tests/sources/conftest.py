@@ -1,5 +1,6 @@
 """Fixtures of the source tests."""
 
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -18,10 +19,14 @@ class LocalServer:
     headers: list[dict[str, str]] = field(default_factory=list)
 
 
-def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) -> Iterator[LocalServer]:
+def _serve_statuses(
+    statuses: list[int],
+    headers: dict[str, str] | None = None,
+    truncated: int = 0,
+) -> Iterator[LocalServer]:
     """Serve requests with the given statuses in turn, the last one repeated, and yield the server.
 
-    A success answers the body `season`.
+    A success answers the body `season`, announced longer than it is for the first `truncated` requests.
     """
     local = LocalServer(url='')
 
@@ -34,7 +39,8 @@ def _serve_statuses(statuses: list[int], headers: dict[str, str] | None = None) 
             self.send_response(status)
             for name, value in (headers or {}).items():
                 self.send_header(name, value)
-            self.send_header('Content-Length', str(len(body)))
+            cut = len(local.requests) <= truncated
+            self.send_header('Content-Length', str(len(body) + cut))
             self.end_headers()
             self.wfile.write(body)
 
@@ -86,6 +92,18 @@ def unavailable_server() -> Iterator[LocalServer]:
 def throttling_server() -> Iterator[LocalServer]:
     """A local server that answers 429 with a wait of 3 seconds once, and then the content."""
     yield from _serve_statuses([HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.OK], headers={'Retry-After': '3'})
+
+
+@pytest.fixture
+def truncating_server() -> Iterator[LocalServer]:
+    """A local server that announces a longer body than it sends once, and then sends the whole content."""
+    yield from _serve_statuses([HTTPStatus.OK], truncated=1)
+
+
+@pytest.fixture
+def cutting_server() -> Iterator[LocalServer]:
+    """A local server that announces a longer body than it sends to everything."""
+    yield from _serve_statuses([HTTPStatus.OK], truncated=sys.maxsize)
 
 
 @pytest.fixture
