@@ -166,6 +166,21 @@ def test_download_request_interval_holds_retries(flaky_server, waits, paced):
     assert waits == [1]
 
 
+def test_download_connections_limited(busy_server):
+    """Test a call opens no more connections at once than `max_connections`, so a vendor's cap is kept."""
+    urls = [f'{busy_server.url}/{name}' for name in ('a', 'b', 'c')]
+    assert download(urls, max_connections=1) == [b'season'] * len(urls)
+    assert busy_server.peak == 1
+
+
+@pytest.mark.parametrize('max_connections', [0, -1, 1.5])
+def test_download_max_connections_not_positive_refused(content_server, max_connections):
+    """Test a connection limit that is not a positive whole number raises naming it before any request is sent."""
+    with pytest.raises(ValueError, match='`max_connections`'):
+        download([f'{content_server.url}/a'], max_connections=max_connections)
+    assert content_server.requests == []
+
+
 @pytest.mark.parametrize('request_interval', [0, -1])
 def test_download_request_interval_not_positive_refused(content_server, request_interval):
     """Test an interval that is not positive raises naming it before any request is sent."""
