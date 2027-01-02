@@ -6,13 +6,53 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 <!-- insertion marker -->
+## [0.21.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.21.0) - 2027-01-02
+
+<small>[Compare with 0.20.0](https://github.com/georgedouzas/sports-betting/compare/0.20.0...0.21.0)</small>
+
+### Features
+
+- wait a long Retry-After up to a caller's limit ([c6f291c](https://github.com/georgedouzas/sports-betting/commit/c6f291cb1720cb7cc5c64d079e2c93cad21fb4dd) by georgedouzas).
+- let a source cap the connections download opens ([ac3c5f9](https://github.com/georgedouzas/sports-betting/commit/ac3c5f98029db91f4fac4c70d1b8969880efbc3e) by georgedouzas).
+- reach the FootballOddsAPI source from the MCP server ([794108d](https://github.com/georgedouzas/sports-betting/commit/794108d0c94c598a61ee5a18dd40d3ddddda73ba) by georgedouzas).
+- pair team names through their fixtures ([b6cc3b2](https://github.com/georgedouzas/sports-betting/commit/b6cc3b239111306b3bdeee0e24d08705eac31f92) by georgedouzas).
+- add the FootballOddsAPI odds source ([5de3c2e](https://github.com/georgedouzas/sports-betting/commit/5de3c2ef9f560773ce8ceee931a05dbf7aa88d80) by FootballOddsAPI). Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+- price soccer matches with the odds of OddsRelay ([e10752a](https://github.com/georgedouzas/sports-betting/commit/e10752aaaf10f0edb481a9b999d1e06f7884d1a3) by OddsRelay). Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+### Bug Fixes
+
+- name a FootballOddsAPI season from the vendor's season ([e2342df](https://github.com/georgedouzas/sports-betting/commit/e2342df643d5bb768a879aca625c2c0823644c3e) by georgedouzas).
+- retry a download whose body is cut short ([e90a716](https://github.com/georgedouzas/sports-betting/commit/e90a71670590977331d5928a439f09fc14134f81) by georgedouzas).
+- refuse odds_markets and odds_regions for football_data ([39a19f8](https://github.com/georgedouzas/sports-betting/commit/39a19f892213982948f2fa9174358961479b770d) by georgedouzas).
+- refuse odds_bookmakers for a source that takes none ([c5c1e8f](https://github.com/georgedouzas/sports-betting/commit/c5c1e8f3edbbb6c4ecb2c1dadcb68fdf7e93dce0) by georgedouzas).
+
+### Docs
+
+- archive the changes of #211, #212 and #213 ([cc480a6](https://github.com/georgedouzas/sports-betting/commit/cc480a65759964c658fc44cdbc618b15c78c322f) by georgedouzas).
+- archive the change of #210 ([09463bb](https://github.com/georgedouzas/sports-betting/commit/09463bb9c0dfbf6a4cffcab96b20a75878a8dc15) by georgedouzas).
+- archive the changes of #190 and #206 ([aaf5b85](https://github.com/georgedouzas/sports-betting/commit/aaf5b8577c5c70d1878b1155d2e3d40c39c113dc) by georgedouzas).
+- archive refuse-unused-odds-settings ([c7ce668](https://github.com/georgedouzas/sports-betting/commit/c7ce668f2caf7af68d018d16ee9531da14fec7ed) by georgedouzas).
+- plan changes for #191 to #204 ([a5e10fd](https://github.com/georgedouzas/sports-betting/commit/a5e10fd7da0d53837bc34ec60b1dd16c5d57d26b) by georgedouzas).
+
+### Code Refactoring
+
+- name the OddsRelay clubs as the vendor does ([c664b90](https://github.com/georgedouzas/sports-betting/commit/c664b904a185b3eaedca64e28439507270edf90b) by georgedouzas).
+
+### Tests
+
+- check the pacing schedule instead of arrival times ([77e28c6](https://github.com/georgedouzas/sports-betting/commit/77e28c6b170186bcc9700be83f6c07eb740a381f) by georgedouzas).
+
 ## [0.20.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.20.0) - 2026-12-31
 
 <small>[Compare with 0.19.0](https://github.com/georgedouzas/sports-betting/compare/0.19.0...0.20.0)</small>
 
 ### Features
 
-- settle markets on any statistic a match counts ([9739bf6](https://github.com/georgedouzas/sports-betting/commit/9739bf66cdf8f97a3c00049f4b12141e01fbe2f0) by georgedouzas).
+- settle markets on any statistic a match counts ([40e4e0e](https://github.com/georgedouzas/sports-betting/commit/40e4e0e87ae3cc417c5c5ab8514d6de3fb3e8f13) by georgedouzas).
+
+### Chore
+
+- Release 0.20.0 ([c80e800](https://github.com/georgedouzas/sports-betting/commit/c80e8001b4877e12f9c7eab230a0add5e642c71c) by georgedouzas).
 
 ## [0.19.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.19.0) - 2026-12-30
 
