@@ -103,6 +103,21 @@ def test_download_key_kept_out_of_error(refusing_server):
     assert KEY not in _format_error(caught.value)
 
 
+def test_download_truncated_body_retried(truncating_server, waits):
+    """Test a body cut short is asked for again after a second, and its whole content returned."""
+    assert download([f'{truncating_server.url}/season.csv']) == [b'season']
+    assert waits == [1]
+
+
+def test_download_body_cut_every_time_raises(cutting_server, waits):
+    """Test a body cut short on every request raises after three retries, never showing the key sent in a header."""
+    with pytest.raises(aiohttp.ClientPayloadError) as caught:
+        download([f'{cutting_server.url}/odds'], headers=KEY_HEADER)
+    assert len(cutting_server.requests) == REQUESTS
+    assert waits == [1, 2, 4]
+    assert KEY not in _format_error(caught.value)
+
+
 def test_download_headers_sent_with_every_request(content_server):
     """Test a key given in a header reaches the server with each URL."""
     urls = [f'{content_server.url}/a', f'{content_server.url}/b']

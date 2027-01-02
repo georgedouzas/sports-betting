@@ -70,8 +70,8 @@ def _check_request_interval(request_interval: float | None) -> None:
 async def _download_remote_content(read_once: Callable[[str], Awaitable[str]], url: str) -> str:
     """Return the text of a URL, asking again after a failure that passes.
 
-    A failure that passes is a status of `RETRIED_STATUSES`, a dropped connection or a timeout. Any other error status
-    raises at once, naming the URL without its query.
+    A failure that passes is a status of `RETRIED_STATUSES`, a dropped connection, a body cut short or a timeout. Any
+    other error status raises at once, naming the URL without its query.
     """
     for wait in RETRY_WAITS:
         try:
@@ -80,7 +80,7 @@ async def _download_remote_content(read_once: Callable[[str], Awaitable[str]], u
             if error.status not in RETRIED_STATUSES:
                 raise _hide_query(error, url) from None
             await _sleep(_retry_wait(error, wait))
-        except (aiohttp.ClientConnectionError, TimeoutError):
+        except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, TimeoutError):
             await _sleep(wait)
     try:
         return await read_once(url)
@@ -136,9 +136,9 @@ def download(
 
     A `file://` URL is read from disk and the rest over the network, all at once unless `request_interval` spaces
     them. A URL given twice is downloaded once. A request that fails in a way that passes, a status of 429, 502, 503 or
-    504, a dropped connection or a timeout, is sent again up to three times, after 1, 2 and 4 seconds or the seconds the
-    server's `Retry-After` names, at most 60. Any other error status raises at once, naming the URL without its query
-    string, so a credential in the query never shows. No header given appears in an error either.
+    504, a dropped connection, a body cut short or a timeout, is sent again up to three times, after 1, 2 and 4 seconds
+    or the seconds the server's `Retry-After` names, at most 60. Any other error status raises at once, naming the URL
+    without its query string, so a credential in the query never shows. No header given appears in an error either.
 
     Args:
         urls:
