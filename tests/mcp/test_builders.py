@@ -6,7 +6,13 @@ import pytest
 from sportsbet.core import BuildError
 from sportsbet.evaluation import KellyStaking, OddsComparisonBettor
 from sportsbet.mcp import build_bettor, build_dataloader
-from sportsbet.sources import FootballDataOddsSource, NBAStatsSource, OddsApiOddsSource, OddsRelayOddsSource
+from sportsbet.sources import (
+    FootballDataOddsSource,
+    FootballOddsApiOddsSource,
+    NBAStatsSource,
+    OddsApiOddsSource,
+    OddsRelayOddsSource,
+)
 
 
 def test_build_dataloader_sources_by_name():
@@ -101,8 +107,46 @@ def test_build_dataloader_odds_relay_several_regions_raise_build_error(monkeypat
 def test_build_dataloader_bookmakers_for_other_source_raise_build_error(monkeypatch: pytest.MonkeyPatch):
     """Raise a build error for bookmakers given to a source that takes none."""
     monkeypatch.setenv('ODDS_API_KEY', 'key')
-    with pytest.raises(BuildError, match='`odds_api` takes no bookmakers'):
+    with pytest.raises(BuildError, match='`odds_api` takes no `odds_bookmakers`'):
         build_dataloader(stats='football_data', odds='odds_api', odds_bookmakers=['unibet'])
+
+
+def test_build_dataloader_football_odds_api_reads_settings(monkeypatch: pytest.MonkeyPatch):
+    """Pass the bookmakers, the markets, the opening odds and the pacing to the FootballOddsAPI source."""
+    monkeypatch.setenv('SECRET_ODDS', 'demo')
+    dataloader = build_dataloader(
+        stats='football_data',
+        odds='football_odds_api',
+        odds_key_env='SECRET_ODDS',
+        odds_markets=['1x2'],
+        odds_bookmakers=['bet365'],
+        odds_opening=True,
+        odds_request_interval=7.2,
+    )
+    odds = dataloader.odds
+    assert isinstance(odds, FootballOddsApiOddsSource)
+    settings = (odds.key_env, odds.markets, odds.bookmakers, odds.opening, odds.request_interval)
+    assert settings == ('SECRET_ODDS', ['1x2'], ['bet365'], True, 7.2)
+
+
+@pytest.mark.parametrize(
+    ('odds', 'settings', 'unused'),
+    [
+        ('odds_relay', {'odds_opening': True}, '`odds_opening`'),
+        ('odds_api', {'odds_request_interval': 1.0}, '`odds_request_interval`'),
+        ('football_odds_api', {'odds_regions': ['uk']}, '`odds_regions`'),
+    ],
+)
+def test_build_dataloader_settings_for_other_source_raise_build_error(
+    monkeypatch: pytest.MonkeyPatch,
+    odds,
+    settings,
+    unused,
+):
+    """Raise a build error for a setting that only another keyed source takes."""
+    monkeypatch.setenv('ODDS_API_KEY', 'key')
+    with pytest.raises(BuildError, match=f'`{odds}` takes no {unused}'):
+        build_dataloader(stats='football_data', odds=odds, **settings)
 
 
 def test_build_dataloader_aliases_pair_names():

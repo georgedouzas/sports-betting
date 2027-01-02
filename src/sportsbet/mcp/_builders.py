@@ -28,6 +28,7 @@ from ..sources import (
     EuroLeagueStatsSource,
     FootballDataOddsSource,
     FootballDataStatsSource,
+    FootballOddsApiOddsSource,
     NBAStatsSource,
     OddsApiOddsSource,
     OddsRelayOddsSource,
@@ -37,9 +38,17 @@ STATS_SOURCES: dict[str, type[BaseStatsSource]] = {
     source.name: source for source in (FootballDataStatsSource, EuroLeagueStatsSource, NBAStatsSource)
 }
 ODDS_SOURCES: dict[str, type[BaseOddsSource]] = {
-    source.name: source for source in (FootballDataOddsSource, OddsApiOddsSource, OddsRelayOddsSource)
+    source.name: source
+    for source in (FootballDataOddsSource, OddsApiOddsSource, OddsRelayOddsSource, FootballOddsApiOddsSource)
 }
-KEYED_SOURCES = {OddsApiOddsSource.name, OddsRelayOddsSource.name}
+KEYED_SOURCES = {OddsApiOddsSource.name, OddsRelayOddsSource.name, FootballOddsApiOddsSource.name}
+SETTING_SOURCES = {
+    'odds_markets': KEYED_SOURCES,
+    'odds_regions': {OddsApiOddsSource.name, OddsRelayOddsSource.name},
+    'odds_bookmakers': {OddsRelayOddsSource.name, FootballOddsApiOddsSource.name},
+    'odds_opening': {FootballOddsApiOddsSource.name},
+    'odds_request_interval': {FootballOddsApiOddsSource.name},
+}
 DEFAULT_KEY_ENV = 'ODDS_API_KEY'
 
 
@@ -57,36 +66,56 @@ def _parse_aliases(aliases: list[str] | None) -> dict[str, str] | None:
     return paired
 
 
+def _refuse_unused_settings(odds: str, settings: dict[str, bool | list[str] | None]) -> None:
+    """Raise a build error naming the settings given to an odds source that does not take them."""
+    unused = [f'`{name}`' for name, value in settings.items() if value and odds not in SETTING_SOURCES[name]]
+    if unused:
+        msg = f'`{odds}` takes no {" or ".join(unused)}. Leave them out, or name a source that takes them.'
+        raise BuildError(msg)
+
+
 def _build_odds_source(
     odds: str,
     key_env: str,
     markets: list[str] | None,
     regions: list[str] | None,
     bookmakers: list[str] | None,
+    opening: bool,
+    request_interval: float | None,
 ) -> BaseOddsSource:
     """Return the odds source a name asks for, reading a key from the environment when it needs one."""
     if odds not in ODDS_SOURCES:
         msg = f'`{odds}` is not an odds source. Available: {", ".join(sorted(ODDS_SOURCES))}.'
         raise BuildError(msg)
-    if bookmakers and odds != OddsRelayOddsSource.name:
-        msg = f'`{odds}` takes no bookmakers. Leave out `odds_bookmakers`, or name them for `odds_relay`.'
-        raise BuildError(msg)
+    settings = {
+        'odds_markets': markets,
+        'odds_regions': regions,
+        'odds_bookmakers': bookmakers,
+        'odds_opening': opening,
+        'odds_request_interval': request_interval is not None,
+    }
+    _refuse_unused_settings(odds, settings)
     if odds not in KEYED_SOURCES:
-        unused = [f'`{name}`' for name, value in (('odds_markets', markets), ('odds_regions', regions)) if value]
-        if unused:
-            msg = f'`{odds}` takes no {" or ".join(unused)}. Leave them out, or name a source that prices them.'
-            raise BuildError(msg)
         return ODDS_SOURCES[odds]()
     if not os.environ.get(key_env):
         msg = f'`{odds}` needs a key. Set `{key_env}`, or name another variable with `odds_key_env`.'
         raise BuildError(msg)
     if odds == OddsApiOddsSource.name:
         return OddsApiOddsSource(key_env=key_env, markets=markets or None, regions=regions or None)
+    if odds == FootballOddsApiOddsSource.name:
+        interval = {'request_interval': request_interval} if request_interval is not None else {}
+        return FootballOddsApiOddsSource(
+            key_env=key_env,
+            bookmakers=bookmakers or None,
+            markets=markets or None,
+            opening=opening,
+            **interval,
+        )
     if regions and len(regions) > 1:
         msg = f'`{odds}` prices one region at a time. Name one in `odds_regions`. Got {regions} instead.'
         raise BuildError(msg)
-    settings = {'region': regions[0]} if regions else {}
-    return OddsRelayOddsSource(key_env=key_env, markets=markets or None, bookmakers=bookmakers or None, **settings)
+    region = {'region': regions[0]} if regions else {}
+    return OddsRelayOddsSource(key_env=key_env, markets=markets or None, bookmakers=bookmakers or None, **region)
 
 
 def build_dataloader(
@@ -105,6 +134,8 @@ def build_dataloader(
     input_event_status: str | None = None,
     input_event_time: str | None = None,
     odds_bookmakers: list[str] | None = None,
+    odds_opening: bool = False,
+    odds_request_interval: float | None = None,
 ) -> DataLoader:
     """Build a dataloader from the names of its sources and the seasons to select.
 
@@ -138,7 +169,11 @@ def build_dataloader(
         input_event_time:
             The moment of the input horizon, as `45min`, or `None`.
         odds_bookmakers:
-            The bookmakers `odds_relay` should price, or `None` for its own default.
+            The bookmakers `odds_relay` or `football_odds_api` should price, or `None` for its own default.
+        odds_opening:
+            Whether `football_odds_api` reads the first odds of each match instead of the latest.
+        odds_request_interval:
+            The fewest seconds between two requests of `football_odds_api`, or `None` for its own default.
 
     Returns:
         dataloader:
@@ -167,7 +202,19 @@ def build_dataloader(
     return DataLoader(
         param_grid=selected or None,
         stats=STATS_SOURCES[stats](),
-        odds=(_build_odds_source(odds, odds_key_env, odds_markets, odds_regions, odds_bookmakers) if odds else None),
+        odds=(
+            _build_odds_source(
+                odds,
+                odds_key_env,
+                odds_markets,
+                odds_regions,
+                odds_bookmakers,
+                odds_opening,
+                odds_request_interval,
+            )
+            if odds
+            else None
+        ),
         aliases=_parse_aliases(aliases),
         odds_type=odds_type,
         target_event_status=target_event_status,
