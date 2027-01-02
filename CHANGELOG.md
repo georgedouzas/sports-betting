@@ -6,41 +6,63 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 <!-- insertion marker -->
+## [0.22.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.22.0) - 2027-01-02
+
+<small>[Compare with 0.21.0](https://github.com/georgedouzas/sports-betting/compare/0.21.0...0.22.0)</small>
+
+### Features
+
+- add confidence intervals of the yields to backtest ([a6838d8](https://github.com/georgedouzas/sports-betting/commit/a6838d808cfc7610b76c82a1938821a4a732c678) by jjohnnystwsss).
+
+### Bug Fixes
+
+- leave other competitions out of the OddsRelay odds ([3a7f0c5](https://github.com/georgedouzas/sports-betting/commit/3a7f0c533d6ddef736ba8cf5a55296782e6142c0) by OddsRelay). Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+### Docs
+
+- archive the change of #214 ([2596455](https://github.com/georgedouzas/sports-betting/commit/25964559acab47d325923535116ca0aaac824ddb) by georgedouzas).
+- archive the change of #216 ([6953eac](https://github.com/georgedouzas/sports-betting/commit/6953eace6a0517807086296ed959f9bfbf5a9582) by georgedouzas).
+- give the one row per match rule a requirement of its own ([38250c5](https://github.com/georgedouzas/sports-betting/commit/38250c53e730f97353d89b0c8d69633c45aef0c7) by georgedouzas).
+
 ## [0.21.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.21.0) - 2027-01-02
 
 <small>[Compare with 0.20.0](https://github.com/georgedouzas/sports-betting/compare/0.20.0...0.21.0)</small>
 
 ### Features
 
-- wait a long Retry-After up to a caller's limit ([c6f291c](https://github.com/georgedouzas/sports-betting/commit/c6f291cb1720cb7cc5c64d079e2c93cad21fb4dd) by georgedouzas).
-- let a source cap the connections download opens ([ac3c5f9](https://github.com/georgedouzas/sports-betting/commit/ac3c5f98029db91f4fac4c70d1b8969880efbc3e) by georgedouzas).
-- reach the FootballOddsAPI source from the MCP server ([794108d](https://github.com/georgedouzas/sports-betting/commit/794108d0c94c598a61ee5a18dd40d3ddddda73ba) by georgedouzas).
-- pair team names through their fixtures ([b6cc3b2](https://github.com/georgedouzas/sports-betting/commit/b6cc3b239111306b3bdeee0e24d08705eac31f92) by georgedouzas).
-- add the FootballOddsAPI odds source ([5de3c2e](https://github.com/georgedouzas/sports-betting/commit/5de3c2ef9f560773ce8ceee931a05dbf7aa88d80) by FootballOddsAPI). Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
-- price soccer matches with the odds of OddsRelay ([e10752a](https://github.com/georgedouzas/sports-betting/commit/e10752aaaf10f0edb481a9b999d1e06f7884d1a3) by OddsRelay). Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+- wait a long Retry-After up to a caller's limit ([1eb0a0e](https://github.com/georgedouzas/sports-betting/commit/1eb0a0e2a9771641e6292a1cb717da6f53c153fc) by georgedouzas).
+- let a source cap the connections download opens ([bcaf8bd](https://github.com/georgedouzas/sports-betting/commit/bcaf8bd6049b838ca8baa330a7644b309f7a4120) by georgedouzas).
+- reach the FootballOddsAPI source from the MCP server ([52a3a00](https://github.com/georgedouzas/sports-betting/commit/52a3a0068b262d7c9aeb192d16fcd7285bdc8e77) by georgedouzas).
+- pair team names through their fixtures ([08a3c13](https://github.com/georgedouzas/sports-betting/commit/08a3c136d74a5cb169499dc1856d220e9694aa36) by georgedouzas).
+- add the FootballOddsAPI odds source ([6d58fc3](https://github.com/georgedouzas/sports-betting/commit/6d58fc3e58464dfec282e5c42a914ea95ad78eb6) by FootballOddsAPI). Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+- price soccer matches with the odds of OddsRelay ([2d2316c](https://github.com/georgedouzas/sports-betting/commit/2d2316c72f166029f22c651a64b745011213e6ea) by OddsRelay). Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 ### Bug Fixes
 
-- name a FootballOddsAPI season from the vendor's season ([e2342df](https://github.com/georgedouzas/sports-betting/commit/e2342df643d5bb768a879aca625c2c0823644c3e) by georgedouzas).
-- retry a download whose body is cut short ([e90a716](https://github.com/georgedouzas/sports-betting/commit/e90a71670590977331d5928a439f09fc14134f81) by georgedouzas).
-- refuse odds_markets and odds_regions for football_data ([39a19f8](https://github.com/georgedouzas/sports-betting/commit/39a19f892213982948f2fa9174358961479b770d) by georgedouzas).
-- refuse odds_bookmakers for a source that takes none ([c5c1e8f](https://github.com/georgedouzas/sports-betting/commit/c5c1e8f3edbbb6c4ecb2c1dadcb68fdf7e93dce0) by georgedouzas).
+- name a FootballOddsAPI season from the vendor's season ([9afb62a](https://github.com/georgedouzas/sports-betting/commit/9afb62a04c9e290fe82cf9c8bb689d2de74e87c1) by georgedouzas).
+- retry a download whose body is cut short ([caf1730](https://github.com/georgedouzas/sports-betting/commit/caf17307cf0d2e9d9ffcd9f093f9328746d32075) by georgedouzas).
+- refuse odds_markets and odds_regions for football_data ([6397e18](https://github.com/georgedouzas/sports-betting/commit/6397e1869d80f86036d394466bfe7fadf5944ea5) by georgedouzas).
+- refuse odds_bookmakers for a source that takes none ([a09d140](https://github.com/georgedouzas/sports-betting/commit/a09d1405ac8d8202a7f7e11722e7f3db5fbb158d) by georgedouzas).
 
 ### Docs
 
-- archive the changes of #211, #212 and #213 ([cc480a6](https://github.com/georgedouzas/sports-betting/commit/cc480a65759964c658fc44cdbc618b15c78c322f) by georgedouzas).
-- archive the change of #210 ([09463bb](https://github.com/georgedouzas/sports-betting/commit/09463bb9c0dfbf6a4cffcab96b20a75878a8dc15) by georgedouzas).
-- archive the changes of #190 and #206 ([aaf5b85](https://github.com/georgedouzas/sports-betting/commit/aaf5b8577c5c70d1878b1155d2e3d40c39c113dc) by georgedouzas).
-- archive refuse-unused-odds-settings ([c7ce668](https://github.com/georgedouzas/sports-betting/commit/c7ce668f2caf7af68d018d16ee9531da14fec7ed) by georgedouzas).
-- plan changes for #191 to #204 ([a5e10fd](https://github.com/georgedouzas/sports-betting/commit/a5e10fd7da0d53837bc34ec60b1dd16c5d57d26b) by georgedouzas).
+- archive the changes of #211, #212 and #213 ([6b2741b](https://github.com/georgedouzas/sports-betting/commit/6b2741bc6f20408bac904f1fe16be3b16357f878) by georgedouzas).
+- archive the change of #210 ([76f23fe](https://github.com/georgedouzas/sports-betting/commit/76f23fe4efa7584e9eb43e69f74552f32bd0548a) by georgedouzas).
+- archive the changes of #190 and #206 ([2d9060f](https://github.com/georgedouzas/sports-betting/commit/2d9060f4e5d88a207ec5ae5ec90f21f2807a6cde) by georgedouzas).
+- archive refuse-unused-odds-settings ([ad27bb1](https://github.com/georgedouzas/sports-betting/commit/ad27bb1c9a8f713739895b5158ea416129efb946) by georgedouzas).
+- plan changes for #191 to #204 ([bd46d28](https://github.com/georgedouzas/sports-betting/commit/bd46d28d50e98b61ec974f98b22dbc18e60ed8a6) by georgedouzas).
 
 ### Code Refactoring
 
-- name the OddsRelay clubs as the vendor does ([c664b90](https://github.com/georgedouzas/sports-betting/commit/c664b904a185b3eaedca64e28439507270edf90b) by georgedouzas).
+- name the OddsRelay clubs as the vendor does ([1583428](https://github.com/georgedouzas/sports-betting/commit/15834280acd4940994bfec42fb2007063c48b1f8) by georgedouzas).
 
 ### Tests
 
-- check the pacing schedule instead of arrival times ([77e28c6](https://github.com/georgedouzas/sports-betting/commit/77e28c6b170186bcc9700be83f6c07eb740a381f) by georgedouzas).
+- check the pacing schedule instead of arrival times ([5dc37ce](https://github.com/georgedouzas/sports-betting/commit/5dc37ceff6111aad59a4807a66863a6a7681d0cd) by georgedouzas).
+
+### Chore
+
+- Release 0.21.0 ([dff0628](https://github.com/georgedouzas/sports-betting/commit/dff062800955ed8e7d9d00a3f02303eb710b303d) by georgedouzas).
 
 ## [0.20.0](https://github.com/georgedouzas/sports-betting/releases/tag/0.20.0) - 2026-12-31
 
