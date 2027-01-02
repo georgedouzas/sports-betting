@@ -6,6 +6,7 @@
 
 import json
 import os
+import re
 from collections.abc import Iterator
 from itertools import product
 from typing import Any, ClassVar, Self
@@ -95,10 +96,13 @@ CLOSING_SPORTS_MAPPING = {
     ],
     ('Greece', 1): ['soccer_super_league', 'soccer_greece_super_league', 'soccer_super_league_1'],
 }
-MARKETS = ['h2h', 'over_under']
+DEFAULT_MARKETS = ['h2h', 'over_under']
+CORNERS_MARKET = 'corners_over_under'
+MARKETS = [*DEFAULT_MARKETS, CORNERS_MARKET]
 LAY_SUFFIX = '_lay'
 TOTAL_LINE = 2.5
 TOTAL_SIDES = {f'Over {TOTAL_LINE} Goals': 'over', f'Under {TOTAL_LINE} Goals': 'under'}
+CORNERS_PATTERN = re.compile(r'(Over|Under) (\d+(?:\.\d+)?) Corners')
 DRAW = 'Draw'
 PRICE_KEYS = ['close_price', 'price']
 LAY_PRICE_KEYS = ['close_lay_price', 'lay_price']
@@ -146,17 +150,46 @@ def _map_sides(market: str, names: list[str], home_team: str, away_team: str) ->
     return {**sides, DRAW: 'draw'} if sides else {}
 
 
+def _read_quotes(market: dict) -> dict[str, float]:
+    """Return the price of each outcome name of a market, leaving out an outcome without one."""
+    price_keys = LAY_PRICE_KEYS if market['key'].endswith(LAY_SUFFIX) else PRICE_KEYS
+    quotes = {}
+    for outcome in market['outcomes']:
+        price = next((outcome[price_key] for price_key in price_keys if outcome.get(price_key)), None)
+        if price is not None:
+            quotes[outcome['name']] = price
+    return quotes
+
+
+def _derive_corners_prices(quotes: dict[str, float]) -> dict[str, float]:
+    """Return the corners total at the line whose two prices are closest, or nothing when no line has both."""
+    lines: dict[float, dict[str, float]] = {}
+    for name, price in quotes.items():
+        if match := CORNERS_PATTERN.fullmatch(name):
+            side, line = match.groups()
+            lines.setdefault(float(line), {})[side.lower()] = price
+    gaps = [
+        (abs(sides['over'] - sides['under']), line) for line, sides in lines.items() if {'over', 'under'} <= set(sides)
+    ]
+    if not gaps:
+        return {}
+    _, main_line = min(gaps)
+    return {
+        'corners_total_over_regulation': lines[main_line]['over'],
+        'corners_total_under_regulation': lines[main_line]['under'],
+        'corners_total_line_regulation': main_line,
+    }
+
+
 def _derive_prices(market: dict, home_team: str, away_team: str) -> dict[str, float]:
     """Return the prices of a market, named the way the market model names them."""
     key = market['key'].removesuffix(LAY_SUFFIX)
-    price_keys = LAY_PRICE_KEYS if market['key'].endswith(LAY_SUFFIX) else PRICE_KEYS
+    quotes = _read_quotes(market)
+    if key == CORNERS_MARKET:
+        return _derive_corners_prices(quotes)
     kind = 'moneyline' if key == 'h2h' else 'total'
     sides = _map_sides(key, [outcome['name'] for outcome in market['outcomes']], home_team, away_team)
-    prices = {}
-    for outcome in market['outcomes']:
-        price = next((outcome[price_key] for price_key in price_keys if outcome.get(price_key)), None)
-        if outcome['name'] in sides and price is not None:
-            prices[f'{kind}_{sides[outcome["name"]]}_regulation'] = price
+    prices = {f'{kind}_{sides[name]}_regulation': price for name, price in quotes.items() if name in sides}
     if prices and kind == 'total':
         prices['total_line_regulation'] = TOTAL_LINE
     return prices
@@ -199,7 +232,8 @@ class OddsRelayOddsSource(BaseOddsSource):
     The key is read from the environment variable named by `key_env`. It holds no catalogue, so every `param_grid` names
     each key the `required_params` list: `league`, `division` and `year`, the kick-off `date`, and the moment,
     `event_status` and `event_time` in minutes. A played match is priced at the close, `preplay` at 0, and an in-play
-    moment has no item. The total is priced at 2.5 goals.
+    moment has no item. The total of goals is priced at 2.5, and the total of corners at each provider's main line, the
+    one whose two prices are closest.
 
     An exchange has two providers, its name for the back prices and its name with `_lay` for the lay prices, such as
     `betfair_exchange` and `betfair_exchange_lay`.
@@ -211,7 +245,8 @@ class OddsRelayOddsSource(BaseOddsSource):
             The name of the environment variable holding your API key.
 
         markets:
-            The markets to price, `h2h`, `over_under` or both. The default `None` uses both.
+            The markets to price, any of `h2h`, `over_under` and `corners_over_under`. The default `None` uses `h2h` and
+            `over_under`. The corners need statistics that carry them.
 
         bookmakers:
             The bookmakers and exchanges to price, e.g. `['unibet', 'smarkets']`. The default `None` uses `unibet` and
@@ -263,7 +298,7 @@ class OddsRelayOddsSource(BaseOddsSource):
 
     def _resolve_settings(self: Self) -> tuple[list[str], list[str]]:
         """Return the markets and bookmakers, defaulted, raising `ValueError` for ones that cannot be priced."""
-        markets = self.markets if self.markets is not None else MARKETS
+        markets = self.markets if self.markets is not None else DEFAULT_MARKETS
         unknown = [market for market in markets if market not in MARKETS]
         if unknown or not markets:
             error_msg = f'`markets` should name some of {MARKETS}. Got {markets} instead.'

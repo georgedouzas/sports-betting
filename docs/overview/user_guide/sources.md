@@ -99,7 +99,7 @@ print([item.params for item in odds.get_items(param_grid=grid)])
 
 Soccer odds of bookmakers and betting exchanges from [OddsRelay](https://oddsrelay.io) with your key. A trial key works
 for 14 days, and after it the source needs a paid plan. It prices the match result and the total of 2.5 goals, for the
-leagues `get_all_params()` lists.
+leagues `get_all_params()` lists, and the total of corners when `markets` names `corners_over_under`.
 
 A played match is priced at the close, the last price before its kick-off, and a match still to come at its current
 price. Both are `preplay` at 0. An in-play moment has no price. The archive starts on 17 October 2026 for the United
@@ -117,6 +117,27 @@ kickoffs = [pd.Timestamp('2026-12-26 12:30', tz='UTC'), pd.Timestamp('2026-12-26
 grid = {'league': ['England'], 'division': [1], 'year': [2027], 'date': kickoffs, 'event_status': ['preplay'],
         'event_time': [0]}
 print([item.url for item in odds.get_items(param_grid=grid)])
+```
+
+A bookmaker prices several corner lines for one match. The source keeps its main line, the one whose over and under
+prices are closest, and gives it in `corners_total_line_regulation`. The line changes from match to match and may differ
+between two providers, or between the back and the lay prices of an exchange. `FootballDataStatsSource` carries the
+corners that settle these markets.
+
+The closing corners of Unibet and Smarkets start on 3 November 2026, and Smarkets is the one exchange that prices them.
+The training data holds the matches that have every market, so adding the corners to the match result leaves out the
+matches before that day.
+
+```python exec="1" source="block" result="text"
+from sportsbet.dataloaders import DataLoader
+from sportsbet.sources import FootballDataStatsSource, OddsRelayOddsSource
+
+corners_dataloader = DataLoader(
+    param_grid={'league': ['England'], 'division': [1], 'year': [2027]},
+    stats=FootballDataStatsSource(),
+    odds=OddsRelayOddsSource(key_env='ODDSRELAY_KEY', markets=['corners_over_under']),
+)
+print(corners_dataloader.odds.markets)
 ```
 
 An exchange quotes two prices, one to back a side and one to lay it. Each is a provider of its own, `betfair_exchange`

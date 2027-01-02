@@ -81,6 +81,13 @@ def test_get_items_requests_lay_markets_with_exchanges(odds_relay):
     assert query['markets'] == 'h2h,over_under,h2h_lay,over_under_lay'
 
 
+def test_get_items_corners_requested_by_name():
+    """Test the corners are requested, with their lay market, only when the markets name them."""
+    source = OddsRelayOddsSource(key_env='ODDSRELAY_KEY', markets=['corners_over_under'])
+    query = _parse_query(source.get_items(param_grid=GRID)[0])
+    assert query['markets'] == 'corners_over_under,corners_over_under_lay'
+
+
 def test_get_items_bookmakers_alone_leave_out_lay_markets():
     """Test a source without an exchange asks for no exchange and no lay market."""
     source = OddsRelayOddsSource(key_env='ODDSRELAY_KEY', markets=['h2h'], bookmakers=['bet365'])
@@ -222,6 +229,43 @@ def test_get_data_exchange_lay_prices_have_own_provider(odds_relay, serve):
     odds = _read(odds_relay, serve, [_build_event('Arsenal', 'Chelsea', {'betfair_exchange': markets})])
     home_prices = odds.set_index('provider')['moneyline_home_regulation'].to_dict()
     assert home_prices == {'betfair_exchange': 1.8, 'betfair_exchange_lay': 1.82}
+
+
+def test_get_data_corners_priced_at_main_line(odds_relay, serve):
+    """Test the corners take the line whose two prices are closest, for the back and the lay prices apart."""
+    corners = {'Over 9.5 Corners': 1.7, 'Under 9.5 Corners': 2.1, 'Over 10.5 Corners': 2.0, 'Under 10.5 Corners': 1.8}
+    lay_corners = {'Over 9.5 Corners': 1.9, 'Under 9.5 Corners': 2.0, 'Over 11.5 Corners': 2.9}
+    events = [
+        _build_event(
+            'Hull City',
+            'Fulham',
+            {
+                'unibet': [
+                    _build_market('corners_over_under', corners),
+                    _build_market('over_under', {'Over 2.5 Goals': 1.9, 'Under 2.5 Goals': 1.95}),
+                ],
+                'smarkets': [_build_market('corners_over_under_lay', lay_corners, 'close_lay_price')],
+            },
+        ),
+    ]
+    odds = _read(odds_relay, serve, events).set_index('provider')
+    columns = [f'corners_total_{name}_regulation' for name in ('over', 'under', 'line')]
+    assert odds.loc['unibet', columns].tolist() == [2.0, 1.8, 10.5]
+    assert odds.loc['smarkets_lay', columns].tolist() == [1.9, 2.0, 9.5]
+    assert odds.loc['unibet', ['total_over_regulation', 'total_line_regulation']].tolist() == [1.9, 2.5]
+
+
+@pytest.mark.parametrize(
+    'prices',
+    [
+        pytest.param({'Over 9.5 Corners': 1.7, 'Under 10.5 Corners': 1.8}, id='no_line_with_both_prices'),
+        pytest.param({'Over 4.5 Corners (1st Half)': 1.8, 'Under 4.5 Corners (1st Half)': 1.9}, id='first_half'),
+    ],
+)
+def test_get_data_corners_without_main_line_left_out(odds_relay, serve, prices):
+    """Test a provider whose corners have no full match line with both prices has no row."""
+    events = [_build_event('Hull City', 'Fulham', {'unibet': [_build_market('corners_over_under', prices)]})]
+    assert _read(odds_relay, serve, events).empty
 
 
 @pytest.mark.parametrize(

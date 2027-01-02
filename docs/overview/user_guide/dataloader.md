@@ -348,8 +348,9 @@ The bundled statistics sources carry these counts on their post-play rows.
 | `FootballDataStatsSource` | `corners`, `shots`, `shots_on_target`, `fouls`, `yellow_cards`, `red_cards`, in the seasons whose feed records them | `regulation` |
 | `NBAStatsSource` | `rebounds`, `assists`, `three_pointers` | `game` |
 
-No bundled odds source prices these markets. An odds source of your own that does, such as one for a feed of corners or
-cards lines, names them by this grammar, and the dataloader settles them with no other setting.
+`OddsRelayOddsSource` prices the total of corners when its `markets` name `corners_over_under`. No bundled odds source
+prices the other counts. An odds source of your own that does, such as one for a feed of cards lines, names them by this
+grammar, and the dataloader settles them with no other setting.
 
 ## Training data
 
